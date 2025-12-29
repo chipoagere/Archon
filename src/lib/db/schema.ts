@@ -1,5 +1,20 @@
 import { relations } from "drizzle-orm";
-import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  index,
+  jsonb,
+  integer,
+  pgEnum,
+} from "drizzle-orm/pg-core";
+
+// Enums
+export const notebookStatusEnum = pgEnum("notebook_status", [
+  "DRAFT",
+  "FINALIZED",
+]);
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -126,11 +141,92 @@ export const invitation = pgTable(
   ],
 );
 
+// ELN Tables
+export const project = pgTable("project", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  color: text("color").default("#3b82f6").notNull(),
+  organizationId: text("organization_id")
+    .references(() => organization.id)
+    .notNull(),
+  createdBy: text("created_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const notebook = pgTable("notebook", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  projectId: text("project_id")
+    .references(() => project.id)
+    .notNull(),
+  status: notebookStatusEnum("status").notNull().default("DRAFT"),
+  color: text("color"),
+  currentVersion: integer("current_version").notNull().default(1),
+  tags: jsonb("tags").$type<string[]>().default([]),
+  createdBy: text("created_by")
+    .references(() => user.id)
+    .notNull(),
+  finalizedAt: timestamp("finalized_at"),
+  finalizedBy: text("finalized_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const notebookVersion = pgTable("notebook_version", {
+  id: text("id").primaryKey(),
+  notebookId: text("notebook_id")
+    .references(() => notebook.id)
+    .notNull(),
+  content: text("content").notNull(),
+  versionNumber: integer("version_number").notNull(),
+  createdBy: text("created_by")
+    .references(() => user.id)
+    .notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const attachment = pgTable("attachment", {
+  id: text("id").primaryKey(),
+  notebookId: text("notebook_id")
+    .references(() => notebook.id)
+    .notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  storagePath: text("storage_path").notNull(),
+  uploadedBy: text("uploaded_by")
+    .references(() => user.id)
+    .notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const auditLog = pgTable("audit_log", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .references(() => user.id)
+    .notNull(),
+  action: text("action").notNull(),
+  resourceType: text("resource_type").notNull(),
+  resourceId: text("resource_id").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, any>>().default({}),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  timestamp: timestamp("timestamp").defaultNow().notNull(),
+});
+
+// Relations
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
   members: many(member),
   invitations: many(invitation),
+  projects: many(project),
+  notebooks: many(notebook),
+  auditLogs: many(auditLog),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -150,6 +246,7 @@ export const accountRelations = relations(account, ({ one }) => ({
 export const organizationRelations = relations(organization, ({ many }) => ({
   members: many(member),
   invitations: many(invitation),
+  projects: many(project),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -170,6 +267,69 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
   }),
   inviter: one(user, {
     fields: [invitation.inviterId],
+    references: [user.id],
+  }),
+}));
+
+export const projectRelations = relations(project, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [project.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [project.createdBy],
+    references: [user.id],
+  }),
+  notebooks: many(notebook),
+}));
+
+export const notebookRelations = relations(notebook, ({ one, many }) => ({
+  project: one(project, {
+    fields: [notebook.projectId],
+    references: [project.id],
+  }),
+  creator: one(user, {
+    fields: [notebook.createdBy],
+    references: [user.id],
+    relationName: "notebook_creator",
+  }),
+  finalizer: one(user, {
+    fields: [notebook.finalizedBy],
+    references: [user.id],
+    relationName: "notebook_finalizer",
+  }),
+  versions: many(notebookVersion),
+  attachments: many(attachment),
+}));
+
+export const notebookVersionRelations = relations(
+  notebookVersion,
+  ({ one }) => ({
+    notebook: one(notebook, {
+      fields: [notebookVersion.notebookId],
+      references: [notebook.id],
+    }),
+    creator: one(user, {
+      fields: [notebookVersion.createdBy],
+      references: [user.id],
+    }),
+  }),
+);
+
+export const attachmentRelations = relations(attachment, ({ one }) => ({
+  notebook: one(notebook, {
+    fields: [attachment.notebookId],
+    references: [notebook.id],
+  }),
+  uploader: one(user, {
+    fields: [attachment.uploadedBy],
+    references: [user.id],
+  }),
+}));
+
+export const auditLogRelations = relations(auditLog, ({ one }) => ({
+  user: one(user, {
+    fields: [auditLog.userId],
     references: [user.id],
   }),
 }));
