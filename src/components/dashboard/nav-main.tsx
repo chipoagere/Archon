@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Settings, type LucideIcon } from "lucide-react";
+import { IconBook, IconLayoutDashboard, IconSettings } from "@tabler/icons-react";
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -20,8 +20,14 @@ export function NavMain() {
     {
       title: "Dashboard",
       url: `/${organization?.slug}`,
-      icon: LayoutDashboard,
+      icon: IconLayoutDashboard,
       isActive: pathname === `/${organization?.slug}`,
+    },
+    {
+      title: "Notebooks",
+      url: `/${organization?.slug}/eln`,
+      icon: IconBook,
+      isActive: pathname?.includes("/eln"),
     },
   ];
 
@@ -29,7 +35,7 @@ export function NavMain() {
     items.push({
       title: "Settings",
       url: `/${organization?.slug}/settings`,
-      icon: Settings,
+      icon: IconSettings,
       isActive: pathname?.includes("/settings"),
     });
   }

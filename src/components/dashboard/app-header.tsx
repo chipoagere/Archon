@@ -10,22 +10,19 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Separator } from "@/components/ui/separator";
 import { useOrg } from "@/src/components/providers/org-provider";
+import React from "react";
 
 export function AppHeader() {
   const pathname = usePathname();
   const { organization } = useOrg();
 
-  // Simple breadcrumb logic
   const segments = pathname.split("/").filter(Boolean);
-  // remove slug from segments for display if desired, or keep it.
-  // segments[0] is usually the slug.
 
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
       <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-2 h-4" />
+      <div className="h-4 w-[1px] bg-border mr-2" />
       <Breadcrumb>
         <BreadcrumbList>
           <BreadcrumbItem className="hidden md:block">
@@ -37,21 +34,24 @@ export function AppHeader() {
           {segments.slice(1).map((segment, index) => {
              const isLast = index === segments.slice(1).length - 1;
              const href = `/${organization?.slug}/${segments.slice(1, index + 2).join('/')}`;
+             const label = segment === "eln" ? "Electronic Notebook" : segment;
+             
              return (
-                <div key={segment} className="flex items-center">
+                <React.Fragment key={segment}>
                     <BreadcrumbItem>
                         {isLast ? (
-                            <BreadcrumbPage className="capitalize">{segment}</BreadcrumbPage>
+                            <BreadcrumbPage className="capitalize">{label}</BreadcrumbPage>
                         ) : (
-                            <BreadcrumbLink href={href} className="capitalize">{segment}</BreadcrumbLink>
+                            <BreadcrumbLink href={href} className="capitalize">{label}</BreadcrumbLink>
                         )}
                     </BreadcrumbItem>
                     {!isLast && <BreadcrumbSeparator />}
-                </div>
+                </React.Fragment>
              );
           })}
         </BreadcrumbList>
       </Breadcrumb>
+      <div id="header-actions" className="ml-auto flex items-center gap-2" />
     </header>
   );
 }
