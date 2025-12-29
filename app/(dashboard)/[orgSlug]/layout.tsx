@@ -1,0 +1,71 @@
+import { redirect, notFound } from "next/navigation";
+import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
+import { getUserOrganizations, getSession } from "@/src/lib/auth/get-session";
+import { getInvitationsByEmail } from "@/src/lib/db/queries/invitations";
+import { getMember } from "@/src/lib/db/queries/members";
+import { OrgProvider } from "@/src/components/providers/org-provider";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
+import { AppHeader } from "@/src/components/dashboard/app-header";
+
+export default async function OrgLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ orgSlug: string }>;
+}) {
+  const { orgSlug } = await params;
+  const session = await getSession();
+
+  if (!session) {
+    redirect("/login");
+  }
+
+  const organization = await getOrganizationBySlug(orgSlug);
+
+  if (!organization) {
+    notFound();
+  }
+
+  const userOrgs = await getUserOrganizations();
+  const pendingInvitations = await getInvitationsByEmail(session.user.email);
+
+  // Check if user is member of this org
+  // Since userOrgs contains all orgs the user is member of, we can check existence there
+  // However, better-auth might return a slightly different shape or we might want to trust the query.
+  // But to be safe and strictly follow "verify user is member", checking userOrgs list is a good way.
+  
+  const isMember = userOrgs?.some((org) => org.id === organization.id);
+
+  if (!isMember) {
+    // If user has other orgs, redirect to the first one
+    if (userOrgs && userOrgs.length > 0) {
+      redirect(`/${userOrgs[0].slug}`);
+    } else {
+      // If user has no orgs, redirect to onboarding
+      redirect("/onboarding");
+    }
+  }
+
+  const currentMember = await getMember(organization.id, session.user.id);
+
+  return (
+    <OrgProvider 
+      organization={organization} 
+      userOrganizations={userOrgs || []} 
+      pendingInvitations={pendingInvitations}
+      role={currentMember?.role}
+    >
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset>
+          <AppHeader />
+          <main className="flex-1 overflow-y-auto p-6">
+            {children}
+          </main>
+        </SidebarInset>
+      </SidebarProvider>
+    </OrgProvider>
+  );
+}
