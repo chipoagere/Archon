@@ -25,17 +25,20 @@ export function Editor({
   editorSerializedState,
   onChange,
   onSerializedChange,
+  readOnly = false,
 }: {
   editorState?: EditorState
   editorSerializedState?: SerializedEditorState
   onChange?: (editorState: EditorState) => void
   onSerializedChange?: (editorSerializedState: SerializedEditorState) => void
+  readOnly?: boolean
 }) {
   return (
     <div className="bg-background overflow-hidden h-full flex flex-col">
       <LexicalComposer
         initialConfig={{
           ...editorConfig,
+          editable: !readOnly,
           ...(editorState ? { editorState } : {}),
           ...(editorSerializedState
             ? { editorState: JSON.stringify(editorSerializedState) }
@@ -43,15 +46,17 @@ export function Editor({
         }}
       >
         <TooltipProvider>
-          <Plugins />
+          <Plugins readOnly={readOnly} />
 
-          <OnChangePlugin
-            ignoreSelectionChange={true}
-            onChange={(editorState) => {
-              onChange?.(editorState)
-              onSerializedChange?.(editorState.toJSON())
-            }}
-          />
+          {!readOnly && (
+            <OnChangePlugin
+              ignoreSelectionChange={true}
+              onChange={(editorState) => {
+                onChange?.(editorState)
+                onSerializedChange?.(editorState.toJSON())
+              }}
+            />
+          )}
         </TooltipProvider>
       </LexicalComposer>
     </div>

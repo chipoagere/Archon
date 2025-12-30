@@ -9,10 +9,17 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-export function MetadataPanel({ onClose }: { onClose?: () => void }) {
+export function MetadataPanel({ 
+  onClose,
+  isFinalized = false,
+  onFinalizeChange
+}: { 
+  onClose?: () => void,
+  isFinalized?: boolean,
+  onFinalizeChange?: (finalized: boolean) => void
+}) {
   const [tags, setTags] = React.useState<string[]>(["project-alpha", "methodology"])
   const [newTag, setNewTag] = React.useState("")
-  const [isFinalized, setIsFinalized] = React.useState(false)
 
   const handleAddTag = (e: React.FormEvent) => {
     e.preventDefault()
@@ -30,7 +37,7 @@ export function MetadataPanel({ onClose }: { onClose?: () => void }) {
     <div className="flex flex-col h-full bg-background">
       <div className="p-4 border-b flex items-center justify-between shrink-0">
         <h3 className="font-semibold flex items-center gap-2">
-          Metadata & Assets
+          Metadata
         </h3>
         {onClose && (
           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={onClose}>
@@ -92,7 +99,7 @@ export function MetadataPanel({ onClose }: { onClose?: () => void }) {
                         <Button 
                           variant={isFinalized ? "secondary" : "default"} 
                           size="sm"
-                          onClick={() => setIsFinalized(!isFinalized)}
+                          onClick={() => onFinalizeChange?.(!isFinalized)}
                         >
                           {isFinalized ? "Unlock" : "Finalize"}
                         </Button>
