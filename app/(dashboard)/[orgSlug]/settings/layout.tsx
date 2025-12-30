@@ -11,17 +11,6 @@ export const metadata: Metadata = {
   description: "Manage your organization settings.",
 };
 
-const sidebarNavItems = [
-  {
-    title: "General",
-    href: "", // Root of settings
-  },
-  {
-    title: "Members",
-    href: "/members",
-  },
-];
-
 export default async function SettingsLayout({
   children,
   params,
@@ -48,7 +37,7 @@ export default async function SettingsLayout({
   }
 
   return (
-    <div className="space-y-6 p-10 pb-16 block">
+    <div className="space-y-6 p-10 pb-16 block h-full">
       <div className="space-y-0.5">
         <h2 className="text-2xl font-bold tracking-tight">Settings</h2>
         <p className="text-muted-foreground">
@@ -56,11 +45,11 @@ export default async function SettingsLayout({
         </p>
       </div>
       <Separator className="my-6" />
-      <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
-        <aside className="-mx-4 lg:w-1/5">
-          <SidebarNav items={sidebarNavItems} />
+      <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-8 lg:space-y-0">
+        <aside className="lg:w-auto">
+          <SidebarNav />
         </aside>
-        <div className="flex-1 lg:max-w-2xl">{children}</div>
+        <div className="flex-1 lg:max-w-4xl">{children}</div>
       </div>
     </div>
   );

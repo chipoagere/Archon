@@ -1,51 +1,115 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/src/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants, Button } from "@/components/ui/button";
 import { useOrg } from "@/src/components/providers/org-provider";
+import { 
+  IconSettings, 
+  IconUsers, 
+  IconCloud,
+  IconLayoutSidebar
+} from "@tabler/icons-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface SidebarNavProps extends React.HTMLAttributes<HTMLElement> {
-  items: {
-    href: string;
-    title: string;
-  }[];
+  // Items defined internally
 }
 
-export function SidebarNav({ className, items, ...props }: SidebarNavProps) {
+const navItems = [
+  {
+    title: "General",
+    href: "",
+    icon: IconSettings,
+  },
+  {
+    title: "Members",
+    href: "/members",
+    icon: IconUsers,
+  },
+  {
+    title: "Integrations",
+    href: "/integrations",
+    icon: IconCloud,
+  },
+];
+
+export function SidebarNav({ className, ...props }: SidebarNavProps) {
   const pathname = usePathname();
   const { organization } = useOrg();
+  const [isCollapsed, setIsCollapsed] = React.useState(false);
 
   return (
-    <nav
-      className={cn(
-        "flex space-x-2 lg:flex-col lg:space-x-0 lg:space-y-1 overflow-x-auto",
-        className
-      )}
-      {...props}
-    >
-      {items.map((item) => {
-         // Construct full href relative to org
-         const href = `/${organization?.slug}/settings${item.href}`;
-         const isActive = pathname === href || (item.href === "" && pathname === `/${organization?.slug}/settings`);
+    <TooltipProvider>
+      <nav
+        className={cn(
+          "relative flex flex-col gap-1 transition-all duration-300 ease-in-out",
+          isCollapsed ? "w-10" : "w-48",
+          className
+        )}
+        {...props}
+      >
+        <div className="flex items-center justify-end px-2 mb-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 text-muted-foreground"
+            onClick={() => setIsCollapsed(!isCollapsed)}
+          >
+            <IconLayoutSidebar className="h-4 w-4" />
+            <span className="sr-only">Toggle Sidebar</span>
+          </Button>
+        </div>
 
-         return (
+        {navItems.map((item) => {
+          const href = `/${organization?.slug}/settings${item.href}`;
+          const isActive = pathname === href || (item.href === "" && pathname === `/${organization?.slug}/settings`);
+          const isSettings = item.title === "General";
+
+          const LinkContent = (
             <Link
-            key={item.href}
-            href={href}
-            className={cn(
+              href={href}
+              className={cn(
                 buttonVariants({ variant: "ghost" }),
                 isActive
-                ? "bg-muted hover:bg-muted"
-                : "hover:bg-transparent hover:underline",
-                "justify-start"
-            )}
+                  ? "bg-muted hover:bg-muted"
+                  : "hover:bg-transparent hover:underline",
+                "justify-start gap-3 px-2 transition-all duration-300",
+                isCollapsed && "justify-center px-0"
+              )}
             >
-            {item.title}
+              {isSettings ? (
+                  <IconSettings className={cn("size-4 shrink-0", isActive && "stroke-[2.5]")} stroke={1.5} />
+              ) : (
+                  <item.icon className="size-4 shrink-0" />
+              )}
+              {!isCollapsed && <span>{item.title}</span>}
             </Link>
-        )
-      })}
-    </nav>
+          );
+
+          if (isCollapsed) {
+            return (
+              <Tooltip key={item.href} delayDuration={0}>
+                <TooltipTrigger asChild>
+                  {LinkContent}
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {item.title}
+                </TooltipContent>
+              </Tooltip>
+            );
+          }
+
+          return <React.Fragment key={item.href}>{LinkContent}</React.Fragment>;
+        })}
+      </nav>
+    </TooltipProvider>
   );
 }
