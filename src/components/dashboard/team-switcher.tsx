@@ -22,7 +22,8 @@ import { useOrg } from "@/src/components/providers/org-provider";
 
 export function TeamSwitcher() {
   const { isMobile } = useSidebar();
-  const { organization, userOrganizations, pendingInvitations, role } = useOrg();
+  const { organization, userOrganizations, pendingInvitations, role } =
+    useOrg();
   const router = useRouter();
 
   const activeTeam = organization;
@@ -36,7 +37,7 @@ export function TeamSwitcher() {
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-sidebar-primary-foreground">
                 {activeTeam?.logo ? (
                   <Image
                     src={activeTeam.logo}
@@ -82,14 +83,22 @@ export function TeamSwitcher() {
               >
                 <div className="flex size-6 items-center justify-center rounded-sm border">
                   {team.logo ? (
-                    <Image src={team.logo} alt={team.name} width={16} height={16} className="size-4" />
+                    <Image
+                      src={team.logo}
+                      alt={team.name}
+                      width={16}
+                      height={16}
+                      className="size-4"
+                    />
                   ) : (
                     <GalleryVerticalEnd className="size-4 shrink-0" />
                   )}
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-semibold">{team.name}</span>
-                    <span className="truncate text-xs text-muted-foreground capitalize">{team.role}</span>
+                  <span className="truncate font-semibold">{team.name}</span>
+                  <span className="truncate text-xs text-muted-foreground capitalize">
+                    {team.role}
+                  </span>
                 </div>
               </DropdownMenuItem>
             ))}
