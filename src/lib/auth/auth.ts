@@ -10,6 +10,7 @@ export const auth = betterAuth({
     provider: "pg",
     schema,
   }),
+  secret: process.env.BETTER_AUTH_SECRET || "secret",
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url, token }) => {
