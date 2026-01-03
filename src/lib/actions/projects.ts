@@ -1,0 +1,114 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createProject as createProjectQuery, deleteProject as deleteProjectQuery, getProjectById } from "@/src/lib/db/queries/projects";
+import { createProjectSchema } from "@/src/lib/validations/project";
+import { getSession } from "@/src/lib/auth/get-session";
+import { db } from "@/src/lib/db";
+import { project } from "@/src/lib/db/schema";
+import { eq } from "drizzle-orm";
+
+export async function createProjectAction(data: { 
+  name: string; 
+  description?: string; 
+  color?: string; 
+  status?: "Active" | "Archived" | "Completed";
+  isStarred?: boolean;
+  organizationId: string; 
+  orgSlug: string 
+}) {
+  const session = await getSession();
+  if (!session) {
+    return { error: "Unauthorized" };
+  }
+
+  const validated = createProjectSchema.safeParse({
+      name: data.name,
+      description: data.description,
+      color: data.color,
+      status: data.status,
+      isStarred: data.isStarred,
+      organizationId: data.organizationId
+  });
+
+  if (!validated.success) {
+    return { error: "Invalid fields", details: validated.error.flatten() };
+  }
+
+  try {
+    await createProjectQuery({
+      id: crypto.randomUUID(),
+      name: validated.data.name,
+      description: validated.data.description,
+      color: validated.data.color || "#3b82f6",
+      status: validated.data.status as "Active" | "Archived" | "Completed",
+      isStarred: validated.data.isStarred,
+      organizationId: validated.data.organizationId,
+      createdBy: session.user.id,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    revalidatePath(`/${data.orgSlug}`, "layout"); 
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to create project:", error);
+    return { error: "Failed to create project" };
+  }
+}
+
+export async function toggleProjectStarAction(projectId: string, orgSlug: string) {
+    const session = await getSession();
+    if (!session) return { error: "Unauthorized" };
+
+    try {
+        const existing = await getProjectById(projectId);
+        if (!existing) return { error: "Project not found" };
+
+        await db.update(project)
+            .set({ isStarred: !existing.isStarred, updatedAt: new Date() })
+            .where(eq(project.id, projectId));
+
+            revalidatePath(`/${orgSlug}`, "layout");
+            return { success: true };
+          } catch (error) {
+            return { error: "Failed to update project" };
+          }
+        }
+        
+        export async function updateProjectAction(id: string, data: { name?: string; description?: string; color?: string; orgSlug: string }) {
+          const session = await getSession();
+          if (!session) return { error: "Unauthorized" };
+        
+          try {
+            // In a real app, check permissions (e.g., owner/admin)
+            await db.update(project)
+              .set({ 
+                name: data.name, 
+                description: data.description, 
+                color: data.color,
+                updatedAt: new Date() 
+              })
+              .where(eq(project.id, id));
+        
+            revalidatePath(`/${data.orgSlug}`, "layout");
+            revalidatePath(`/${data.orgSlug}/eln`, "page"); // Revalidate ELN page too
+            return { success: true };
+          } catch (error) {
+            return { error: "Failed to update project" };
+          }
+        }
+        
+        export async function deleteProjectAction(projectId: string, orgSlug: string) {     const session = await getSession();
+     if (!session) {
+        return { error: "Unauthorized" };
+     }
+
+    try {
+        await deleteProjectQuery(projectId);
+        revalidatePath(`/${orgSlug}`, "layout");
+        return { success: true };
+    } catch(error) {
+        return { error: "Failed to delete project" };
+    }
+}
