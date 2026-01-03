@@ -9,16 +9,20 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
+import { Notebook } from "@/src/types"
+
 export function MetadataPanel({ 
   onClose,
   isFinalized = false,
-  onFinalizeChange
+  onFinalizeChange,
+  activeEntry
 }: { 
   onClose?: () => void,
   isFinalized?: boolean,
-  onFinalizeChange?: (finalized: boolean) => void
+  onFinalizeChange?: (finalized: boolean) => void,
+  activeEntry?: Notebook | null
 }) {
-  const [tags, setTags] = React.useState<string[]>(["project-alpha", "methodology"])
+  const [tags, setTags] = React.useState<string[]>(activeEntry?.tags || [])
   const [newTag, setNewTag] = React.useState("")
 
   const handleAddTag = (e: React.FormEvent) => {

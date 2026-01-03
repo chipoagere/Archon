@@ -49,6 +49,8 @@ type TreeProps = React.HTMLAttributes<HTMLDivElement> & {
     defaultLeafIcon?: React.ComponentType<{ className?: string }>
     onDocumentDrag?: (sourceItem: TreeDataItem, targetItem: TreeDataItem) => void
     renderItem?: (params: TreeRenderItemParams) => React.ReactNode
+    indicatorClassName?: string
+    leafClassName?: string
 }
 
 const TreeView = React.forwardRef<HTMLDivElement, TreeProps>(
@@ -63,6 +65,8 @@ const TreeView = React.forwardRef<HTMLDivElement, TreeProps>(
             className,
             onDocumentDrag,
             renderItem,
+            indicatorClassName,
+            leafClassName,
             ...props
         },
         ref
@@ -138,6 +142,8 @@ const TreeView = React.forwardRef<HTMLDivElement, TreeProps>(
                     handleDrop={handleDrop}
                     draggedItem={draggedItem}
                     renderItem={renderItem}
+                    indicatorClassName={indicatorClassName}
+                    leafClassName={leafClassName}
                     level={0}
                     {...props}
                 />
@@ -177,6 +183,8 @@ const TreeItem = React.forwardRef<HTMLDivElement, TreeItemProps>(
             handleDrop,
             draggedItem,
             renderItem,
+            indicatorClassName,
+            leafClassName,
             level,
             onSelectChange,
             expandAll,
@@ -207,6 +215,8 @@ const TreeItem = React.forwardRef<HTMLDivElement, TreeItemProps>(
                                     handleDrop={handleDrop}
                                     draggedItem={draggedItem}
                                     renderItem={renderItem}
+                                    indicatorClassName={indicatorClassName}
+                                    leafClassName={leafClassName}
                                 />
                             ) : (
                                 <TreeLeaf
@@ -219,6 +229,7 @@ const TreeItem = React.forwardRef<HTMLDivElement, TreeItemProps>(
                                     handleDrop={handleDrop}
                                     draggedItem={draggedItem}
                                     renderItem={renderItem}
+                                    className={leafClassName}
                                 />
                             )}
                         </li>
@@ -241,6 +252,8 @@ const TreeNode = ({
     handleDrop,
     draggedItem,
     renderItem,
+    indicatorClassName,
+    leafClassName,
     level = 0,
 }: {
     item: TreeDataItem
@@ -253,6 +266,8 @@ const TreeNode = ({
     handleDrop?: (item: TreeDataItem) => void
     draggedItem: TreeDataItem | null
     renderItem?: (params: TreeRenderItemParams) => React.ReactNode
+    indicatorClassName?: string
+    leafClassName?: string
     level?: number
 }) => {
     const [value, setValue] = React.useState(
@@ -296,48 +311,53 @@ const TreeNode = ({
             onValueChange={(s) => setValue(s)}
         >
             <AccordionPrimitive.Item value={item.id}>
-                <AccordionTrigger
-                    className={cn(
-                        treeVariants(),
-                        isSelected && selectedTreeVariants(),
-                        isDragOver && dragOverVariants(),
-                        item.className
+                <div className="relative flex items-center group/tree-item">
+                    <AccordionTrigger
+                        className={cn(
+                            treeVariants(),
+                            isSelected && selectedTreeVariants(),
+                            isDragOver && dragOverVariants(),
+                            item.className,
+                            "flex-1"
+                        )}
+                        onClick={() => {
+                            handleSelectChange(item)
+                            item.onClick?.()
+                        }}
+                        draggable={!!item.draggable}
+                        onDragStart={onDragStart}
+                        onDragOver={onDragOver}
+                        onDragLeave={onDragLeave}
+                        onDrop={onDrop}
+                    >
+                        {renderItem ? (
+                            renderItem({
+                                item,
+                                level,
+                                isLeaf: false,
+                                isSelected,
+                                isOpen,
+                                hasChildren,
+                            })
+                        ) : (
+                            <>
+                                <TreeIcon
+                                    item={item}
+                                    isSelected={isSelected}
+                                    isOpen={isOpen}
+                                    default={defaultNodeIcon}
+                                />
+                                <span className="text-sm truncate">{item.name}</span>
+                            </>
+                        )}
+                    </AccordionTrigger>
+                    {item.actions && (
+                        <div className="absolute right-2 z-10 opacity-0 group-hover/tree-item:opacity-100 transition-opacity">
+                            {item.actions}
+                        </div>
                     )}
-                    onClick={() => {
-                        handleSelectChange(item)
-                        item.onClick?.()
-                    }}
-                    draggable={!!item.draggable}
-                    onDragStart={onDragStart}
-                    onDragOver={onDragOver}
-                    onDragLeave={onDragLeave}
-                    onDrop={onDrop}
-                >
-                    {renderItem ? (
-                        renderItem({
-                            item,
-                            level,
-                            isLeaf: false,
-                            isSelected,
-                            isOpen,
-                            hasChildren,
-                        })
-                    ) : (
-                        <>
-                            <TreeIcon
-                                item={item}
-                                isSelected={isSelected}
-                                isOpen={isOpen}
-                                default={defaultNodeIcon}
-                            />
-                            <span className="text-sm truncate">{item.name}</span>
-                            <TreeActions isSelected={isSelected}>
-                                {item.actions}
-                            </TreeActions>
-                        </>
-                    )}
-                </AccordionTrigger>
-                <AccordionContent className="ml-4 pl-1 border-l">
+                </div>
+                <AccordionContent className={cn("ml-4 pl-1 border-l", indicatorClassName)}>
                     <TreeItem
                         data={item.children ? item.children : item}
                         selectedItemId={selectedItemId}
@@ -349,6 +369,8 @@ const TreeNode = ({
                         handleDrop={handleDrop}
                         draggedItem={draggedItem}
                         renderItem={renderItem}
+                        indicatorClassName={indicatorClassName}
+                        leafClassName={leafClassName}
                         level={level + 1}
                     />
                 </AccordionContent>
@@ -418,52 +440,56 @@ const TreeLeaf = React.forwardRef<
         }
 
         return (
-            <div
-                ref={ref}
-                className={cn(
-                    'ml-5 flex text-left items-center py-2 cursor-pointer before:right-1',
-                    treeVariants(),
-                    className,
-                    isSelected && selectedTreeVariants(),
-                    isDragOver && dragOverVariants(),
-                    item.disabled && 'opacity-50 cursor-not-allowed pointer-events-none',
-                    item.className
-                )}
-                onClick={() => {
-                    if (item.disabled) return
-                    handleSelectChange(item)
-                    item.onClick?.()
-                }}
-                draggable={!!item.draggable && !item.disabled}
-                onDragStart={onDragStart}
-                onDragOver={onDragOver}
-                onDragLeave={onDragLeave}
-                onDrop={onDrop}
-                {...props}
-            >
-                {renderItem ? (
-                    <>
-                        <div className="h-4 w-4 shrink-0 mr-1" />
-                        {renderItem({
-                            item,
-                            level,
-                            isLeaf: true,
-                            isSelected,
-                            hasChildren: false,
-                        })}
-                    </>
-                ) : (
-                    <>
-                        <TreeIcon
-                            item={item}
-                            isSelected={isSelected}
-                            default={defaultLeafIcon}
-                        />
-                        <span className="flex-grow text-sm truncate">{item.name}</span>
-                        <TreeActions isSelected={isSelected && !item.disabled}>
-                            {item.actions}
-                        </TreeActions>
-                    </>
+            <div className="relative flex items-center group/tree-item">
+                <div
+                    ref={ref}
+                    className={cn(
+                        'ml-5 flex-1 flex text-left items-center py-2 cursor-pointer before:right-1',
+                        treeVariants(),
+                        className,
+                        isSelected && selectedTreeVariants(),
+                        isDragOver && dragOverVariants(),
+                        item.disabled && 'opacity-50 cursor-not-allowed pointer-events-none',
+                        item.className
+                    )}
+                    onClick={() => {
+                        if (item.disabled) return
+                        handleSelectChange(item)
+                        item.onClick?.()
+                    }}
+                    draggable={!!item.draggable && !item.disabled}
+                    onDragStart={onDragStart}
+                    onDragOver={onDragOver}
+                    onDragLeave={onDragLeave}
+                    onDrop={onDrop}
+                    {...props}
+                >
+                    {renderItem ? (
+                        <>
+                            <div className="h-4 w-4 shrink-0 mr-1" />
+                            {renderItem({
+                                item,
+                                level,
+                                isLeaf: true,
+                                isSelected,
+                                hasChildren: false,
+                            })}
+                        </>
+                    ) : (
+                        <>
+                            <TreeIcon
+                                item={item}
+                                isSelected={isSelected}
+                                default={defaultLeafIcon}
+                            />
+                            <span className="flex-grow text-sm truncate">{item.name}</span>
+                        </>
+                    )}
+                </div>
+                {item.actions && (
+                    <div className="absolute right-2 z-10 opacity-0 group-hover/tree-item:opacity-100 transition-opacity">
+                        {item.actions}
+                    </div>
                 )}
             </div>
         )
