@@ -34,6 +34,14 @@ RUN adduser --system --uid 1001 nextjs
 
 COPY --from=builder /app/public ./public
 
+# Copy node_modules for drizzle-kit push
+COPY --from=deps /app/node_modules ./node_modules
+
+# Copy files needed for db:push
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
+COPY --from=builder /app/src/lib/db/schema.ts ./src/lib/db/schema.ts
+
 # Set the correct permission for prerender cache
 RUN mkdir .next
 RUN chown nextjs:nodejs .next
@@ -50,5 +58,5 @@ EXPOSE 3000
 ENV PORT 3000
 
 # server.js is created by next build from the standalone output
-# https://nextjs.org/docs/pages/api-reference/next-config-js/output
-CMD ["node", "server.js"]
+# We run drizzle-kit push before starting the server to ensure schema is up to date
+CMD ["sh", "-c", "npx drizzle-kit push && node server.js"]
