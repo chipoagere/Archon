@@ -16,6 +16,17 @@ export const notebookStatusEnum = pgEnum("notebook_status", [
   "FINALIZED",
 ]);
 
+export const notebookTypeEnum = pgEnum("notebook_type", [
+  "FOLDER",
+  "ENTRY",
+]);
+
+export const projectStatusEnum = pgEnum("project_status", [
+  "Active",
+  "Archived",
+  "Completed",
+]);
+
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -147,6 +158,8 @@ export const project = pgTable("project", {
   name: text("name").notNull(),
   description: text("description"),
   color: text("color").default("#3b82f6").notNull(),
+  status: projectStatusEnum("status").default("Active").notNull(),
+  isStarred: boolean("is_starred").default(false).notNull(),
   organizationId: text("organization_id")
     .references(() => organization.id)
     .notNull(),
@@ -158,7 +171,9 @@ export const project = pgTable("project", {
 export const notebook = pgTable("notebook", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
-  content: text("content").notNull(),
+  content: text("content"),
+  type: notebookTypeEnum("type").default("ENTRY").notNull(),
+  parentId: text("parent_id"),
   projectId: text("project_id")
     .references(() => project.id)
     .notNull(),
@@ -173,7 +188,9 @@ export const notebook = pgTable("notebook", {
   finalizedBy: text("finalized_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("notebook_parentId_idx").on(table.parentId),
+]);
 
 export const notebookVersion = pgTable("notebook_version", {
   id: text("id").primaryKey(),
@@ -287,6 +304,14 @@ export const notebookRelations = relations(notebook, ({ one, many }) => ({
   project: one(project, {
     fields: [notebook.projectId],
     references: [project.id],
+  }),
+  parent: one(notebook, {
+    fields: [notebook.parentId],
+    references: [notebook.id],
+    relationName: "notebook_hierarchy",
+  }),
+  children: many(notebook, {
+    relationName: "notebook_hierarchy",
   }),
   creator: one(user, {
     fields: [notebook.createdBy],
