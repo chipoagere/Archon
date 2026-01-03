@@ -6,7 +6,7 @@ services:
     container_name: archon-app
     restart: always
     ports:
-      - "3000:3000"
+      - "3001:3000"
     environment:
       - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-password}@db:5432/${DB_NAME:-archon}
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
