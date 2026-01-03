@@ -175,54 +175,63 @@ export function ProjectHubView({
         <p className="text-sm text-muted-foreground max-w-2xl">{project.description || "Project management and notebook organization."}</p>
       </div>
 
-      {/* Stats Cards - Matching Dashboard style but smaller */}
+      {/* Stats Cards - Matching Dashboard style */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className="shadow-none border-muted/60 flex flex-col">
-          <CardHeader className="py-3 px-4">
-            <div className="space-y-0.5">
-              <CardTitle className="text-xs font-semibold text-muted-foreground tracking-tight">Total Entries</CardTitle>
-              <CardDescription className="text-[10px]">Aggregate contributions</CardDescription>
+          <CardHeader className="pb-2">
+            <div className="space-y-1">
+              <CardTitle className="text-sm font-medium text-foreground uppercase tracking-wider">Total Entries</CardTitle>
+              <CardDescription className="text-xs">Aggregate contributions</CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="px-4 pb-3 pt-0">
-            <div className="flex justify-between items-end mb-1.5">
-              <span className="text-[10px] text-muted-foreground">Notebooks</span>
-              <span className="text-lg font-bold text-foreground">{totalEntries}</span>
+          <CardContent className="flex-1 flex flex-col justify-end">
+            <div className="flex justify-between items-end mb-2">
+              <span className="text-xs text-muted-foreground">Notebooks</span>
+              <span className="text-xl font-bold text-foreground">{totalEntries}</span>
             </div>
             <Progress value={100} className="h-1" />
           </CardContent>
+          <CardFooter className="pt-0">
+            <span className="text-[10px] text-muted-foreground uppercase tracking-tight font-medium">Project Capacity</span>
+          </CardFooter>
         </Card>
 
         <Card className="shadow-none border-muted/60 flex flex-col">
-          <CardHeader className="py-3 px-4">
-            <div className="space-y-0.5">
-              <CardTitle className="text-xs font-semibold text-muted-foreground tracking-tight">Finalized</CardTitle>
-              <CardDescription className="text-[10px]">Immutable records</CardDescription>
+          <CardHeader className="pb-2">
+            <div className="space-y-1">
+              <CardTitle className="text-sm font-medium text-foreground uppercase tracking-wider">Finalized</CardTitle>
+              <CardDescription className="text-xs">Immutable records</CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="px-4 pb-3 pt-0">
-            <div className="flex justify-between items-end mb-1.5">
-              <span className="text-[10px] text-muted-foreground">Entries</span>
-              <span className="text-lg font-bold text-foreground">{finalizedEntries}</span>
+          <CardContent className="flex-1 flex flex-col justify-end">
+            <div className="flex justify-between items-end mb-2">
+              <span className="text-xs text-muted-foreground">Entries</span>
+              <span className="text-xl font-bold text-foreground">{finalizedEntries}</span>
             </div>
             <Progress value={totalEntries > 0 ? (finalizedEntries / totalEntries) * 100 : 0} className="h-1" />
           </CardContent>
+          <CardFooter className="pt-0">
+            <span className="text-[10px] text-muted-foreground uppercase tracking-tight font-medium">Completion Rate</span>
+          </CardFooter>
         </Card>
 
         <Card className="shadow-none border-muted/60 flex flex-col">
-          <CardHeader className="py-3 px-4">
-            <div className="space-y-0.5">
-              <CardTitle className="text-xs font-semibold text-muted-foreground tracking-tight">Active Drafts</CardTitle>
-              <CardDescription className="text-[10px]">Work in progress</CardDescription>
+          <CardHeader className="pb-2">
+            <div className="space-y-1">
+              <CardTitle className="text-sm font-medium text-foreground uppercase tracking-wider">Active Drafts</CardTitle>
+              <CardDescription className="text-xs">Work in progress</CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="px-4 pb-3 pt-0">
-            <div className="flex justify-between items-end mb-1.5">
-              <span className="text-[10px] text-muted-foreground">Entries</span>
-              <span className="text-lg font-bold text-foreground">{draftEntries}</span>
+          <CardContent className="flex-1 flex flex-col justify-end">
+            <div className="flex justify-between items-end mb-2">
+              <span className="text-xs text-muted-foreground">Entries</span>
+              <span className="text-xl font-bold text-foreground">{draftEntries}</span>
             </div>
             <Progress value={totalEntries > 0 ? (draftEntries / totalEntries) * 100 : 0} className="h-1" />
           </CardContent>
+          <CardFooter className="pt-0">
+            <span className="text-[10px] text-muted-foreground uppercase tracking-tight font-medium">Current Activity</span>
+          </CardFooter>
         </Card>
       </div>
 
@@ -232,16 +241,14 @@ export function ProjectHubView({
           <h2 className="text-xl font-semibold tracking-tight">Folders</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {folders.map(folder => (
-              <Card key={folder.id} className="shadow-none border-muted/60 group hover:bg-muted/30 transition-colors cursor-pointer">
+              <Card key={folder.id} className="shadow-none border-muted/60 flex flex-col hover:bg-muted/30 transition-colors cursor-pointer">
                 <Link href={`/${orgSlug}/eln?projectId=${project.id}&folderId=${folder.id}`}>
-                  <CardHeader className="p-4 flex flex-row items-center gap-3 space-y-0">
-                    <div className="p-2 rounded-md bg-muted text-muted-foreground">
-                      <IconFolder className="h-5 w-5" />
+                  <CardHeader className="p-4 flex flex-row items-center justify-between space-y-0">
+                    <div className="space-y-0.5">
+                      <CardTitle className="text-sm font-semibold truncate group-hover:text-primary transition-colors">{folder.title}</CardTitle>
+                      <CardDescription className="text-[10px] uppercase font-bold tracking-widest opacity-70">Folder Container</CardDescription>
                     </div>
-                    <div className="min-w-0">
-                      <CardTitle className="text-sm font-semibold truncate">{folder.title}</CardTitle>
-                      <CardDescription className="text-[10px] uppercase tracking-wider">Folder</CardDescription>
-                    </div>
+                    <IconFolder className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
                   </CardHeader>
                 </Link>
               </Card>

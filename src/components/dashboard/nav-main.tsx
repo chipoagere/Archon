@@ -193,7 +193,7 @@ export function NavMain({ projects }: { projects: Project[] }) {
         </SidebarGroupLabel>
         {projects && projects.length > 0 && (
           <SidebarMenu>
-            {projects.map((item) => (
+            {projects.slice(0, 3).map((item) => (
               <SidebarMenuItem key={item.id}>
                 <SidebarMenuButton asChild>
                   <Link href={`/${organization?.slug}/projects/${item.id}`}>
@@ -261,7 +261,13 @@ export function NavMain({ projects }: { projects: Project[] }) {
         <SidebarGroupLabel>Management</SidebarGroupLabel>
         <SidebarMenu>
           {[
-            { title: "Audit Log", icon: IconHistory, isSoon: true },
+            { 
+              title: "Audit Log", 
+              url: `/${organization?.slug}/audit`,
+              icon: IconHistory, 
+              isActive: pathname?.includes("/audit"),
+              hidden: role !== "owner" && role !== "admin",
+            },
             {
               title: "Settings",
               url: `/${organization?.slug}/settings`,
@@ -276,28 +282,15 @@ export function NavMain({ projects }: { projects: Project[] }) {
             return (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
-                  asChild={!item.isSoon}
+                  asChild
                   tooltip={item.title}
                   isActive={item.isActive}
-                  disabled={item.isSoon}
                 >
-                  {item.isSoon ? (
-                    <div className="flex items-center gap-2 opacity-60">
-                      {item.icon && <item.icon />}
-                      <span>{item.title}</span>
-                    </div>
-                  ) : (
-                    <Link href={item.url || "#"}>
-                      {item.icon && <item.icon />}
-                      <span>{item.title}</span>
-                    </Link>
-                  )}
+                  <Link href={item.url || "#"}>
+                    {item.icon && <item.icon />}
+                    <span>{item.title}</span>
+                  </Link>
                 </SidebarMenuButton>
-                {item.isSoon && (
-                  <SidebarMenuBadge className="bg-muted text-muted-foreground text-[10px] px-1 py-0 h-4 rounded-sm">
-                    SOON
-                  </SidebarMenuBadge>
-                )}
               </SidebarMenuItem>
             );
           })}
