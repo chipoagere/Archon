@@ -19,9 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-interface SidebarNavProps extends React.HTMLAttributes<HTMLElement> {
-  // Items defined internally
-}
+type SidebarNavProps = React.HTMLAttributes<HTMLElement>;
 
 const navItems = [
   {

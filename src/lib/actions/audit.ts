@@ -13,7 +13,7 @@ interface LogEventParams {
   action: AuditAction;
   resourceType: "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER";
   resourceId: string;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export async function logAuditEvent({ action, resourceType, resourceId, metadata = {} }: LogEventParams) {
