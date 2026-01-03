@@ -12,8 +12,9 @@ import { NavMain } from "@/src/components/dashboard/nav-main";
 import { NavUser } from "@/src/components/dashboard/nav-user";
 import { TeamSwitcher } from "@/src/components/dashboard/team-switcher";
 import { authClient } from "@/src/lib/auth/auth-client";
+import { Project } from "@/src/types";
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ projects, ...props }: React.ComponentProps<typeof Sidebar> & { projects: Project[] }) {
   const session = authClient.useSession();
   const user = session.data?.user;
 
@@ -23,7 +24,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <TeamSwitcher />
       </SidebarHeader>
       <SidebarContent>
-        <NavMain />
+        <NavMain projects={projects} />
       </SidebarContent>
       <SidebarFooter>
         {user && (

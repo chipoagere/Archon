@@ -246,7 +246,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Row 2: Recent Notebook Entries (Moved up and added tabs) */}
+      {/* Row 2: Recent Notebook Entries */}
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Recent Notebook Entries</h2>
@@ -277,7 +277,7 @@ export default function DashboardPage() {
         </Tabs>
       </section>
 
-      {/* Row 3: Full Width Interactive Bar Chart (Moved down) */}
+      {/* Row 3: Full Width Interactive Bar Chart */}
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Laboratory Activity</h2>

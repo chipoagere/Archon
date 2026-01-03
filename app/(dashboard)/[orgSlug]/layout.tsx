@@ -3,6 +3,7 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getUserOrganizations, getSession } from "@/src/lib/auth/get-session";
 import { getInvitationsByEmail } from "@/src/lib/db/queries/invitations";
 import { getMember } from "@/src/lib/db/queries/members";
+import { getProjects } from "@/src/lib/db/queries/projects";
 import { OrgProvider } from "@/src/components/providers/org-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
@@ -49,6 +50,7 @@ export default async function OrgLayout({
   }
 
   const currentMember = await getMember(organization.id, session.user.id);
+  const projects = await getProjects(organization.id);
 
   return (
     <OrgProvider 
@@ -58,7 +60,7 @@ export default async function OrgLayout({
       role={currentMember?.role}
     >
       <SidebarProvider>
-        <AppSidebar />
+        <AppSidebar projects={projects} />
         <SidebarInset>
           <AppHeader />
           <main className="flex-1 overflow-y-auto">
