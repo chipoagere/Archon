@@ -4,6 +4,7 @@ import { getProjectNotebooks } from "@/src/lib/db/queries/notebooks";
 import { ELNClient } from "@/src/components/eln/eln-client";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
+import { logAuditEvent } from "@/src/lib/actions/audit";
 
 export default async function ELNPage({
   params,
@@ -33,6 +34,19 @@ export default async function ELNPage({
   const initialNotebooks = activeProjectId 
     ? await getProjectNotebooks(activeProjectId) 
     : [];
+
+  // Log the view action if a specific entry is being opened
+  if (entryId) {
+    const entry = initialNotebooks.find(n => n.id === entryId);
+    if (entry) {
+      await logAuditEvent({
+        action: "VIEW",
+        resourceType: "NOTEBOOK",
+        resourceId: entryId,
+        metadata: { title: entry.title, projectId: activeProjectId }
+      });
+    }
+  }
 
   return (
     <ELNClient 

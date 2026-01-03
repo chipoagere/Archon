@@ -7,6 +7,7 @@ import { getSession } from "@/src/lib/auth/get-session";
 import { db } from "@/src/lib/db";
 import { project } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { logAuditEvent } from "./audit";
 
 export async function createProjectAction(data: { 
   name: string; 
@@ -36,8 +37,9 @@ export async function createProjectAction(data: {
   }
 
   try {
+    const projectId = crypto.randomUUID();
     await createProjectQuery({
-      id: crypto.randomUUID(),
+      id: projectId,
       name: validated.data.name,
       description: validated.data.description,
       color: validated.data.color || "#3b82f6",
@@ -47,6 +49,13 @@ export async function createProjectAction(data: {
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
+    });
+
+    await logAuditEvent({
+      action: "CREATE",
+      resourceType: "PROJECT",
+      resourceId: projectId,
+      metadata: { name: validated.data.name }
     });
 
     revalidatePath(`/${data.orgSlug}`, "layout"); 
@@ -65,50 +74,72 @@ export async function toggleProjectStarAction(projectId: string, orgSlug: string
         const existing = await getProjectById(projectId);
         if (!existing) return { error: "Project not found" };
 
+        const newStarredState = !existing.isStarred;
         await db.update(project)
-            .set({ isStarred: !existing.isStarred, updatedAt: new Date() })
+            .set({ isStarred: newStarredState, updatedAt: new Date() })
             .where(eq(project.id, projectId));
 
-            revalidatePath(`/${orgSlug}`, "layout");
-            return { success: true };
-          } catch (error) {
-            return { error: "Failed to update project" };
-          }
-        }
-        
-        export async function updateProjectAction(id: string, data: { name?: string; description?: string; color?: string; orgSlug: string }) {
-          const session = await getSession();
-          if (!session) return { error: "Unauthorized" };
-        
-          try {
-            // In a real app, check permissions (e.g., owner/admin)
-            await db.update(project)
-              .set({ 
-                name: data.name, 
-                description: data.description, 
-                color: data.color,
-                updatedAt: new Date() 
-              })
-              .where(eq(project.id, id));
-        
-            revalidatePath(`/${data.orgSlug}`, "layout");
-            revalidatePath(`/${data.orgSlug}/eln`, "page"); // Revalidate ELN page too
-            return { success: true };
-          } catch (error) {
-            return { error: "Failed to update project" };
-          }
-        }
-        
-        export async function deleteProjectAction(projectId: string, orgSlug: string) {     const session = await getSession();
-     if (!session) {
-        return { error: "Unauthorized" };
-     }
+        await logAuditEvent({
+            action: "UPDATE",
+            resourceType: "PROJECT",
+            resourceId: projectId,
+            metadata: { field: "isStarred", value: newStarredState }
+        });
 
-    try {
-        await deleteProjectQuery(projectId);
         revalidatePath(`/${orgSlug}`, "layout");
         return { success: true };
-    } catch(error) {
-        return { error: "Failed to delete project" };
+    } catch (error) {
+        return { error: "Failed to update project" };
     }
+}
+
+export async function updateProjectAction(id: string, data: { name?: string; description?: string; color?: string; orgSlug: string }) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  try {
+    await db.update(project)
+      .set({ 
+        name: data.name, 
+        description: data.description, 
+        color: data.color,
+        updatedAt: new Date() 
+      })
+      .where(eq(project.id, id));
+
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "PROJECT",
+      resourceId: id,
+      metadata: data
+    });
+
+    revalidatePath(`/${data.orgSlug}`, "layout");
+    revalidatePath(`/${data.orgSlug}/eln`, "page");
+    return { success: true };
+  } catch (error) {
+    return { error: "Failed to update project" };
+  }
+}
+
+export async function deleteProjectAction(projectId: string, orgSlug: string) {
+  const session = await getSession();
+  if (!session) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    await deleteProjectQuery(projectId);
+
+    await logAuditEvent({
+      action: "DELETE",
+      resourceType: "PROJECT",
+      resourceId: projectId
+    });
+
+    revalidatePath(`/${orgSlug}`, "layout");
+    return { success: true };
+  } catch (error) {
+    return { error: "Failed to delete project" };
+  }
 }

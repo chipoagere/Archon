@@ -3,6 +3,7 @@ import { getProjectNotebooks } from "@/src/lib/db/queries/notebooks";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
 import { ProjectHubView } from "@/src/components/projects/project-hub-view";
+import { logAuditEvent } from "@/src/lib/actions/audit";
 
 export default async function ProjectPage({
   params,
@@ -21,6 +22,14 @@ export default async function ProjectPage({
   if (!project) {
     notFound();
   }
+
+  // Log the view action
+  await logAuditEvent({
+    action: "VIEW",
+    resourceType: "PROJECT",
+    resourceId: projectId,
+    metadata: { name: project.name }
+  });
 
   const notebooks = await getProjectNotebooks(projectId);
 

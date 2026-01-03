@@ -9,6 +9,7 @@ import {
 } from "@/src/lib/db/queries/notebooks";
 import { createNotebookSchema } from "@/src/lib/validations/notebook";
 import { getSession } from "@/src/lib/auth/get-session";
+import { logAuditEvent } from "./audit";
 
 export async function createNotebookAction(data: { 
   title: string; 
@@ -34,8 +35,9 @@ export async function createNotebookAction(data: {
   }
 
   try {
+    const notebookId = crypto.randomUUID();
     const newNotebook = await createNotebookQuery({
-      id: crypto.randomUUID(),
+      id: notebookId,
       title: validated.data.title,
       type: validated.data.type,
       projectId: validated.data.projectId,
@@ -44,6 +46,13 @@ export async function createNotebookAction(data: {
       content: validated.data.type === "ENTRY" ? "" : null,
       createdAt: new Date(),
       updatedAt: new Date(),
+    });
+
+    await logAuditEvent({
+      action: "CREATE",
+      resourceType: "NOTEBOOK",
+      resourceId: notebookId,
+      metadata: { title: validated.data.title, type: validated.data.type }
     });
 
     revalidatePath(`/${data.orgSlug}/eln`, "page");
@@ -66,6 +75,14 @@ export async function updateNotebookAction(id: string, data: { title?: string; c
         content: data.content,
         status: data.status,
     });
+
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "NOTEBOOK",
+      resourceId: id,
+      metadata: { title: data.title, status: data.status }
+    });
+
     revalidatePath(`/${data.orgSlug}/eln`, "page");
     return { success: true, data: updated };
   } catch (error) {
@@ -86,6 +103,14 @@ export async function moveNotebookAction(id: string, parentId: string | null, or
     }
 
     await updateNotebookQuery(id, { parentId, updatedAt: new Date() });
+
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "NOTEBOOK",
+      resourceId: id,
+      metadata: { field: "parentId", value: parentId }
+    });
+
     revalidatePath(`/${orgSlug}/eln`, "page");
     return { success: true };
   } catch (error) {
@@ -101,6 +126,13 @@ export async function deleteNotebookAction(id: string, orgSlug: string) {
 
   try {
     await deleteNotebookQuery(id);
+
+    await logAuditEvent({
+      action: "DELETE",
+      resourceType: "NOTEBOOK",
+      resourceId: id
+    });
+
     revalidatePath(`/${orgSlug}/eln`, "page");
     return { success: true };
   } catch (error) {
