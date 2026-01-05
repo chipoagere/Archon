@@ -380,7 +380,7 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
           )}
         </ResizablePanel>
 
-        <ResizableHandle withHandle className={isLeftCollapsed ? "hidden" : ""} />
+        <ResizableHandle withHandle />
 
         <ResizablePanel defaultSize={60} minSize={30}>
           <div className="flex flex-col h-full bg-background">
