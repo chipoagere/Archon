@@ -130,7 +130,7 @@ export function CreateOrgForm() {
               <div className="relative">
                 <FormControl>
                   <Input
-                    placeholder="acme-inc"
+                    placeholder="archon-labs"
                     {...field}
                     disabled={isLoading}
                     className={slugAvailable === true ? "border-green-500 pr-10" : slugAvailable === false ? "border-red-500 pr-10" : "pr-10"}

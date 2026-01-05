@@ -1,19 +1,17 @@
 export const siteConfig = {
-  name: "Acme Inc.",
+  name: "Archon",
   description:
-    "A modern, multi-tenant dashboard built with Next.js 15 and Better Auth.",
-  url: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-  ogImage: "https://your-domain.com/og-image.png",
+    "Secure, compliant, and scalable Electronic Lab Notebook (ELN) and research data management platform.",
+  url: process.env.NEXT_PUBLIC_APP_URL || "https://archon.africau.co.zw/",
+  ogImage: "",
   links: {
-    twitter: "https://twitter.com/yourusername",
-    github: "https://github.com/yourusername/repo",
     docs: "/docs",
     terms: "/terms",
     privacy: "/privacy",
   },
   author: {
-    name: "Your Name",
-    url: "https://your-website.com",
+    name: "Archon Team",
+    url: "#",
   },
 } as const;
 

@@ -2,6 +2,7 @@
   "name": "archon",
   "version": "0.1.0",
   "private": true,
+  "description": "Secure, compliant, and scalable Electronic Lab Notebook (ELN) and research data management platform.",
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",

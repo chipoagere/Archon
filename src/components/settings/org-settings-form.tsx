@@ -85,7 +85,7 @@ export function OrgSettingsForm() {
             <FormItem>
               <FormLabel>Slug</FormLabel>
               <FormControl>
-                <Input placeholder="acme-inc" {...field} />
+                <Input placeholder="archon-labs" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>

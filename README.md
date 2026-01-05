@@ -1,27 +1,64 @@
-# Next.js 15 Multi-Tenant Dashboard Starter
+# Archon - Electronic Lab Notebook & Research Data Platform
 
-A production-ready, full-stack starter kit for building multi-tenant SaaS applications with Next.js 15, Shadcn UI, Better-Auth, and Drizzle ORM.
+Archon is a research and development & archival management platform designed for secure, compliant, and scalable data handling tailored for R&D labs. This MVP focuses on the Electronic Lab Notebook (ELN) functionality, secure data ingestion, role-based access control, and compliance logging to facilitate immediate adoption by research institutions—particularly government-funded labs requiring strict data sovereignty.
 
-## Features
-
-- **Authentication**: Secure, role-based authentication using [Better-Auth](https://better-auth.com) (Email/Password + Social Providers).
-- **Multi-Tenancy**: Built-in support for organizations, teams, and invitations.
-- **Role-Based Access Control (RBAC)**: Granular permissions for Owners, Admins, and Members.
-- **Database**: Type-safe interactions with PostgreSQL using [Drizzle ORM](https://orm.drizzle.team).
-- **UI Components**: Beautiful, accessible components built with [Shadcn UI](https://ui.shadcn.com) and Tailwind CSS.
-- **Modern Stack**: Next.js 15 (App Router), React 19, Server Actions, and Zod validation.
-- **Theming**: Light, dark, and system mode support.
+The platform is designed for **self-hosted, on-premise deployment using Docker** to ensure data remains within institutional infrastructure.
 
 ## Tech Stack
 
-- **Framework**: [Next.js 15](https://nextjs.org)
-- **Language**: [TypeScript](https://www.typescriptlang.org)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com)
-- **UI Library**: [Shadcn UI](https://ui.shadcn.com)
-- **Database ORM**: [Drizzle ORM](https://orm.drizzle.team)
-- **Authentication**: [Better-Auth](https://better-auth.com)
-- **Validation**: [Zod](https://zod.dev)
-- **Forms**: [React Hook Form](https://react-hook-form.com)
+- **Framework**: Next.js 15+ (App Router)
+- **UI Library**: shadcn/ui components
+- **Backend**: Node.js (Express/Fastify) or Laravel
+- **Database**: PostgreSQL
+- **ORM**: Drizzle ORM (with drizzle-orm/pg-core)
+- **Authentication**: Auth0 / Keycloak (OAuth2/OpenID Connect) or local auth
+- **Caching**: Redis (for session management and caching)
+- **File Storage**: Local File System (Docker Volume) for blob storage
+- **Styling**: Tailwind CSS
+- **Language**: TypeScript 5.0+
+- **Deployment**: Docker (on-premise)
+
+## Core MVP Features
+
+### 1. Authentication & Role-Based Access Control
+
+- User authentication via OAuth2/OpenID Connect (Auth0/Keycloak) or local credentials
+- Two primary roles: **Researcher** and **Admin/Archivist**
+- Read-only **Compliance Officer** role for audit purposes
+- Session management with Redis
+- Secure credential handling and token refresh
+
+### 2. Electronic Lab Notebook (ELN) Module
+
+- **Notebook Entry Creation**: Rich-text editor for lab notes with title, date, and methodology
+- **File Attachments**: Support for PDFs, images, code snippets, CSVs (up to 1GB)
+- **Version Control**: Complete version history of notebook entries
+- **Entry Finalization**: Once finalized, entries become immutable (read-only)
+- **Metadata Tagging**: Project IDs, keywords, and custom tags for easy retrieval
+- **Search**: Full-text search across notebook entries (results within 2 seconds)
+
+### 3. Data Ingestion & Attachments
+
+- Drag-and-drop file upload interface
+- Secure file storage on local Docker volumes
+- File type validation and virus scanning hooks
+- Attachment linking to specific notebook entries
+- File download tracking and access logging
+
+### 4. Access Control & Data Security
+
+- Strict Role-Based Access Control (RBAC) on all entries and attachments
+- Data isolation: Researchers access only their assigned data or project group
+- Admin override: Full access for compliance and management purposes
+- Project-based data grouping and permissions
+
+### 5. Compliance & Auditing Module
+
+- Automatic logging of all CRUD operations (Create, Read, Update, Delete)
+- Timestamp and User ID tracking on every action
+- Exportable CSV audit reports for administrators
+- GDPR/HIPAA compliant data access logging
+- Data sovereignty enforcement (on-premise only)
 
 ## Getting Started
 
@@ -29,14 +66,15 @@ A production-ready, full-stack starter kit for building multi-tenant SaaS applic
 
 - Node.js 18+
 - PostgreSQL database (local or hosted like Neon, Supabase)
+- Redis
 
 ### Installation
 
 1.  **Clone the repository:**
 
     ```bash
-    git clone https://github.com/your-username/dashboard-app-template.git
-    cd dashboard-app-template
+    git clone https://github.com/your-username/archon.git
+    cd archon
     ```
 
 2.  **Install dependencies:**
@@ -51,17 +89,14 @@ A production-ready, full-stack starter kit for building multi-tenant SaaS applic
 
     ```env
     # Database
-    DATABASE_URL="postgresql://user:password@localhost:5432/dashboard_db"
+    DATABASE_URL="postgresql://user:password@localhost:5432/archon_db"
+    
+    # Redis
+    REDIS_URL="redis://localhost:6379"
 
     # Authentication (Better-Auth)
     BETTER_AUTH_SECRET="your-secret-key" # Generate with `openssl rand -base64 32`
     BETTER_AUTH_URL="http://localhost:3000"
-
-    # Social Providers (Optional)
-    GOOGLE_CLIENT_ID=""
-    GOOGLE_CLIENT_SECRET=""
-    GITHUB_CLIENT_ID=""
-    GITHUB_CLIENT_SECRET=""
     ```
 
 4.  **Push database schema:**
@@ -77,54 +112,6 @@ A production-ready, full-stack starter kit for building multi-tenant SaaS applic
     ```
 
     Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-## Folder Structure
-
-```
-.
-├── app/                    # Next.js App Router
-│   ├── (auth)/             # Authentication routes (login, signup, etc.)
-│   ├── (dashboard)/        # Protected dashboard routes
-│   │   ├── [orgSlug]/      # Organization-specific routes
-│   │   └── onboarding/     # Onboarding flow
-│   ├── api/                # API routes (auth handler)
-│   └── page.tsx            # Landing page
-├── components/             # React components
-│   ├── auth/               # Auth forms
-│   ├── dashboard/          # Dashboard layout components (sidebar, nav)
-│   ├── landing/            # Landing page components
-│   ├── settings/           # Settings page components
-│   └── ui/                 # Reusable UI components (shadcn)
-├── lib/                    # Shared utilities
-│   └── utils.ts            # Helper functions
-├── src/                    # Source code (business logic)
-│   ├── actions/            # Server Actions
-│   ├── config/             # App configuration
-│   ├── hooks/              # Custom React hooks
-│   ├── lib/                # Core libraries
-│   │   ├── auth/           # Auth configuration & helpers
-│   │   ├── db/             # Database schema & queries
-│   │   └── validations/    # Zod schemas
-│   └── types/              # TypeScript types
-└── drizzle.config.ts       # Drizzle configuration
-```
-
-## Extending the App
-
-### Adding New Modules
-
-1.  **Database**: Define new tables in `src/lib/db/schema.ts` and run `npx drizzle-kit push`.
-2.  **Logic**: Create server actions in `src/lib/actions/` and database queries in `src/lib/db/queries/`.
-3.  **UI**: Add pages in `app/(dashboard)/[orgSlug]/your-module/page.tsx` and components in `components/your-module/`.
-4.  **Navigation**: Update `src/components/dashboard/nav-main.tsx` to add links to the sidebar.
-
-### Adding UI Components
-
-Use the Shadcn CLI to add new components:
-
-```bash
-npx shadcn@latest add [component-name]
-```
 
 ## License
 

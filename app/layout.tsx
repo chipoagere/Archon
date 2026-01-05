@@ -14,10 +14,10 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    template: "%s | Next.js Dashboard Starter",
-    default: "Next.js Dashboard Starter",
+    template: "%s | Archon - Research Data Platform",
+    default: "Archon - Electronic Lab Notebook & Research Data Platform",
   },
-  description: "A complete starter kit for building multi-tenant dashboards with Next.js 15, Shadcn UI, and Drizzle ORM.",
+  description: "Secure, compliant, and scalable Electronic Lab Notebook (ELN) and research data management platform.",
 };
 
 import { Toaster } from "@/components/ui/sonner";
