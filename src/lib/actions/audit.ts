@@ -11,7 +11,7 @@ export type AuditAction = "CREATE" | "UPDATE" | "DELETE" | "VIEW" | "DOWNLOAD" |
 
 interface LogEventParams {
   action: AuditAction;
-  resourceType: "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER";
+  resourceType: "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE" | "WORKFLOW" | "SOP" | "PROTOCOL_TEMPLATE" | "PROTOCOL_EXECUTION";
   resourceId: string;
   metadata?: Record<string, unknown>;
 }

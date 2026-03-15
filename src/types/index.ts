@@ -1,5 +1,20 @@
 import { type InferSelectModel, type InferInsertModel } from "drizzle-orm";
-import { user, organization, member, invitation, project, notebook } from "../lib/db/schema";
+import {
+  user,
+  organization,
+  member,
+  invitation,
+  project,
+  notebook,
+  workflow,
+  sample,
+  sampleStage,
+  sampleAttachment,
+  sop,
+  protocolTemplate,
+  protocolExecution,
+} from "../lib/db/schema";
+import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData } from "../lib/db/schema";
 
 // =========================================
 // Enums
@@ -64,6 +79,58 @@ export type UserWithOrganizations = User & {
 export type InvitationWithDetails = Invitation & {
   organization: Organization;
   inviter: User | null;
+};
+
+// Workflow
+export type Workflow = InferSelectModel<typeof workflow>;
+export type NewWorkflow = InferInsertModel<typeof workflow>;
+
+// Sample
+export type Sample = InferSelectModel<typeof sample>;
+export type NewSample = InferInsertModel<typeof sample>;
+
+// Sample Stage
+export type SampleStage = InferSelectModel<typeof sampleStage>;
+export type NewSampleStage = InferInsertModel<typeof sampleStage>;
+
+// Sample Attachment
+export type SampleAttachment = InferSelectModel<typeof sampleAttachment>;
+export type NewSampleAttachment = InferInsertModel<typeof sampleAttachment>;
+
+// SOP
+export type Sop = InferSelectModel<typeof sop>;
+export type NewSop = InferInsertModel<typeof sop>;
+
+// Protocol Template
+export type ProtocolTemplate = InferSelectModel<typeof protocolTemplate>;
+export type NewProtocolTemplate = InferInsertModel<typeof protocolTemplate>;
+
+// Protocol Execution
+export type ProtocolExecution = InferSelectModel<typeof protocolExecution>;
+export type NewProtocolExecution = InferInsertModel<typeof protocolExecution>;
+
+// Re-export JSONB types from schema
+export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData };
+
+// =========================================
+// Extended Types (Sample Pipeline)
+// =========================================
+
+export type SampleWithStages = Sample & {
+  stages: SampleStage[];
+  workflow: Workflow;
+  creator: User | null;
+};
+
+export type SampleStageWithAttachments = SampleStage & {
+  attachments: SampleAttachment[];
+  starter: User | null;
+  completer: User | null;
+};
+
+export type ProtocolExecutionWithTemplate = ProtocolExecution & {
+  template: ProtocolTemplate;
+  executor: User | null;
 };
 
 // =========================================

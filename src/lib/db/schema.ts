@@ -8,6 +8,7 @@ import {
   jsonb,
   integer,
   pgEnum,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // Enums
@@ -235,6 +236,245 @@ export const auditLog = pgTable("audit_log", {
   timestamp: timestamp("timestamp").defaultNow().notNull(),
 });
 
+// =========================================
+// Sample Pipeline Tables
+// =========================================
+
+export const sampleStatusEnum = pgEnum("sample_status", [
+  "IN_PROGRESS",
+  "COMPLETED",
+  "ON_HOLD",
+]);
+
+export const sampleStageStatusEnum = pgEnum("sample_stage_status", [
+  "PENDING",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "SKIPPED",
+]);
+
+export const protocolExecutionStatusEnum = pgEnum("protocol_execution_status", [
+  "IN_PROGRESS",
+  "COMPLETED",
+  "ABORTED",
+]);
+
+// Stage field definition type for JSONB
+export type StageFieldDefinition = {
+  id: string;
+  name: string;
+  type: "text" | "number" | "select" | "date" | "image" | "file";
+  unit?: string;
+  options?: string[];
+  required?: boolean;
+};
+
+export type StageDefinition = {
+  key: string;
+  name: string;
+  order: number;
+  fields: StageFieldDefinition[];
+  skippable?: boolean;
+};
+
+export const workflow = pgTable(
+  "workflow",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    stages: jsonb("stages").$type<StageDefinition[]>().notNull().default([]),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("workflow_organizationId_idx").on(table.organizationId)],
+);
+
+export const sample = pgTable(
+  "sample",
+  {
+    id: text("id").primaryKey(),
+    externalId: text("external_id").notNull(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    workflowId: text("workflow_id")
+      .notNull()
+      .references(() => workflow.id),
+    currentStage: text("current_stage").notNull(),
+    status: sampleStatusEnum("status").default("IN_PROGRESS").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("sample_projectId_idx").on(table.projectId),
+    index("sample_workflowId_idx").on(table.workflowId),
+    uniqueIndex("sample_externalId_projectId_idx").on(
+      table.externalId,
+      table.projectId,
+    ),
+  ],
+);
+
+export const sampleStage = pgTable(
+  "sample_stage",
+  {
+    id: text("id").primaryKey(),
+    sampleId: text("sample_id")
+      .notNull()
+      .references(() => sample.id, { onDelete: "cascade" }),
+    stageKey: text("stage_key").notNull(),
+    status: sampleStageStatusEnum("status").default("PENDING").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().default({}),
+    notes: text("notes"),
+    startedBy: text("started_by").references(() => user.id),
+    startedAt: timestamp("started_at"),
+    completedBy: text("completed_by").references(() => user.id),
+    completedAt: timestamp("completed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("sampleStage_sampleId_stageKey_idx").on(
+      table.sampleId,
+      table.stageKey,
+    ),
+  ],
+);
+
+export const sampleAttachment = pgTable(
+  "sample_attachment",
+  {
+    id: text("id").primaryKey(),
+    sampleStageId: text("sample_stage_id")
+      .notNull()
+      .references(() => sampleStage.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    storagePath: text("storage_path").notNull(),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("sampleAttachment_sampleStageId_idx").on(table.sampleStageId),
+  ],
+);
+
+// =========================================
+// Protocol & SOP Tables
+// =========================================
+
+export const sop = pgTable(
+  "sop",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    description: text("description"),
+    category: text("category"),
+    fileUrl: text("file_url"),
+    fileName: text("file_name"),
+    fileMimeType: text("file_mime_type"),
+    version: text("version").default("v1.0"),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("sop_organizationId_idx").on(table.organizationId)],
+);
+
+export type ProtocolStepField = {
+  id: string;
+  name: string;
+  type: "text" | "number" | "select" | "checkbox" | "image" | "temperature" | "volume" | "concentration";
+  unit?: string;
+  options?: string[];
+  required?: boolean;
+};
+
+export type ProtocolStep = {
+  id: string;
+  order: number;
+  title: string;
+  instructions: string;
+  fields: ProtocolStepField[];
+  duration?: string;
+};
+
+export const protocolTemplate = pgTable(
+  "protocol_template",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    category: text("category"),
+    steps: jsonb("steps").$type<ProtocolStep[]>().notNull().default([]),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id),
+    isGlobal: boolean("is_global").default(false).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("protocolTemplate_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+export type StepExecutionData = {
+  status: "pending" | "completed" | "skipped";
+  fieldValues: Record<string, unknown>;
+  completedAt?: string;
+  notes?: string;
+};
+
+export const protocolExecution = pgTable(
+  "protocol_execution",
+  {
+    id: text("id").primaryKey(),
+    templateId: text("template_id")
+      .notNull()
+      .references(() => protocolTemplate.id),
+    sampleStageId: text("sample_stage_id").references(() => sampleStage.id),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id),
+    status: protocolExecutionStatusEnum("status")
+      .default("IN_PROGRESS")
+      .notNull(),
+    stepData: jsonb("step_data")
+      .$type<Record<string, StepExecutionData>>()
+      .default({}),
+    executedBy: text("executed_by").references(() => user.id),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    completedAt: timestamp("completed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("protocolExecution_templateId_idx").on(table.templateId),
+    index("protocolExecution_projectId_idx").on(table.projectId),
+    index("protocolExecution_sampleStageId_idx").on(table.sampleStageId),
+  ],
+);
+
+// =========================================
+// Relations
+// =========================================
+
 // Relations
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
@@ -264,6 +504,9 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   members: many(member),
   invitations: many(invitation),
   projects: many(project),
+  workflows: many(workflow),
+  sops: many(sop),
+  protocolTemplates: many(protocolTemplate),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -298,6 +541,8 @@ export const projectRelations = relations(project, ({ one, many }) => ({
     references: [user.id],
   }),
   notebooks: many(notebook),
+  samples: many(sample),
+  protocolExecutions: many(protocolExecution),
 }));
 
 export const notebookRelations = relations(notebook, ({ one, many }) => ({
@@ -358,3 +603,114 @@ export const auditLogRelations = relations(auditLog, ({ one }) => ({
     references: [user.id],
   }),
 }));
+
+// Sample Pipeline Relations
+export const workflowRelations = relations(workflow, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [workflow.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [workflow.createdBy],
+    references: [user.id],
+  }),
+  samples: many(sample),
+}));
+
+export const sampleRelations = relations(sample, ({ one, many }) => ({
+  project: one(project, {
+    fields: [sample.projectId],
+    references: [project.id],
+  }),
+  workflow: one(workflow, {
+    fields: [sample.workflowId],
+    references: [workflow.id],
+  }),
+  creator: one(user, {
+    fields: [sample.createdBy],
+    references: [user.id],
+  }),
+  stages: many(sampleStage),
+}));
+
+export const sampleStageRelations = relations(sampleStage, ({ one, many }) => ({
+  sample: one(sample, {
+    fields: [sampleStage.sampleId],
+    references: [sample.id],
+  }),
+  starter: one(user, {
+    fields: [sampleStage.startedBy],
+    references: [user.id],
+    relationName: "stage_starter",
+  }),
+  completer: one(user, {
+    fields: [sampleStage.completedBy],
+    references: [user.id],
+    relationName: "stage_completer",
+  }),
+  attachments: many(sampleAttachment),
+  protocolExecutions: many(protocolExecution),
+}));
+
+export const sampleAttachmentRelations = relations(
+  sampleAttachment,
+  ({ one }) => ({
+    sampleStage: one(sampleStage, {
+      fields: [sampleAttachment.sampleStageId],
+      references: [sampleStage.id],
+    }),
+    uploader: one(user, {
+      fields: [sampleAttachment.uploadedBy],
+      references: [user.id],
+    }),
+  }),
+);
+
+// Protocol & SOP Relations
+export const sopRelations = relations(sop, ({ one }) => ({
+  organization: one(organization, {
+    fields: [sop.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [sop.createdBy],
+    references: [user.id],
+  }),
+}));
+
+export const protocolTemplateRelations = relations(
+  protocolTemplate,
+  ({ one, many }) => ({
+    organization: one(organization, {
+      fields: [protocolTemplate.organizationId],
+      references: [organization.id],
+    }),
+    creator: one(user, {
+      fields: [protocolTemplate.createdBy],
+      references: [user.id],
+    }),
+    executions: many(protocolExecution),
+  }),
+);
+
+export const protocolExecutionRelations = relations(
+  protocolExecution,
+  ({ one }) => ({
+    template: one(protocolTemplate, {
+      fields: [protocolExecution.templateId],
+      references: [protocolTemplate.id],
+    }),
+    sampleStage: one(sampleStage, {
+      fields: [protocolExecution.sampleStageId],
+      references: [sampleStage.id],
+    }),
+    project: one(project, {
+      fields: [protocolExecution.projectId],
+      references: [project.id],
+    }),
+    executor: one(user, {
+      fields: [protocolExecution.executedBy],
+      references: [user.id],
+    }),
+  }),
+);
