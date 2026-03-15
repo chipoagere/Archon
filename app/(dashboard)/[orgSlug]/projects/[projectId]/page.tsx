@@ -1,5 +1,6 @@
 import { getProjectById } from "@/src/lib/db/queries/projects";
 import { getProjectNotebooks } from "@/src/lib/db/queries/notebooks";
+import { getProjectSamples } from "@/src/lib/db/queries/samples";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
 import { ProjectHubView } from "@/src/components/projects/project-hub-view";
@@ -31,13 +32,17 @@ export default async function ProjectPage({
     metadata: { name: project.name }
   });
 
-  const notebooks = await getProjectNotebooks(projectId);
+  const [notebooks, samples] = await Promise.all([
+    getProjectNotebooks(projectId),
+    getProjectSamples(projectId),
+  ]);
 
   return (
-    <ProjectHubView 
-      project={project} 
-      notebooks={notebooks} 
-      orgSlug={orgSlug} 
+    <ProjectHubView
+      project={project}
+      notebooks={notebooks}
+      samples={samples}
+      orgSlug={orgSlug}
     />
   );
 }

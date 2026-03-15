@@ -88,9 +88,11 @@ export function NavMain({ projects }: { projects: Project[] }) {
       title: "Research",
       url: "#",
       icon: IconFlask,
+      isActive: pathname?.includes("/samples") || pathname?.includes("/protocols") || pathname?.includes("/sops"),
       items: [
-        { title: "Experiments", url: "#", isSoon: true },
-        { title: "Protocols", url: "#", isSoon: true },
+        { title: "Samples", url: `/${organization?.slug}/samples` },
+        { title: "Protocols", url: `/${organization?.slug}/protocols` },
+        { title: "SOPs", url: `/${organization?.slug}/sops` },
         { title: "Data Sets", url: "#", isSoon: true },
       ],
     },

@@ -6,11 +6,12 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/src/lib/utils";
 import { buttonVariants, Button } from "@/components/ui/button";
 import { useOrg } from "@/src/components/providers/org-provider";
-import { 
-  IconSettings, 
-  IconUsers, 
+import {
+  IconSettings,
+  IconUsers,
   IconCloud,
-  IconLayoutSidebar
+  IconLayoutSidebar,
+  IconGitBranch,
 } from "@tabler/icons-react";
 import {
   Tooltip,
@@ -36,6 +37,11 @@ const navItems = [
     title: "Integrations",
     href: "/integrations",
     icon: IconCloud,
+  },
+  {
+    title: "Workflows",
+    href: "/workflows",
+    icon: IconGitBranch,
   },
 ];
 

@@ -20,7 +20,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable } from "@/components/ui/data-table";
 import { Progress } from "@/components/ui/progress";
 import { ColumnDef } from "@tanstack/react-table";
-import { Project, Notebook, User } from "@/src/types";
+import { Project, Notebook, User, Sample, SampleStage, Workflow, StageDefinition } from "@/src/types";
+import { IconFlask } from "@tabler/icons-react";
 import { format } from "date-fns";
 import Link from "next/link";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -52,13 +53,21 @@ function HeaderActions({ onNewEntry, onNewFolder }: { onNewEntry: () => void, on
   );
 }
 
-export function ProjectHubView({ 
-  project, 
-  notebooks: initialNotebooks, 
-  orgSlug 
-}: { 
-  project: ProjectWithCreator; 
-  notebooks: Notebook[]; 
+type SampleWithRelations = Sample & {
+  workflow: Workflow;
+  creator: User | null;
+  stages: SampleStage[];
+};
+
+export function ProjectHubView({
+  project,
+  notebooks: initialNotebooks,
+  samples = [],
+  orgSlug
+}: {
+  project: ProjectWithCreator;
+  notebooks: Notebook[];
+  samples?: SampleWithRelations[];
   orgSlug: string;
 }) {
   const [notebooks, setNotebooks] = React.useState(initialNotebooks);
@@ -234,6 +243,43 @@ export function ProjectHubView({
           </CardFooter>
         </Card>
       </div>
+
+      {/* Samples Section */}
+      {samples.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold tracking-tight">Sample Pipeline</h2>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/${orgSlug}/samples?projectId=${project.id}`}>
+                View All Samples ({samples.length})
+              </Link>
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            {(() => {
+              const stageMap = new Map<string, { name: string; count: number }>();
+              for (const s of samples) {
+                const stages = (s.workflow.stages as StageDefinition[]) || [];
+                for (const stage of stages) {
+                  if (!stageMap.has(stage.key)) {
+                    stageMap.set(stage.key, { name: stage.name, count: 0 });
+                  }
+                }
+                const entry = stageMap.get(s.currentStage);
+                if (entry) entry.count++;
+              }
+              return Array.from(stageMap.entries()).map(([key, { name, count }]) => (
+                <Card key={key} className="shadow-none border-muted/60">
+                  <CardContent className="p-3 text-center">
+                    <p className="text-lg font-bold">{count}</p>
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider truncate">{name}</p>
+                  </CardContent>
+                </Card>
+              ));
+            })()}
+          </div>
+        </section>
+      )}
 
       {/* Folders Section */}
       {folders.length > 0 && (
