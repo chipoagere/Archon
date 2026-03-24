@@ -7,11 +7,22 @@ import { headers } from "next/headers";
 import { desc } from "drizzle-orm";
 import { getMember } from "../db/queries/members";
 
-export type AuditAction = "CREATE" | "UPDATE" | "DELETE" | "VIEW" | "DOWNLOAD" | "LOGIN" | "LOGOUT";
+export type AuditAction =
+  | "CREATE" | "UPDATE" | "DELETE" | "VIEW" | "DOWNLOAD" | "LOGIN" | "LOGOUT"
+  | "CREATE_TEMPLATE" | "USE_TEMPLATE" | "DELETE_TEMPLATE"
+  | "ARCHIVE_NOTEBOOK" | "RESTORE_NOTEBOOK"
+  | "UPLOAD_DATASET" | "DELETE_DATASET" | "DOWNLOAD_DATASET"
+  | "ADD_SUPPLIER" | "UPDATE_SUPPLIER" | "DELETE_SUPPLIER"
+  | "ADD_STOCK_ITEM" | "UPDATE_STOCK_ITEM" | "ADJUST_STOCK_QUANTITY" | "DELETE_STOCK_ITEM"
+  | "ADD_EQUIPMENT" | "UPDATE_EQUIPMENT" | "LOG_MAINTENANCE" | "DELETE_EQUIPMENT";
 
 interface LogEventParams {
   action: AuditAction;
-  resourceType: "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE" | "WORKFLOW" | "SOP" | "PROTOCOL_TEMPLATE" | "PROTOCOL_EXECUTION";
+  resourceType:
+    | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
+    | "WORKFLOW" | "SOP" | "PROTOCOL_TEMPLATE" | "PROTOCOL_EXECUTION"
+    | "NOTEBOOK_TEMPLATE" | "NOTEBOOK_ARCHIVE" | "DATASET"
+    | "SUPPLIER" | "STOCK_ITEM" | "EQUIPMENT";
   resourceId: string;
   metadata?: Record<string, unknown>;
 }

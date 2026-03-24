@@ -13,6 +13,12 @@ import {
   sop,
   protocolTemplate,
   protocolExecution,
+  supplier,
+  stockItem,
+  stockTransaction,
+  equipment,
+  maintenanceRecord,
+  dataSet,
 } from "../lib/db/schema";
 import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData } from "../lib/db/schema";
 
@@ -109,8 +115,38 @@ export type NewProtocolTemplate = InferInsertModel<typeof protocolTemplate>;
 export type ProtocolExecution = InferSelectModel<typeof protocolExecution>;
 export type NewProtocolExecution = InferInsertModel<typeof protocolExecution>;
 
+// Supplier
+export type Supplier = InferSelectModel<typeof supplier>;
+export type NewSupplier = InferInsertModel<typeof supplier>;
+
+// Stock Item
+export type StockItem = InferSelectModel<typeof stockItem>;
+export type NewStockItem = InferInsertModel<typeof stockItem>;
+
+// Stock Transaction
+export type StockTransaction = InferSelectModel<typeof stockTransaction>;
+export type NewStockTransaction = InferInsertModel<typeof stockTransaction>;
+
+// Equipment
+export type Equipment = InferSelectModel<typeof equipment>;
+export type NewEquipment = InferInsertModel<typeof equipment>;
+
+// Maintenance Record
+export type MaintenanceRecord = InferSelectModel<typeof maintenanceRecord>;
+export type NewMaintenanceRecord = InferInsertModel<typeof maintenanceRecord>;
+
+// DataSet
+export type DataSet = InferSelectModel<typeof dataSet>;
+export type NewDataSet = InferInsertModel<typeof dataSet>;
+
 // Re-export JSONB types from schema
 export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData };
+
+// Extended types for new modules
+export type SupplierWithCreator = Supplier & { creator: User | null };
+export type StockItemWithSupplier = StockItem & { supplier: Supplier | null; creator: User | null; transactions: StockTransaction[] };
+export type EquipmentWithRecords = Equipment & { creator: User | null; maintenanceRecords: MaintenanceRecord[] };
+export type DataSetWithUploader = DataSet & { uploader: User; project: Project | null };
 
 // =========================================
 // Extended Types (Sample Pipeline)

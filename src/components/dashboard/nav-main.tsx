@@ -80,30 +80,31 @@ export function NavMain({ projects }: { projects: Project[] }) {
       isActive: pathname?.includes("/eln"),
       items: [
         { title: "All Entries", url: `/${organization?.slug}/eln` },
-        { title: "Templates", url: "#", isSoon: true },
-        { title: "Archives", url: "#", isSoon: true },
+        { title: "Templates", url: `/${organization?.slug}/eln/templates` },
+        { title: "Archives", url: `/${organization?.slug}/eln/archives` },
       ],
     },
     {
       title: "Research",
       url: "#",
       icon: IconFlask,
-      isActive: pathname?.includes("/samples") || pathname?.includes("/protocols") || pathname?.includes("/sops"),
+      isActive: pathname?.includes("/samples") || pathname?.includes("/protocols") || pathname?.includes("/sops") || pathname?.includes("/research"),
       items: [
         { title: "Samples", url: `/${organization?.slug}/samples` },
         { title: "Protocols", url: `/${organization?.slug}/protocols` },
         { title: "SOPs", url: `/${organization?.slug}/sops` },
-        { title: "Data Sets", url: "#", isSoon: true },
+        { title: "Data Sets", url: `/${organization?.slug}/research/datasets` },
       ],
     },
     {
       title: "Inventory",
       url: "#",
       icon: IconPackage,
+      isActive: pathname?.includes("/inventory"),
       items: [
-        { title: "Stock Room", url: "#", isSoon: true },
-        { title: "Equipment", url: "#", isSoon: true },
-        { title: "Suppliers", url: "#", isSoon: true },
+        { title: "Stock Room", url: `/${organization?.slug}/inventory/stockroom` },
+        { title: "Equipment", url: `/${organization?.slug}/inventory/equipment` },
+        { title: "Suppliers", url: `/${organization?.slug}/inventory/suppliers` },
       ],
     },
   ];
@@ -139,22 +140,10 @@ export function NavMain({ projects }: { projects: Project[] }) {
                         <SidebarMenuSub>
                           {item.items?.map((subItem) => (
                             <SidebarMenuSubItem key={subItem.title}>
-                              <SidebarMenuSubButton
-                                asChild
-                                disabled={subItem.isSoon}
-                              >
-                                {subItem.isSoon ? (
-                                  <div className="flex items-center gap-2 opacity-60">
-                                    <span>{subItem.title}</span>
-                                    <SidebarMenuBadge className="bg-muted text-muted-foreground text-[10px] px-1 py-0 h-4 rounded-sm ml-auto">
-                                      SOON
-                                    </SidebarMenuBadge>
-                                  </div>
-                                ) : (
-                                  <Link href={subItem.url}>
-                                    <span>{subItem.title}</span>
-                                  </Link>
-                                )}
+                              <SidebarMenuSubButton asChild>
+                                <Link href={subItem.url}>
+                                  <span>{subItem.title}</span>
+                                </Link>
                               </SidebarMenuSubButton>
                             </SidebarMenuSubItem>
                           ))}

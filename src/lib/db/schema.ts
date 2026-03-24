@@ -189,6 +189,11 @@ export const notebook = pgTable("notebook", {
   finalizedBy: text("finalized_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  isTemplate: boolean("is_template").default(false).notNull(),
+  templateId: text("template_id"),
+  isArchived: boolean("is_archived").default(false).notNull(),
+  archivedAt: timestamp("archived_at"),
+  archivedBy: text("archived_by").references(() => user.id),
 }, (table) => [
   index("notebook_parentId_idx").on(table.parentId),
 ]);
@@ -507,6 +512,10 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   workflows: many(workflow),
   sops: many(sop),
   protocolTemplates: many(protocolTemplate),
+  suppliers: many(supplier),
+  stockItems: many(stockItem),
+  equipment: many(equipment),
+  dataSets: many(dataSet),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -543,6 +552,7 @@ export const projectRelations = relations(project, ({ one, many }) => ({
   notebooks: many(notebook),
   samples: many(sample),
   protocolExecutions: many(protocolExecution),
+  dataSets: many(dataSet),
 }));
 
 export const notebookRelations = relations(notebook, ({ one, many }) => ({
@@ -714,3 +724,198 @@ export const protocolExecutionRelations = relations(
     }),
   }),
 );
+
+// =========================================
+// Inventory Tables
+// =========================================
+
+export const supplier = pgTable("supplier", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  contactName: text("contact_name"),
+  email: text("email"),
+  phone: text("phone"),
+  website: text("website"),
+  address: text("address"),
+  category: text("category"),
+  notes: text("notes"),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const stockItemStatusEnum = pgEnum("stock_item_status", [
+  "IN_STOCK",
+  "LOW_STOCK",
+  "OUT_OF_STOCK",
+  "DISCONTINUED",
+]);
+
+export const stockItem = pgTable("stock_item", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  catalogNumber: text("catalog_number"),
+  category: text("category"),
+  unit: text("unit").notNull(),
+  quantity: integer("quantity").default(0).notNull(),
+  minimumQuantity: integer("minimum_quantity").default(0).notNull(),
+  status: stockItemStatusEnum("status").default("IN_STOCK").notNull(),
+  location: text("location"),
+  supplierId: text("supplier_id").references(() => supplier.id),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const stockTransaction = pgTable("stock_transaction", {
+  id: text("id").primaryKey(),
+  stockItemId: text("stock_item_id").notNull().references(() => stockItem.id, { onDelete: "cascade" }),
+  type: text("type").notNull(),
+  quantity: integer("quantity").notNull(),
+  notes: text("notes"),
+  performedBy: text("performed_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const equipmentStatusEnum = pgEnum("equipment_status", [
+  "OPERATIONAL",
+  "MAINTENANCE",
+  "OUT_OF_SERVICE",
+  "RETIRED",
+]);
+
+export const equipment = pgTable("equipment", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  model: text("model"),
+  serialNumber: text("serial_number"),
+  manufacturer: text("manufacturer"),
+  category: text("category"),
+  location: text("location"),
+  status: equipmentStatusEnum("status").default("OPERATIONAL").notNull(),
+  purchaseDate: timestamp("purchase_date"),
+  lastMaintenanceDate: timestamp("last_maintenance_date"),
+  nextMaintenanceDate: timestamp("next_maintenance_date"),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const maintenanceRecord = pgTable("maintenance_record", {
+  id: text("id").primaryKey(),
+  equipmentId: text("equipment_id").notNull().references(() => equipment.id, { onDelete: "cascade" }),
+  type: text("type").notNull(),
+  notes: text("notes"),
+  performedBy: text("performed_by").references(() => user.id),
+  performedAt: timestamp("performed_at").defaultNow().notNull(),
+  nextScheduledAt: timestamp("next_scheduled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// =========================================
+// Research Tables
+// =========================================
+
+export const dataSet = pgTable("data_set", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  fileName: text("file_name").notNull(),
+  originalName: text("original_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  storagePath: text("storage_path").notNull(),
+  category: text("category"),
+  tags: jsonb("tags").$type<string[]>().default([]),
+  projectId: text("project_id").references(() => project.id),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  uploadedBy: text("uploaded_by").notNull().references(() => user.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// =========================================
+// New Table Relations
+// =========================================
+
+export const supplierRelations = relations(supplier, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [supplier.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [supplier.createdBy],
+    references: [user.id],
+  }),
+  stockItems: many(stockItem),
+}));
+
+export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [stockItem.organizationId],
+    references: [organization.id],
+  }),
+  supplier: one(supplier, {
+    fields: [stockItem.supplierId],
+    references: [supplier.id],
+  }),
+  creator: one(user, {
+    fields: [stockItem.createdBy],
+    references: [user.id],
+  }),
+  transactions: many(stockTransaction),
+}));
+
+export const stockTransactionRelations = relations(stockTransaction, ({ one }) => ({
+  stockItem: one(stockItem, {
+    fields: [stockTransaction.stockItemId],
+    references: [stockItem.id],
+  }),
+  performer: one(user, {
+    fields: [stockTransaction.performedBy],
+    references: [user.id],
+  }),
+}));
+
+export const equipmentRelations = relations(equipment, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [equipment.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [equipment.createdBy],
+    references: [user.id],
+  }),
+  maintenanceRecords: many(maintenanceRecord),
+}));
+
+export const maintenanceRecordRelations = relations(maintenanceRecord, ({ one }) => ({
+  equipment: one(equipment, {
+    fields: [maintenanceRecord.equipmentId],
+    references: [equipment.id],
+  }),
+  performer: one(user, {
+    fields: [maintenanceRecord.performedBy],
+    references: [user.id],
+  }),
+}));
+
+export const dataSetRelations = relations(dataSet, ({ one }) => ({
+  organization: one(organization, {
+    fields: [dataSet.organizationId],
+    references: [organization.id],
+  }),
+  project: one(project, {
+    fields: [dataSet.projectId],
+    references: [project.id],
+  }),
+  uploader: one(user, {
+    fields: [dataSet.uploadedBy],
+    references: [user.id],
+  }),
+}));
