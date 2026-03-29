@@ -9,6 +9,7 @@ import {
   integer,
   pgEnum,
   uniqueIndex,
+  unique,
 } from "drizzle-orm/pg-core";
 
 // Enums
@@ -105,10 +106,11 @@ export const organization = pgTable("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
-  description: text("description"), // Added description
+  description: text("description"),
   logo: text("logo"),
   createdAt: timestamp("created_at").notNull(),
-  defaultRole: text("default_role").default("member").notNull(), // Added defaultRole
+  updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()),
+  defaultRole: text("default_role").default("member").notNull(),
   metadata: text("metadata"),
 });
 
@@ -124,6 +126,7 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").default("member").notNull(),
     createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),
@@ -141,8 +144,10 @@ export const invitation = pgTable(
     email: text("email").notNull(),
     role: text("role"),
     status: text("status").default("pending").notNull(),
+    inviteCode: text("invite_code"),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()),
     inviterId: text("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -282,6 +287,13 @@ export type StageDefinition = {
   skippable?: boolean;
 };
 
+export type FrameworkRequirement = {
+  key: string;
+  title: string;
+  description: string;
+  section?: string;
+};
+
 export const workflow = pgTable(
   "workflow",
   {
@@ -313,6 +325,7 @@ export const sample = pgTable(
     currentStage: text("current_stage").notNull(),
     status: sampleStatusEnum("status").default("IN_PROGRESS").notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+    assignedTo: text("assigned_to").references(() => user.id),
     createdBy: text("created_by").references(() => user.id),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -477,6 +490,102 @@ export const protocolExecution = pgTable(
 );
 
 // =========================================
+// Integrations
+// =========================================
+
+export type SlackIntegrationConfig = { webhookUrl: string; channel?: string };
+export type TeamsIntegrationConfig = { webhookUrl: string };
+export type WebhookIntegrationConfig = { url: string; secret?: string };
+export type OrcidIntegrationConfig = { orcidId: string; displayName?: string };
+export type GithubIntegrationConfig = { repoUrl: string; token?: string };
+export type IntegrationConfig =
+  | SlackIntegrationConfig
+  | TeamsIntegrationConfig
+  | WebhookIntegrationConfig
+  | OrcidIntegrationConfig
+  | GithubIntegrationConfig;
+
+export const orgIntegration = pgTable(
+  "org_integration",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    name: text("name").notNull(),
+    config: jsonb("config").$type<IntegrationConfig>().notNull(),
+    status: text("status").default("active").notNull(),
+    lastTestedAt: timestamp("last_tested_at"),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("orgIntegration_organizationId_idx").on(table.organizationId)],
+);
+
+// =========================================
+// Compliance
+// =========================================
+
+export const complianceFramework = pgTable(
+  "compliance_framework",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").references(() => organization.id, { onDelete: "cascade" }), // null = built-in global
+    name: text("name").notNull(),
+    code: text("code").notNull(),
+    description: text("description"),
+    category: text("category").notNull().default("custom"), // "data_integrity" | "lab_practice" | "quality" | "clinical" | "custom"
+    version: text("version").default("1.0").notNull(),
+    requirements: jsonb("requirements").$type<FrameworkRequirement[]>().default([]).notNull(),
+    isBuiltIn: boolean("is_built_in").default(false).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("complianceFramework_organizationId_idx").on(table.organizationId)],
+);
+
+export const complianceCheck = pgTable(
+  "compliance_check",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    frameworkId: text("framework_id").notNull().references(() => complianceFramework.id, { onDelete: "cascade" }),
+    overallStatus: text("overall_status").default("NOT_ASSESSED").notNull(),
+    notes: text("notes"),
+    reviewedBy: text("reviewed_by").references(() => user.id),
+    reviewedAt: timestamp("reviewed_at"),
+    nextReviewAt: timestamp("next_review_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("complianceCheck_organizationId_idx").on(table.organizationId),
+    unique("complianceCheck_org_framework_unique").on(table.organizationId, table.frameworkId),
+  ],
+);
+
+export const complianceItemStatus = pgTable(
+  "compliance_item_status",
+  {
+    id: text("id").primaryKey(),
+    checkId: text("check_id").notNull().references(() => complianceCheck.id, { onDelete: "cascade" }),
+    requirementKey: text("requirement_key").notNull(),
+    status: text("status").default("NOT_ASSESSED").notNull(),
+    evidence: text("evidence"),
+    notes: text("notes"),
+    updatedBy: text("updated_by").references(() => user.id),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("complianceItemStatus_checkId_idx").on(table.checkId),
+    unique("complianceItemStatus_check_req_unique").on(table.checkId, table.requirementKey),
+  ],
+);
+
+// =========================================
 // Relations
 // =========================================
 
@@ -489,6 +598,9 @@ export const userRelations = relations(user, ({ many }) => ({
   projects: many(project),
   notebooks: many(notebook),
   auditLogs: many(auditLog),
+  createdSamples: many(sample, { relationName: "sample_creator" }),
+  assignedSamples: many(sample, { relationName: "sample_assignee" }),
+  reviewedChecks: many(complianceCheck),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -516,6 +628,20 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   stockItems: many(stockItem),
   equipment: many(equipment),
   dataSets: many(dataSet),
+  integrations: many(orgIntegration),
+  complianceFrameworks: many(complianceFramework),
+  complianceChecks: many(complianceCheck),
+}));
+
+export const orgIntegrationRelations = relations(orgIntegration, ({ one }) => ({
+  organization: one(organization, {
+    fields: [orgIntegration.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [orgIntegration.createdBy],
+    references: [user.id],
+  }),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -636,9 +762,15 @@ export const sampleRelations = relations(sample, ({ one, many }) => ({
     fields: [sample.workflowId],
     references: [workflow.id],
   }),
+  assignee: one(user, {
+    fields: [sample.assignedTo],
+    references: [user.id],
+    relationName: "sample_assignee",
+  }),
   creator: one(user, {
     fields: [sample.createdBy],
     references: [user.id],
+    relationName: "sample_creator",
   }),
   stages: many(sampleStage),
 }));
@@ -916,6 +1048,45 @@ export const dataSetRelations = relations(dataSet, ({ one }) => ({
   }),
   uploader: one(user, {
     fields: [dataSet.uploadedBy],
+    references: [user.id],
+  }),
+}));
+
+export const complianceFrameworkRelations = relations(complianceFramework, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [complianceFramework.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [complianceFramework.createdBy],
+    references: [user.id],
+  }),
+  checks: many(complianceCheck),
+}));
+
+export const complianceCheckRelations = relations(complianceCheck, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [complianceCheck.organizationId],
+    references: [organization.id],
+  }),
+  framework: one(complianceFramework, {
+    fields: [complianceCheck.frameworkId],
+    references: [complianceFramework.id],
+  }),
+  reviewer: one(user, {
+    fields: [complianceCheck.reviewedBy],
+    references: [user.id],
+  }),
+  items: many(complianceItemStatus),
+}));
+
+export const complianceItemStatusRelations = relations(complianceItemStatus, ({ one }) => ({
+  check: one(complianceCheck, {
+    fields: [complianceItemStatus.checkId],
+    references: [complianceCheck.id],
+  }),
+  updater: one(user, {
+    fields: [complianceItemStatus.updatedBy],
     references: [user.id],
   }),
 }));

@@ -18,6 +18,7 @@ import {
   IconExternalLink,
   IconPlus,
   IconPencil,
+  IconShieldCheck,
 } from "@tabler/icons-react";
 import {
   Collapsible,
@@ -252,10 +253,17 @@ export function NavMain({ projects }: { projects: Project[] }) {
         <SidebarGroupLabel>Management</SidebarGroupLabel>
         <SidebarMenu>
           {[
-            { 
-              title: "Audit Log", 
+            {
+              title: "Compliance",
+              url: `/${organization?.slug}/compliance`,
+              icon: IconShieldCheck,
+              isActive: pathname?.includes("/compliance"),
+              hidden: false,
+            },
+            {
+              title: "Audit Log",
               url: `/${organization?.slug}/audit`,
-              icon: IconHistory, 
+              icon: IconHistory,
               isActive: pathname?.includes("/audit"),
               hidden: role !== "owner" && role !== "admin",
             },

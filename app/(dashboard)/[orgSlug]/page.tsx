@@ -1,6 +1,7 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getProjects } from "@/src/lib/db/queries/projects";
 import { getRecentNotebooksByOrg } from "@/src/lib/db/queries/notebooks";
+import { getActivityChartData } from "@/src/lib/db/queries/audit";
 import { DashboardView } from "@/src/components/dashboard/dashboard-view";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
@@ -32,14 +33,18 @@ export default async function DashboardPage({
     metadata: { name: organization.name }
   });
 
-  const projects = await getProjects(organization.id);
-  const recentNotebooks = await getRecentNotebooksByOrg(organization.id);
+  const [projects, recentNotebooks, activityData] = await Promise.all([
+    getProjects(organization.id),
+    getRecentNotebooksByOrg(organization.id),
+    getActivityChartData(organization.id),
+  ]);
 
   return (
-    <DashboardView 
-      projects={projects} 
-      recentNotebooks={recentNotebooks} 
-      orgSlug={orgSlug} 
+    <DashboardView
+      projects={projects}
+      recentNotebooks={recentNotebooks}
+      activityData={activityData}
+      orgSlug={orgSlug}
     />
   );
 }

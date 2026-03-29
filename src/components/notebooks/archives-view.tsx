@@ -6,7 +6,19 @@ import {
   IconBook,
   IconArchive,
   IconRestore,
+  IconTrash,
 } from "@tabler/icons-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,7 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { restoreNotebookAction } from "@/src/lib/actions/notebook-archives";
+import { restoreNotebookAction, deleteArchivedNotebookAction } from "@/src/lib/actions/notebook-archives";
 import type { Notebook, Project, User } from "@/src/types";
 
 type ArchivedNotebook = Notebook & { creator: User | null; project: Project };
@@ -27,9 +39,11 @@ type ArchivedNotebook = Notebook & { creator: User | null; project: Project };
 export function ArchivesView({
   notebooks: initialNotebooks,
   orgSlug,
+  isAdmin = false,
 }: {
   notebooks: ArchivedNotebook[];
   orgSlug: string;
+  isAdmin?: boolean;
 }) {
   const [notebooks, setNotebooks] = React.useState(initialNotebooks);
   const [search, setSearch] = React.useState("");
@@ -59,6 +73,16 @@ export function ArchivesView({
       toast.success("Notebook restored");
     } else {
       toast.error(result.error ?? "Failed to restore");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    const result = await deleteArchivedNotebookAction(id, orgSlug);
+    if (result.success) {
+      setNotebooks((prev) => prev.filter((n) => n.id !== id));
+      toast.success("Notebook permanently deleted");
+    } else {
+      toast.error(result.error ?? "Failed to delete");
     }
   };
 
@@ -123,15 +147,48 @@ export function ArchivesView({
                             </CardDescription>
                           </div>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="Restore"
-                          onClick={() => handleRestore(n.id)}
-                        >
-                          <IconRestore className="h-4 w-4" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Restore"
+                            onClick={() => handleRestore(n.id)}
+                          >
+                            <IconRestore className="h-4 w-4" />
+                          </Button>
+                          {isAdmin && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-destructive hover:text-destructive"
+                                  title="Permanently delete"
+                                >
+                                  <IconTrash className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Permanently delete notebook?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete &quot;{n.title}&quot; and cannot be undone. The notebook and all its data will be lost forever.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    onClick={() => handleDelete(n.id)}
+                                  >
+                                    Delete permanently
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
+                        </div>
                       </div>
                     </CardHeader>
                     <CardContent>

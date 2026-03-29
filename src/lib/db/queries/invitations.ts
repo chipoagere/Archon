@@ -1,6 +1,11 @@
 import { db } from "..";
 import { invitation, member } from "../schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or } from "drizzle-orm";
+
+function generateInviteCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous chars (0/O, 1/I)
+  return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+}
 
 export async function getInvitationsByOrg(organizationId: string) {
   const orgInvitations = await db.query.invitation.findMany({
@@ -39,9 +44,9 @@ export async function getPendingInvitation(organizationId: string, email: string
 }
 
 export async function getInvitationByToken(token: string) {
-  // Using ID as the token since no specific token column exists
+  // Supports both UUID invite ID and short invite code
   const invite = await db.query.invitation.findFirst({
-    where: eq(invitation.id, token),
+    where: or(eq(invitation.id, token), eq(invitation.inviteCode, token)),
     with: {
       organization: true,
       inviter: true,
@@ -66,6 +71,7 @@ export async function createInvitation(data: {
       role: data.role,
       inviterId: data.inviterId,
       status: "pending",
+      inviteCode: generateInviteCode(),
       expiresAt: data.expiresAt,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -99,9 +105,8 @@ export async function acceptInvitation(invitationId: string, userId: string) {
       id: crypto.randomUUID(),
       organizationId: invite.organizationId,
       userId: userId,
-      role: invite.role,
+      role: (invite.role ?? "member") as "owner" | "admin" | "member",
       createdAt: new Date(),
-      updatedAt: new Date(),
     });
 
     // 3. Update invitation status

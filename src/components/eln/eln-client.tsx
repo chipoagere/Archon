@@ -69,6 +69,16 @@ import { createNotebookAction, deleteNotebookAction, updateNotebookAction, moveN
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { EditProjectDialog } from "@/src/components/projects/edit-project-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { RenameItemDialog } from "@/src/components/eln/rename-item-dialog";
 import { SerializedEditorState } from "lexical";
 
@@ -111,6 +121,7 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
   const [selectedProjectId] = React.useState(initialProjectId || "");
   const [activeEntry, setActiveEntry] = React.useState<Notebook | null>(null);
   const [editorContent, setEditorContent] = React.useState<SerializedEditorState | null>(null);
+  const [showFinalizeConfirm, setShowFinalizeConfirm] = React.useState(false);
   
   const [date, setDate] = React.useState<Date | undefined>(new Date());
   const [title, setTitle] = React.useState("Welcome to Archon");
@@ -284,7 +295,7 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
       }
   };
 
-  const handleFinalize = async () => {
+  const doFinalize = async () => {
       if (!activeEntry) return;
       const newStatus = isFinalized ? "DRAFT" : "FINALIZED";
       const result = await updateNotebookAction(activeEntry.id, {
@@ -297,8 +308,15 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
           const updated = result.data as Notebook;
           setNotebooks(notebooks.map(n => n.id === activeEntry.id ? updated : n));
           setActiveEntry(updated);
-          toast.success(isFinalized ? "Entry unlocked" : "Entry finalized");
+          toast.success(isFinalized ? "Entry unlocked" : "Entry finalized successfully");
       }
+  };
+
+  const handleFinalize = () => {
+      if (!activeEntry) return;
+      // Unlocking doesn't need a warning — only finalizing does
+      if (isFinalized) { doFinalize(); return; }
+      setShowFinalizeConfirm(true);
   };
 
   const leftPanelRef = React.useRef<ImperativePanelHandle>(null);
@@ -313,6 +331,23 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
   return (
     <div className="h-full w-full bg-background overflow-hidden">
       <HeaderActions isSaving={isSaving} onSave={handleSave} onFinalize={handleFinalize} />
+
+      <AlertDialog open={showFinalizeConfirm} onOpenChange={setShowFinalizeConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Finalize this notebook entry?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Finalizing will lock this entry and generate a tamper-evident record. You will not be able to edit it afterwards. This action should only be taken when the entry is complete and verified.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setShowFinalizeConfirm(false); doFinalize(); }}>
+              Yes, Finalize Entry
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ResizablePanelGroup direction="horizontal">
         <ResizablePanel
           ref={leftPanelRef}

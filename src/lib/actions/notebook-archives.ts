@@ -37,6 +37,40 @@ export async function archiveNotebookAction(id: string, orgSlug: string) {
   }
 }
 
+export async function deleteArchivedNotebookAction(id: string, orgSlug: string) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  // Only admins/owners can permanently delete archived notebooks
+  const { getOrganizationBySlug } = await import("@/src/lib/db/queries/organizations");
+  const { getMember } = await import("@/src/lib/db/queries/members");
+  const org = await getOrganizationBySlug(orgSlug);
+  if (!org) return { error: "Organization not found" };
+  const member = await getMember(org.id, session.user.id);
+  if (!member || (member.role !== "owner" && member.role !== "admin")) {
+    return { error: "Only admins can permanently delete archived notebooks" };
+  }
+
+  try {
+    const [nb] = await db.select().from(notebook).where(eq(notebook.id, id)).limit(1);
+    if (!nb) return { error: "Notebook not found" };
+    if (!nb.isArchived) return { error: "Notebook is not archived" };
+
+    await db.delete(notebook).where(eq(notebook.id, id));
+
+    await logAuditEvent({
+      action: "DELETE",
+      resourceType: "NOTEBOOK_ARCHIVE",
+      resourceId: id,
+    });
+
+    revalidatePath(`/${orgSlug}/eln/archives`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to delete notebook" };
+  }
+}
+
 export async function restoreNotebookAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };

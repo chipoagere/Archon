@@ -1,15 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { 
-  IconDownload, 
-  IconSearch, 
+import {
+  IconDownload,
+  IconSearch,
   IconShieldCheck,
   IconFilter,
   IconX,
   IconSettings2,
   IconCheck,
+  IconUser,
 } from "@tabler/icons-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { 
@@ -283,15 +285,23 @@ export function DataTableFacetedFilter<TData, TValue>({
   )
 }
 
+type OrgMember = { user: { id: string; name: string; email: string; image?: string | null } };
+
 // --- Main View Component ---
-export function AuditLogView({ logs }: { logs: AuditLog[] }) {
+export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members?: OrgMember[] }) {
   const { organization } = useOrg();
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({});
   const [isExporting, setIsExporting] = React.useState(false);
+  const [selectedMemberId, setSelectedMemberId] = React.useState<string | null>(null);
+
+  const filteredLogs = React.useMemo(
+    () => selectedMemberId ? logs.filter((l) => l.userId === selectedMemberId) : logs,
+    [logs, selectedMemberId],
+  );
 
   const table = useReactTable({
-    data: logs,
+    data: filteredLogs,
     columns,
     state: {
       columnFilters,
@@ -328,14 +338,14 @@ export function AuditLogView({ logs }: { logs: AuditLog[] }) {
   };
 
   const actionOptions = React.useMemo(() => {
-    const actions = Array.from(new Set(logs.map(l => l.action)));
+    const actions = Array.from(new Set(filteredLogs.map(l => l.action)));
     return actions.map(a => ({ label: a, value: a }));
-  }, [logs]);
+  }, [filteredLogs]);
 
   const resourceOptions = React.useMemo(() => {
-    const resources = Array.from(new Set(logs.map(l => l.resourceType)));
+    const resources = Array.from(new Set(filteredLogs.map(l => l.resourceType)));
     return resources.map(r => ({ label: r, value: r }));
-  }, [logs]);
+  }, [filteredLogs]);
 
   return (
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5">
@@ -352,15 +362,26 @@ export function AuditLogView({ logs }: { logs: AuditLog[] }) {
 
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex flex-1 items-center space-x-2">
-            <Input
-              placeholder="Search user..."
-              value={(table.getColumn("user")?.getFilterValue() as string) ?? ""}
-              onChange={(event) =>
-                table.getColumn("user")?.setFilterValue(event.target.value)
-              }
-              className="h-8 w-[150px] lg:w-[250px] text-xs shadow-none border-muted/60"
-            />
+          <div className="flex flex-1 items-center space-x-2 flex-wrap gap-y-2">
+            {members.length > 0 && (
+              <Select
+                value={selectedMemberId ?? "all"}
+                onValueChange={(v) => setSelectedMemberId(v === "all" ? null : v)}
+              >
+                <SelectTrigger className="h-8 w-[180px] text-xs shadow-none border-muted/60">
+                  <IconUser className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                  <SelectValue placeholder="All members" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all" className="text-xs">All members</SelectItem>
+                  {members.map((m) => (
+                    <SelectItem key={m.user.id} value={m.user.id} className="text-xs">
+                      {m.user.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             {table.getColumn("action") && (
               <DataTableFacetedFilter
                 column={table.getColumn("action")}

@@ -19,6 +19,10 @@ import {
   equipment,
   maintenanceRecord,
   dataSet,
+  complianceFramework,
+  complianceCheck,
+  complianceItemStatus,
+  orgIntegration,
 } from "../lib/db/schema";
 import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData } from "../lib/db/schema";
 
@@ -139,6 +143,21 @@ export type NewMaintenanceRecord = InferInsertModel<typeof maintenanceRecord>;
 export type DataSet = InferSelectModel<typeof dataSet>;
 export type NewDataSet = InferInsertModel<typeof dataSet>;
 
+// Compliance
+export type ComplianceFramework = InferSelectModel<typeof complianceFramework>;
+export type NewComplianceFramework = InferInsertModel<typeof complianceFramework>;
+export type ComplianceCheck = InferSelectModel<typeof complianceCheck>;
+export type ComplianceItemStatus = InferSelectModel<typeof complianceItemStatus>;
+
+export type ComplianceCheckWithItems = ComplianceCheck & {
+  items: ComplianceItemStatus[];
+  framework: ComplianceFramework;
+};
+
+export type FrameworkWithCheck = ComplianceFramework & {
+  check?: ComplianceCheckWithItems | null;
+};
+
 // Re-export JSONB types from schema
 export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData };
 
@@ -152,10 +171,15 @@ export type DataSetWithUploader = DataSet & { uploader: User; project: Project |
 // Extended Types (Sample Pipeline)
 // =========================================
 
+// OrgIntegration
+export type OrgIntegration = InferSelectModel<typeof orgIntegration>;
+export type NewOrgIntegration = InferInsertModel<typeof orgIntegration>;
+
 export type SampleWithStages = Sample & {
   stages: SampleStage[];
   workflow: Workflow;
   creator: User | null;
+  assignee: User | null;
 };
 
 export type SampleStageWithAttachments = SampleStage & {

@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/chart";
 import { DataTable } from "@/components/ui/data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { format, subDays } from "date-fns";
+import { format } from "date-fns";
 import { Project, Notebook } from "@/src/types";
 import Link from "next/link";
 
@@ -123,25 +123,20 @@ function HeaderActions() {
   );
 }
 
-export function DashboardView({ 
-    projects, 
+export function DashboardView({
+    projects,
     recentNotebooks,
+    activityData,
     orgSlug
-}: { 
-    projects: Project[], 
+}: {
+    projects: Project[],
     recentNotebooks: NotebookWithProject[],
+    activityData: { date: string; notebooks: number; attachments: number }[],
     orgSlug: string
 }) {
   const [activeChart, setActiveChart] = React.useState<keyof typeof barChartConfig>("notebooks");
 
-  const barChartData = React.useMemo(() => Array.from({ length: 30 }, (_, i) => {
-    const date = format(subDays(new Date(), 29 - i), "yyyy-MM-dd");
-    return {
-      date,
-      notebooks: Math.floor(Math.random() * 50) + 10,
-      attachments: Math.floor(Math.random() * 30) + 5,
-    };
-  }), []);
+  const barChartData = activityData;
 
   const total = React.useMemo(
     () => ({

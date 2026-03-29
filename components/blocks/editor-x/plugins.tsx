@@ -106,7 +106,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/src/lib/utils";
 
 const placeholder = "Press / for commands...";
-const maxLength = 500;
+const maxLength = 1_000_000;
 
 export function Plugins({ readOnly = false }: { readOnly?: boolean }) {
   const [floatingAnchorElem, setFloatingAnchorElem] =
@@ -283,7 +283,6 @@ export function Plugins({ readOnly = false }: { readOnly?: boolean }) {
           <div className="clear-both flex items-center justify-between gap-2 overflow-auto border-t p-1">
             <div className="flex flex-1 justify-start">
               <MaxLengthPlugin maxLength={maxLength} />
-              <CharacterLimitPlugin maxLength={maxLength} charset="UTF-16" />
             </div>
             <div>
               <CounterCharacterPlugin charset="UTF-16" />
