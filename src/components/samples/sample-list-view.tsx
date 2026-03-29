@@ -10,6 +10,7 @@ import {
   IconExternalLink,
   IconUpload,
   IconFlask,
+  IconUser,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,9 +33,12 @@ import { CreateSampleDialog } from "./create-sample-dialog";
 import { SampleImportDialog } from "./sample-import-dialog";
 import type { Sample, SampleStage, Workflow, User, StageDefinition } from "@/src/types";
 
+type OrgMember = { user: User };
+
 type SampleWithRelations = Sample & {
   workflow: Workflow;
   creator: User | null;
+  assignee: User | null;
   stages: SampleStage[];
 };
 
@@ -42,10 +46,12 @@ function HeaderActions({
   projectId,
   workflows,
   orgSlug,
+  orgMembers,
 }: {
   projectId: string;
   workflows: Workflow[];
   orgSlug: string;
+  orgMembers: OrgMember[];
 }) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -62,7 +68,7 @@ function HeaderActions({
           Import CSV
         </Button>
       </SampleImportDialog>
-      <CreateSampleDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug}>
+      <CreateSampleDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug} orgMembers={orgMembers}>
         <Button size="sm" className="h-9 gap-2">
           <IconPlus className="h-4 w-4" />
           New Sample
@@ -79,12 +85,14 @@ export function SampleListView({
   projectId,
   projectName,
   orgSlug,
+  orgMembers = [],
 }: {
   samples: SampleWithRelations[];
   workflows: Workflow[];
   projectId: string;
   projectName: string;
   orgSlug: string;
+  orgMembers?: OrgMember[];
 }) {
   const [samples, setSamples] = React.useState(initialSamples);
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -154,24 +162,17 @@ export function SampleListView({
       ),
     },
     {
-      accessorKey: "status",
-      header: "Status",
-      cell: ({ row }) => (
-        <SampleStageBadge status={row.original.status} />
-      ),
-    },
-    {
-      id: "progress",
-      header: "Progress",
+      id: "assignedTo",
+      header: "Assigned To",
       cell: ({ row }) => {
-        const stages = row.original.workflow.stages as StageDefinition[];
-        const completed = row.original.stages.filter(
-          (s) => s.status === "COMPLETED" || s.status === "SKIPPED",
-        ).length;
-        return (
-          <span className="text-xs text-muted-foreground">
-            {completed}/{stages.length} stages
-          </span>
+        const assignee = row.original.assignee;
+        return assignee ? (
+          <div className="flex items-center gap-1.5 text-sm">
+            <IconUser className="h-3.5 w-3.5 text-muted-foreground" />
+            <span>{assignee.name}</span>
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
         );
       },
     },
@@ -226,6 +227,7 @@ export function SampleListView({
         projectId={projectId}
         workflows={workflows}
         orgSlug={orgSlug}
+        orgMembers={orgMembers}
       />
 
       <div className="space-y-1">

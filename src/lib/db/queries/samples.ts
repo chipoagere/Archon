@@ -10,6 +10,7 @@ export async function getProjectSamples(projectId: string) {
     with: {
       workflow: true,
       creator: true,
+      assignee: true,
       stages: true,
     },
   });
@@ -48,6 +49,7 @@ export async function getSamplesByStage(projectId: string, stageKey: string) {
     with: {
       workflow: true,
       creator: true,
+      assignee: true,
       stages: true,
     },
   });
@@ -65,6 +67,7 @@ export async function searchSamples(projectId: string, query: string) {
     with: {
       workflow: true,
       creator: true,
+      assignee: true,
       stages: true,
     },
   });
@@ -81,7 +84,7 @@ export async function createSampleStages(data: NewSampleStage[]) {
 
 export async function updateSample(
   id: string,
-  data: Partial<Pick<NewSample, "currentStage" | "status" | "metadata">>,
+  data: Partial<Pick<NewSample, "currentStage" | "status" | "metadata" | "assignedTo">>,
 ) {
   const [updated] = await db
     .update(sample)

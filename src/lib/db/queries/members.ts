@@ -48,7 +48,6 @@ export async function addMember(
       userId,
       role,
       createdAt: new Date(),
-      updatedAt: new Date(),
     })
     .returning();
   return newMember;

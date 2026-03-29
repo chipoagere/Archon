@@ -41,9 +41,8 @@ export async function createOrganization(
         name: data.name,
         slug: data.slug,
         logo: data.logo,
-        metadata: data.metadata,
+        metadata: data.metadata as string | undefined,
         createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .returning();
 
@@ -54,7 +53,6 @@ export async function createOrganization(
       userId: ownerId,
       role: "owner",
       createdAt: new Date(),
-      updatedAt: new Date(),
     });
 
     return org;
@@ -63,11 +61,11 @@ export async function createOrganization(
 
 export async function updateOrganization(
   id: string,
-  data: { name?: string; slug?: string; logo?: string; metadata?: unknown }
+  data: { name?: string; slug?: string; logo?: string; metadata?: string | null }
 ) {
   const [updatedOrg] = await db
     .update(organization)
-    .set({ ...data, updatedAt: new Date() })
+    .set(data)
     .where(eq(organization.id, id))
     .returning();
   return updatedOrg;

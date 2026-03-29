@@ -10,7 +10,13 @@ export const metadata: Metadata = {
   description: siteConfig.description,
 };
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackURL?: string }>;
+}) {
+  const { callbackURL } = await searchParams;
+
   return (
     <div className="grid min-h-svh lg:grid-cols-2">
       <div className="flex flex-col gap-4 p-6 md:p-10">
@@ -31,7 +37,7 @@ export default function LoginPage() {
                     Enter your email below to login to your account
                   </p>
                 </div>
-                <LoginForm />
+                <LoginForm callbackURL={callbackURL} />
             </div>
           </div>
         </div>

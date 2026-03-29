@@ -23,13 +23,16 @@ import {
 import { IconPlus } from "@tabler/icons-react";
 import { createSampleAction } from "@/src/lib/actions/samples";
 import { toast } from "sonner";
-import type { Workflow } from "@/src/types";
+import type { Workflow, User } from "@/src/types";
+
+type OrgMember = { user: User };
 
 interface CreateSampleDialogProps {
   children?: React.ReactNode;
   projectId: string;
   workflows: Workflow[];
   orgSlug: string;
+  orgMembers?: OrgMember[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -39,12 +42,14 @@ export function CreateSampleDialog({
   projectId,
   workflows,
   orgSlug,
+  orgMembers = [],
   open: controlledOpen,
   onOpenChange: setControlledOpen,
 }: CreateSampleDialogProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const [externalId, setExternalId] = React.useState("");
   const [workflowId, setWorkflowId] = React.useState(workflows[0]?.id || "");
+  const [assignedTo, setAssignedTo] = React.useState<string>("unassigned");
   const [isCreating, setIsCreating] = React.useState(false);
 
   const isControlled = controlledOpen !== undefined;
@@ -59,6 +64,7 @@ export function CreateSampleDialog({
       externalId: externalId.trim(),
       projectId,
       workflowId,
+      assignedTo: assignedTo === "unassigned" ? null : assignedTo,
       orgSlug,
     });
     setIsCreating(false);
@@ -67,6 +73,7 @@ export function CreateSampleDialog({
       toast.success("Sample created successfully");
       setOpen?.(false);
       setExternalId("");
+      setAssignedTo("unassigned");
     } else {
       toast.error(result.error || "Failed to create sample");
     }
@@ -114,6 +121,24 @@ export function CreateSampleDialog({
               </SelectContent>
             </Select>
           </div>
+          {orgMembers.length > 0 && (
+            <div className="grid gap-2">
+              <Label htmlFor="assignedTo">Assign To</Label>
+              <Select value={assignedTo} onValueChange={setAssignedTo}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Unassigned" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {orgMembers.map((m) => (
+                    <SelectItem key={m.user.id} value={m.user.id}>
+                      {m.user.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen?.(false)}>

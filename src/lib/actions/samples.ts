@@ -19,6 +19,7 @@ export async function createSampleAction(data: {
   externalId: string;
   projectId: string;
   workflowId: string;
+  assignedTo?: string | null;
   metadata?: Record<string, unknown>;
   orgSlug: string;
 }) {
@@ -29,6 +30,7 @@ export async function createSampleAction(data: {
     externalId: data.externalId,
     projectId: data.projectId,
     workflowId: data.workflowId,
+    assignedTo: data.assignedTo,
     metadata: data.metadata,
   });
 
@@ -53,6 +55,7 @@ export async function createSampleAction(data: {
       currentStage: firstStage.key,
       status: "IN_PROGRESS",
       metadata: validated.data.metadata || {},
+      assignedTo: validated.data.assignedTo || null,
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),

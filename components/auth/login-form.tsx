@@ -23,7 +23,7 @@ import { SocialButtons } from "@/components/auth/social-buttons";
 import { LoginInput, loginSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
 
-export function LoginForm() {
+export function LoginForm({ callbackURL }: { callbackURL?: string }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
@@ -50,10 +50,9 @@ export function LoginForm() {
         });
       } else {
         toast.success("Login successful", {
-          description: "Redirecting to dashboard...",
+          description: "Redirecting...",
         });
-        // Redirect to dashboard or organization selector
-        router.push("/onboarding");
+        router.push(callbackURL || "/onboarding");
       }
     } catch (error: unknown) {
       toast.error("An unexpected error occurred", {

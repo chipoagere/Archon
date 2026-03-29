@@ -4,6 +4,7 @@ export const createSampleSchema = z.object({
   externalId: z.string().min(1, "External ID is required").max(100),
   projectId: z.string().uuid(),
   workflowId: z.string().uuid(),
+  assignedTo: z.string().optional().nullable(),
   metadata: z.record(z.unknown()).optional(),
 });
 
