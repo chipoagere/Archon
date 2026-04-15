@@ -4,7 +4,7 @@ import { db } from "@/src/lib/db";
 import { auditLog } from "@/src/lib/db/schema";
 import { getSession } from "@/src/lib/auth/get-session";
 import { headers } from "next/headers";
-import { desc } from "drizzle-orm";
+import { desc, inArray, and } from "drizzle-orm";
 import { getMember } from "../db/queries/members";
 
 export type AuditAction =
@@ -51,6 +51,66 @@ export async function logAuditEvent({ action, resourceType, resourceId, metadata
     });
   } catch (error) {
     console.error("Audit log failed:", error);
+  }
+}
+
+const INVENTORY_RESOURCE_TYPES = ["SUPPLIER", "STOCK_ITEM", "EQUIPMENT"] as const;
+
+export async function exportInventoryLogsAction(organizationId: string) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  const orgMembers = await db.query.member.findMany({
+    where: (m: any, { eq }: any) => eq(m.organizationId, organizationId),
+    columns: { userId: true },
+  });
+  const userIds = orgMembers.map((m: any) => m.userId);
+
+  const role = (await getMember(organizationId, session.user.id))?.role;
+  if (role !== "admin" && role !== "owner") {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const logs = await db.query.auditLog.findMany({
+      with: { user: true },
+      where: and(
+        inArray(auditLog.userId, userIds.length > 0 ? userIds : [""]),
+        inArray(auditLog.resourceType, [...INVENTORY_RESOURCE_TYPES])
+      ),
+      orderBy: desc(auditLog.timestamp),
+    });
+
+    const headersList = ["Timestamp", "User", "Email", "Action", "Resource Type", "Resource ID", "IP Address", "Details"];
+    const rows = logs.map((log: any) => [
+      log.timestamp.toISOString(),
+      log.user?.name || "Unknown",
+      log.user?.email || "",
+      log.action,
+      log.resourceType,
+      log.resourceId,
+      log.ipAddress,
+      JSON.stringify(log.metadata),
+    ]);
+
+    const csvContent = [
+      headersList.join(","),
+      ...rows.map((row: any[]) =>
+        row.map((cell: any) => `"${(cell || "").toString().replace(/"/g, '""')}"`).join(",")
+      ),
+    ].join("\n");
+
+    await logAuditEvent({
+      action: "DOWNLOAD",
+      resourceType: "ORGANIZATION",
+      resourceId: organizationId,
+      metadata: { type: "INVENTORY_LOG_CSV" },
+    });
+
+    return { success: true, data: csvContent };
+  } catch (error) {
+    console.error("Inventory log export failed:", error);
+    return { error: "Failed to export inventory logs" };
   }
 }
 

@@ -35,7 +35,7 @@ import {
   VisibilityState,
 } from "@tanstack/react-table";
 import { format } from "date-fns";
-import { exportAuditLogsAction } from "@/src/lib/actions/audit";
+import { exportAuditLogsAction, exportInventoryLogsAction } from "@/src/lib/actions/audit";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -293,6 +293,7 @@ export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({});
   const [isExporting, setIsExporting] = React.useState(false);
+  const [isExportingInventory, setIsExportingInventory] = React.useState(false);
   const [selectedMemberId, setSelectedMemberId] = React.useState<string | null>(null);
 
   const filteredLogs = React.useMemo(
@@ -316,6 +317,18 @@ export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members
     getFacetedUniqueValues: getFacetedUniqueValues(),
   });
 
+  const triggerDownload = (csvData: string, filename: string) => {
+    const blob = new Blob([csvData], { type: "text/csv" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  };
+
   const handleExport = async () => {
     if (!organization) return;
     setIsExporting(true);
@@ -323,17 +336,24 @@ export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members
     setIsExporting(false);
 
     if (result.success && result.data) {
-      const blob = new Blob([result.data], { type: "text/csv" });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `audit-log-${format(new Date(), "yyyy-MM-dd")}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
+      triggerDownload(result.data, `audit-log-${format(new Date(), "yyyy-MM-dd")}.csv`);
       toast.success("Audit log exported successfully");
     } else {
       toast.error("Failed to export logs");
+    }
+  };
+
+  const handleExportInventory = async () => {
+    if (!organization) return;
+    setIsExportingInventory(true);
+    const result = await exportInventoryLogsAction(organization.id);
+    setIsExportingInventory(false);
+
+    if (result.success && result.data) {
+      triggerDownload(result.data, `inventory-log-${format(new Date(), "yyyy-MM-dd")}.csv`);
+      toast.success("Inventory log exported successfully");
+    } else {
+      toast.error("Failed to export inventory logs");
     }
   };
 
@@ -354,10 +374,30 @@ export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members
           <h1 className="text-3xl font-bold tracking-tight">Audit Log</h1>
           <p className="text-xs text-muted-foreground">Detailed history of research operations and access.</p>
         </div>
-        <Button onClick={handleExport} disabled={isExporting} className="gap-2 h-9 shadow-none" size="sm">
-          <IconDownload className="h-4 w-4" />
-          {isExporting ? "Generating..." : "Export CSV"}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              disabled={isExporting || isExportingInventory}
+              className="gap-2 h-9 shadow-none"
+              size="sm"
+            >
+              <IconDownload className="h-4 w-4" />
+              {isExporting || isExportingInventory ? "Generating..." : "Download Logs"}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-[200px] shadow-none border-muted/60">
+            <DropdownMenuLabel className="text-xs">Select log type</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={handleExport} className="text-xs cursor-pointer">
+              <IconDownload className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
+              All Audit Logs
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={handleExportInventory} className="text-xs cursor-pointer">
+              <IconDownload className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
+              Inventory Logs Only
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div className="space-y-4">
