@@ -9,9 +9,11 @@ import {
   IconTrash,
   IconCopy,
   IconPlus,
+  IconEdit,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
   CardContent,
@@ -34,6 +36,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import Link from "next/link";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,8 +77,10 @@ function HeaderActions({
 }) {
   const [mounted, setMounted] = React.useState(false);
   const [open, setOpen] = React.useState(false);
+  const [step, setStep] = React.useState<1 | 2>(1);
   const [title, setTitle] = React.useState("");
   const [projectId, setProjectId] = React.useState("");
+  const [content, setContent] = React.useState("");
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => setMounted(true), []);
@@ -84,21 +89,31 @@ function HeaderActions({
   const container = document.getElementById("header-actions");
   if (!container) return null;
 
-  const handleCreate = async () => {
+  const resetAndClose = () => {
+    setOpen(false);
+    setStep(1);
+    setTitle("");
+    setProjectId("");
+    setContent("");
+  };
+
+  const handleNext = () => {
     if (!title.trim() || !projectId) {
       toast.error("Title and project are required");
       return;
     }
+    setStep(2);
+  };
+
+  const handleCreate = async () => {
     setLoading(true);
-    const result = await createTemplateAction({ title, projectId, orgSlug });
+    const result = await createTemplateAction({ title, projectId, content: content || undefined, orgSlug });
     setLoading(false);
     if (result.success && result.data) {
       const proj = projects.find((p) => p.id === projectId)!;
       onCreated({ ...result.data, creator: null, project: proj });
       toast.success("Template created");
-      setOpen(false);
-      setTitle("");
-      setProjectId("");
+      resetAndClose();
     } else {
       toast.error(result.error ?? "Failed to create template");
     }
@@ -110,43 +125,68 @@ function HeaderActions({
         <IconPlus className="h-4 w-4 mr-1" />
         Create Template
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+      <Dialog open={open} onOpenChange={(v) => { if (!v) resetAndClose(); else setOpen(true); }}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Create Template</DialogTitle>
+            <DialogTitle>
+              {step === 1 ? "Create Template" : "Template Content"}
+            </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1">
-              <Label>Title</Label>
-              <Input
-                placeholder="Template title..."
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
+          {step === 1 ? (
+            <div className="space-y-4 py-2">
+              <div className="space-y-1">
+                <Label>Title</Label>
+                <Input
+                  placeholder="Template title..."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleNext()}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Project</Label>
+                <Select value={projectId} onValueChange={setProjectId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 py-2">
+              <p className="text-sm text-muted-foreground">
+                Write the initial content for this template. This will be pre-filled whenever the template is used.
+              </p>
+              <Textarea
+                placeholder="Write your template content here... e.g. Experiment title, objectives, materials, procedure steps, observations..."
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                rows={10}
+                className="resize-none font-mono text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <Label>Project</Label>
-              <Select value={projectId} onValueChange={setProjectId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select project" />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreate} disabled={loading}>
-              {loading ? "Creating..." : "Create"}
-            </Button>
+            {step === 1 ? (
+              <>
+                <Button variant="outline" onClick={resetAndClose}>Cancel</Button>
+                <Button onClick={handleNext}>Next →</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setStep(1)}>← Back</Button>
+                <Button onClick={handleCreate} disabled={loading}>
+                  {loading ? "Creating..." : "Create Template"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -260,6 +300,12 @@ export function TemplatesView({
                       <DropdownMenuItem onClick={() => handleUse(t.id)}>
                         <IconCopy className="h-4 w-4 mr-2" />
                         Use Template
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href={`/${orgSlug}/eln/templates/${t.id}`}>
+                          <IconEdit className="h-4 w-4 mr-2" />
+                          Edit Content
+                        </Link>
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem

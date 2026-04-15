@@ -5,10 +5,15 @@ import {
   createSop as createSopQuery,
   updateSop as updateSopQuery,
   deleteSop as deleteSopQuery,
+  updateSopCompletion,
+  createSopCompletion,
 } from "@/src/lib/db/queries/sops";
-import { createSopSchema, updateSopSchema } from "@/src/lib/validations/sop";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
+import type { SopStep, SopStepCompletion } from "@/src/types";
+import { db } from "@/src/lib/db";
+import { sopCompletion } from "@/src/lib/db/schema";
+import { and, eq } from "drizzle-orm";
 
 export async function createSopAction(data: {
   title: string;
@@ -16,6 +21,8 @@ export async function createSopAction(data: {
   category?: string;
   version?: string;
   organizationId: string;
+  sopType?: "file" | "steps";
+  steps?: SopStep[];
   fileUrl?: string;
   fileName?: string;
   fileMimeType?: string;
@@ -24,26 +31,20 @@ export async function createSopAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const validated = createSopSchema.safeParse({
-    title: data.title,
-    description: data.description,
-    category: data.category,
-    version: data.version,
-    organizationId: data.organizationId,
-    fileUrl: data.fileUrl,
-    fileName: data.fileName,
-    fileMimeType: data.fileMimeType,
-  });
-
-  if (!validated.success) {
-    return { error: "Invalid fields", details: validated.error.flatten() };
-  }
-
   try {
     const sopId = crypto.randomUUID();
     const newSop = await createSopQuery({
       id: sopId,
-      ...validated.data,
+      title: data.title,
+      description: data.description,
+      category: data.category,
+      version: data.version ?? "v1.0",
+      organizationId: data.organizationId,
+      sopType: data.sopType ?? "file",
+      steps: data.steps ?? [],
+      fileUrl: data.fileUrl,
+      fileName: data.fileName,
+      fileMimeType: data.fileMimeType,
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -53,7 +54,7 @@ export async function createSopAction(data: {
       action: "CREATE",
       resourceType: "SOP",
       resourceId: sopId,
-      metadata: { title: validated.data.title },
+      metadata: { title: data.title, sopType: data.sopType },
     });
 
     revalidatePath(`/${data.orgSlug}`, "layout");
@@ -71,6 +72,8 @@ export async function updateSopAction(
     description?: string | null;
     category?: string | null;
     version?: string;
+    sopType?: "file" | "steps";
+    steps?: SopStep[];
     fileUrl?: string;
     fileName?: string;
     fileMimeType?: string;
@@ -80,22 +83,18 @@ export async function updateSopAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const validated = updateSopSchema.safeParse({
-    title: data.title,
-    description: data.description,
-    category: data.category,
-    version: data.version,
-    fileUrl: data.fileUrl,
-    fileName: data.fileName,
-    fileMimeType: data.fileMimeType,
-  });
-
-  if (!validated.success) {
-    return { error: "Invalid fields", details: validated.error.flatten() };
-  }
-
   try {
-    await updateSopQuery(id, validated.data);
+    await updateSopQuery(id, {
+      title: data.title,
+      description: data.description ?? undefined,
+      category: data.category ?? undefined,
+      version: data.version,
+      sopType: data.sopType,
+      steps: data.steps,
+      fileUrl: data.fileUrl,
+      fileName: data.fileName,
+      fileMimeType: data.fileMimeType,
+    });
 
     await logAuditEvent({
       action: "UPDATE",
@@ -130,5 +129,59 @@ export async function deleteSopAction(id: string, orgSlug: string) {
   } catch (error) {
     console.error("Failed to delete SOP:", error);
     return { error: "Failed to delete SOP" };
+  }
+}
+
+/** Toggle a single SOP step as checked/unchecked for the current user */
+export async function toggleSopStepAction(
+  completionId: string,
+  stepId: string,
+  checked: boolean,
+  orgSlug: string,
+) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  try {
+    const [existing] = await db
+      .select()
+      .from(sopCompletion)
+      .where(eq(sopCompletion.id, completionId))
+      .limit(1);
+
+    if (!existing) return { error: "SOP completion record not found" };
+
+    const stepData: Record<string, SopStepCompletion> = {
+      ...(existing.stepData as Record<string, SopStepCompletion>),
+      [stepId]: {
+        stepId,
+        checked,
+        checkedAt: checked ? new Date().toISOString() : undefined,
+      },
+    };
+
+    // Check if all steps completed
+    const sop = await db.query.sop.findFirst({ where: (s, { eq }) => eq(s.id, existing.sopId) });
+    const steps = (sop?.steps ?? []) as SopStep[];
+    const allChecked = steps.every((s) => stepData[s.id]?.checked);
+
+    await updateSopCompletion(completionId, {
+      stepData,
+      status: allChecked ? "completed" : "pending",
+      completedAt: allChecked ? new Date() : undefined,
+    });
+
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "SOP",
+      resourceId: existing.sopId,
+      metadata: { stepId, checked, completionId, completedBy: session.user.id },
+    });
+
+    revalidatePath(`/${orgSlug}`, "layout");
+    return { success: true, allCompleted: allChecked };
+  } catch (error) {
+    console.error("Failed to toggle SOP step:", error);
+    return { error: "Failed to update SOP step" };
   }
 }

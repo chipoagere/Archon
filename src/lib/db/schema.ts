@@ -273,7 +273,7 @@ export const protocolExecutionStatusEnum = pgEnum("protocol_execution_status", [
 export type StageFieldDefinition = {
   id: string;
   name: string;
-  type: "text" | "number" | "select" | "date" | "image" | "file";
+  type: "text" | "number" | "select" | "date" | "image" | "file" | "document";
   unit?: string;
   options?: string[];
   required?: boolean;
@@ -285,6 +285,10 @@ export type StageDefinition = {
   order: number;
   fields: StageFieldDefinition[];
   skippable?: boolean;
+  /** Protocol template IDs auto-assigned when a sample enters this stage */
+  protocolIds?: string[];
+  /** SOP IDs auto-assigned when a sample enters this stage */
+  sopIds?: string[];
 };
 
 export type FrameworkRequirement = {
@@ -392,6 +396,13 @@ export const sampleAttachment = pgTable(
 // Protocol & SOP Tables
 // =========================================
 
+export type SopStep = {
+  id: string;
+  order: number;
+  title: string;
+  instructions: string;
+};
+
 export const sop = pgTable(
   "sop",
   {
@@ -399,6 +410,9 @@ export const sop = pgTable(
     title: text("title").notNull(),
     description: text("description"),
     category: text("category"),
+    /** "file" = upload, "steps" = step-by-step checklist */
+    sopType: text("sop_type").default("file").notNull(),
+    steps: jsonb("steps").$type<SopStep[]>().default([]),
     fileUrl: text("file_url"),
     fileName: text("file_name"),
     fileMimeType: text("file_mime_type"),
@@ -411,6 +425,38 @@ export const sop = pgTable(
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("sop_organizationId_idx").on(table.organizationId)],
+);
+
+// Tracks per-member, per-sample-stage SOP completion (step-by-step checkboxes)
+export type SopStepCompletion = {
+  stepId: string;
+  checked: boolean;
+  checkedAt?: string;
+};
+
+export const sopCompletion = pgTable(
+  "sop_completion",
+  {
+    id: text("id").primaryKey(),
+    sopId: text("sop_id")
+      .notNull()
+      .references(() => sop.id, { onDelete: "cascade" }),
+    sampleStageId: text("sample_stage_id")
+      .references(() => sampleStage.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    stepData: jsonb("step_data").$type<Record<string, SopStepCompletion>>().default({}),
+    status: text("status").default("pending").notNull(), // "pending" | "completed"
+    completedAt: timestamp("completed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("sopCompletion_sopId_idx").on(table.sopId),
+    index("sopCompletion_sampleStageId_idx").on(table.sampleStageId),
+    index("sopCompletion_userId_idx").on(table.userId),
+  ],
 );
 
 export type ProtocolStepField = {
@@ -809,7 +855,7 @@ export const sampleAttachmentRelations = relations(
 );
 
 // Protocol & SOP Relations
-export const sopRelations = relations(sop, ({ one }) => ({
+export const sopRelations = relations(sop, ({ one, many }) => ({
   organization: one(organization, {
     fields: [sop.organizationId],
     references: [organization.id],
@@ -817,6 +863,22 @@ export const sopRelations = relations(sop, ({ one }) => ({
   creator: one(user, {
     fields: [sop.createdBy],
     references: [user.id],
+  }),
+  completions: many(sopCompletion),
+}));
+
+export const sopCompletionRelations = relations(sopCompletion, ({ one }) => ({
+  sop: one(sop, {
+    fields: [sopCompletion.sopId],
+    references: [sop.id],
+  }),
+  user: one(user, {
+    fields: [sopCompletion.userId],
+    references: [user.id],
+  }),
+  sampleStage: one(sampleStage, {
+    fields: [sopCompletion.sampleStageId],
+    references: [sampleStage.id],
   }),
 }));
 

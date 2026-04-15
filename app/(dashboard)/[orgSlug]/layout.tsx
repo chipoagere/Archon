@@ -8,6 +8,7 @@ import { OrgProvider } from "@/src/components/providers/org-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
+import { LabAssistant } from "@/src/components/assistant/lab-assistant";
 
 export default async function OrgLayout({
   children,
@@ -68,6 +69,7 @@ export default async function OrgLayout({
           </main>
         </SidebarInset>
       </SidebarProvider>
+      <LabAssistant orgSlug={orgSlug} />
     </OrgProvider>
   );
 }

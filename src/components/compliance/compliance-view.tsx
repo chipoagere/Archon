@@ -971,6 +971,30 @@ export function ComplianceView({
   );
   const [showCreateDialog, setShowCreateDialog] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [isScanning, setIsScanning] = React.useState(false);
+
+  const handleAutoScan = async () => {
+    setIsScanning(true);
+    try {
+      const res = await fetch("/api/compliance/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgSlug }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(`AI scan complete — ${data.scanned} framework(s) assessed. Reloading results...`);
+        // Reload page to get fresh compliance data from DB
+        window.location.reload();
+      } else {
+        toast.error(data.error ?? "Scan failed");
+      }
+    } catch {
+      toast.error("AI scan failed");
+    } finally {
+      setIsScanning(false);
+    }
+  };
 
   const filtered = React.useMemo(() => {
     if (activeFilter === "all") return frameworks;
@@ -1076,12 +1100,26 @@ export function ComplianceView({
             Track your lab's adherence to regulatory and quality frameworks.
           </p>
         </div>
-        {isAdmin && (
-          <Button size="sm" onClick={() => setShowCreateDialog(true)}>
-            <IconPlus className="h-4 w-4 mr-1" />
-            Create Custom Protocol
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleAutoScan}
+            disabled={isScanning}
+          >
+            {isScanning ? (
+              <><IconLoader2 className="h-4 w-4 mr-1 animate-spin" />Scanning...</>
+            ) : (
+              <><IconShieldCheck className="h-4 w-4 mr-1" />AI Auto-Scan</>
+            )}
           </Button>
-        )}
+          {isAdmin && (
+            <Button size="sm" onClick={() => setShowCreateDialog(true)}>
+              <IconPlus className="h-4 w-4 mr-1" />
+              Create Custom Protocol
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Stats */}

@@ -128,46 +128,66 @@ export function SampleDetailView({
     const newStatus =
       selectedStageRow.status === "PENDING" ? "IN_PROGRESS" : undefined;
 
-    const result = await updateSampleStageAction(selectedStageRow.id, {
-      data: stageData,
-      notes: stageNotes,
-      status: newStatus,
-      orgSlug,
-    });
-    setIsSaving(false);
+    try {
+      const result = await updateSampleStageAction(selectedStageRow.id, {
+        data: stageData,
+        notes: stageNotes,
+        status: newStatus,
+        orgSlug,
+      });
 
-    if (result.success) {
-      toast.success("Stage data saved");
-      // Update local state
-      setSample((prev) => ({
-        ...prev,
-        stages: prev.stages.map((s) =>
-          s.id === selectedStageRow.id
-            ? {
-                ...s,
-                data: stageData,
-                notes: stageNotes,
-                status: newStatus || s.status,
-              }
-            : s,
-        ),
-      }));
-    } else {
-      toast.error(result.error || "Failed to save");
+      if (result.success) {
+        toast.success("Stage data saved");
+        setSample((prev) => ({
+          ...prev,
+          stages: prev.stages.map((s) =>
+            s.id === selectedStageRow.id
+              ? {
+                  ...s,
+                  data: stageData,
+                  notes: stageNotes,
+                  status: newStatus || s.status,
+                }
+              : s,
+          ),
+        }));
+      } else {
+        toast.error((result as any).error || "Failed to save");
+      }
+    } catch (err) {
+      console.error("Save stage error:", err);
+      toast.error("Unexpected error saving stage data");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleAdvance = async () => {
     setIsAdvancing(true);
-    const result = await advanceSampleAction(sample.id, orgSlug);
-    setIsAdvancing(false);
+    try {
+      // Auto-save current stage data before advancing so nothing is lost
+      if (selectedStageRow && selectedStageRow.status !== "COMPLETED" && selectedStageRow.status !== "SKIPPED") {
+        await updateSampleStageAction(selectedStageRow.id, {
+          data: stageData,
+          notes: stageNotes,
+          status: selectedStageRow.status === "PENDING" ? "IN_PROGRESS" : undefined,
+          orgSlug,
+        });
+      }
 
-    if (result.success) {
-      toast.success("Sample advanced to next stage");
-      // Reload page to get fresh data
-      window.location.reload();
-    } else {
-      toast.error(result.error || "Failed to advance");
+      const result = await advanceSampleAction(sample.id, orgSlug);
+
+      if (result.success) {
+        toast.success(isLastStage ? "Sample completed" : "Advanced to next stage");
+        window.location.reload();
+      } else {
+        toast.error((result as any).error || "Failed to advance");
+      }
+    } catch (err) {
+      console.error("Advance error:", err);
+      toast.error("Unexpected error advancing sample");
+    } finally {
+      setIsAdvancing(false);
     }
   };
 
@@ -320,6 +340,7 @@ export function SampleDetailView({
                       selectedStageRow?.status === "COMPLETED" ||
                       selectedStageRow?.status === "SKIPPED"
                     }
+                    sampleStageId={selectedStageRow?.id}
                   />
                 )}
 

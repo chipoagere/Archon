@@ -10,7 +10,9 @@ import {
   sample,
   sampleStage,
   sampleAttachment,
+  attachment,
   sop,
+  sopCompletion,
   protocolTemplate,
   protocolExecution,
   supplier,
@@ -24,7 +26,7 @@ import {
   complianceItemStatus,
   orgIntegration,
 } from "../lib/db/schema";
-import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData } from "../lib/db/schema";
+import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData, SopStep, SopStepCompletion, FrameworkRequirement } from "../lib/db/schema";
 
 // =========================================
 // Enums
@@ -103,6 +105,10 @@ export type NewSample = InferInsertModel<typeof sample>;
 export type SampleStage = InferSelectModel<typeof sampleStage>;
 export type NewSampleStage = InferInsertModel<typeof sampleStage>;
 
+// Notebook Attachment
+export type Attachment = InferSelectModel<typeof attachment>;
+export type NewAttachment = InferInsertModel<typeof attachment>;
+
 // Sample Attachment
 export type SampleAttachment = InferSelectModel<typeof sampleAttachment>;
 export type NewSampleAttachment = InferInsertModel<typeof sampleAttachment>;
@@ -110,6 +116,9 @@ export type NewSampleAttachment = InferInsertModel<typeof sampleAttachment>;
 // SOP
 export type Sop = InferSelectModel<typeof sop>;
 export type NewSop = InferInsertModel<typeof sop>;
+export type SopCompletion = InferSelectModel<typeof sopCompletion>;
+export type NewSopCompletion = InferInsertModel<typeof sopCompletion>;
+export type { SopStep, SopStepCompletion };
 
 // Protocol Template
 export type ProtocolTemplate = InferSelectModel<typeof protocolTemplate>;
@@ -159,7 +168,7 @@ export type FrameworkWithCheck = ComplianceFramework & {
 };
 
 // Re-export JSONB types from schema
-export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData };
+export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData, FrameworkRequirement };
 
 // Extended types for new modules
 export type SupplierWithCreator = Supplier & { creator: User | null };

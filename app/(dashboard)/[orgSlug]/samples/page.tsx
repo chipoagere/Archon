@@ -75,6 +75,7 @@ export default async function SamplesPage({
       projectName={activeProject.name}
       orgSlug={orgSlug}
       orgMembers={orgMembers}
+      organizationId={organization.id}
     />
   );
 }

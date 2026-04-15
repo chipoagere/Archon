@@ -40,18 +40,23 @@ import {
   seedMalariaWorkflowAction,
 } from "@/src/lib/actions/workflows";
 import { toast } from "sonner";
-import type { Workflow, StageDefinition, StageFieldDefinition } from "@/src/types";
+import { Badge } from "@/components/ui/badge";
+import type { Workflow, StageDefinition, StageFieldDefinition, ProtocolTemplate, Sop } from "@/src/types";
 
 interface WorkflowEditorProps {
   workflows: Workflow[];
   organizationId: string;
   orgSlug: string;
+  availableProtocols?: ProtocolTemplate[];
+  availableSops?: Sop[];
 }
 
 export function WorkflowEditor({
   workflows: initialWorkflows,
   organizationId,
   orgSlug,
+  availableProtocols = [],
+  availableSops = [],
 }: WorkflowEditorProps) {
   const [workflows, setWorkflows] = React.useState(initialWorkflows);
   const [editingWorkflow, setEditingWorkflow] = React.useState<Workflow | null>(
@@ -447,6 +452,7 @@ export function WorkflowEditor({
                                 <SelectItem value="date">Date</SelectItem>
                                 <SelectItem value="image">Image</SelectItem>
                                 <SelectItem value="file">File</SelectItem>
+                                <SelectItem value="document">Document</SelectItem>
                               </SelectContent>
                             </Select>
                             <div className="flex items-center gap-1">
@@ -479,6 +485,60 @@ export function WorkflowEditor({
                           <IconPlus className="h-3 w-3 mr-1" />
                           Add Field
                         </Button>
+
+                        {/* Protocol links */}
+                        {availableProtocols.length > 0 && (
+                          <div className="space-y-1.5 pt-2">
+                            <Label className="text-xs text-muted-foreground">Auto-assign Protocols</Label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {availableProtocols.map((p) => {
+                                const linked = (stage.protocolIds ?? []).includes(p.id);
+                                return (
+                                  <Badge
+                                    key={p.id}
+                                    variant={linked ? "default" : "outline"}
+                                    className="cursor-pointer text-xs"
+                                    onClick={() => {
+                                      const ids = stage.protocolIds ?? [];
+                                      updateStage(stageIdx, {
+                                        protocolIds: linked ? ids.filter((id) => id !== p.id) : [...ids, p.id],
+                                      });
+                                    }}
+                                  >
+                                    {p.name}
+                                  </Badge>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* SOP links */}
+                        {availableSops.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            <Label className="text-xs text-muted-foreground">Auto-assign SOPs</Label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {availableSops.map((s) => {
+                                const linked = (stage.sopIds ?? []).includes(s.id);
+                                return (
+                                  <Badge
+                                    key={s.id}
+                                    variant={linked ? "default" : "outline"}
+                                    className="cursor-pointer text-xs"
+                                    onClick={() => {
+                                      const ids = stage.sopIds ?? [];
+                                      updateStage(stageIdx, {
+                                        sopIds: linked ? ids.filter((id) => id !== s.id) : [...ids, s.id],
+                                      });
+                                    }}
+                                  >
+                                    {s.title}
+                                  </Badge>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </CardContent>
                     </CollapsibleContent>
                   </Card>

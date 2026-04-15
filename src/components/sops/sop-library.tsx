@@ -8,6 +8,11 @@ import {
   IconDots,
   IconTrash,
   IconDownload,
+  IconEye,
+  IconList,
+  IconChevronDown,
+  IconChevronUp,
+  IconCheck,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +34,8 @@ import {
 import { toast } from "sonner";
 import { deleteSopAction } from "@/src/lib/actions/sops";
 import { UploadSopDialog } from "./upload-sop-dialog";
-import type { Sop, User } from "@/src/types";
+import { DocumentViewer } from "@/src/components/shared/document-viewer";
+import type { Sop, User, SopStep } from "@/src/types";
 import { format } from "date-fns";
 
 type SopWithCreator = Sop & { creator: User | null };
@@ -66,6 +72,8 @@ export function SopLibrary({
   const [sops, setSops] = React.useState(initialSops);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
+  const [expandedSop, setExpandedSop] = React.useState<string | null>(null);
+  const [viewerDoc, setViewerDoc] = React.useState<{ fileUrl: string; fileName: string; mimeType?: string } | null>(null);
 
   const categories = React.useMemo(() => {
     const cats = new Set<string>();
@@ -105,6 +113,15 @@ export function SopLibrary({
   return (
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5">
       <HeaderActions organizationId={organizationId} orgSlug={orgSlug} />
+      {viewerDoc && (
+        <DocumentViewer
+          open={!!viewerDoc}
+          onOpenChange={(o) => { if (!o) setViewerDoc(null); }}
+          fileUrl={viewerDoc.fileUrl}
+          fileName={viewerDoc.fileName}
+          mimeType={viewerDoc.mimeType}
+        />
+      )}
 
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">SOP Library</h1>
@@ -147,7 +164,7 @@ export function SopLibrary({
       {filtered.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground">
           {sops.length === 0
-            ? "No SOPs yet. Upload your first SOP document."
+            ? "No SOPs yet. Create your first step-by-step SOP or upload a document."
             : "No SOPs match your search."}
         </div>
       ) : (
@@ -178,10 +195,19 @@ export function SopLibrary({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       {s.fileUrl && (
-                        <DropdownMenuItem>
-                          <IconDownload className="h-4 w-4 mr-2" />
-                          Download
-                        </DropdownMenuItem>
+                        <>
+                          <DropdownMenuItem onClick={() => setViewerDoc({ fileUrl: s.fileUrl!, fileName: s.fileName ?? s.title, mimeType: s.fileMimeType ?? undefined })}>
+                            <IconEye className="h-4 w-4 mr-2" />
+                            View Document
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <a href={s.fileUrl} download={s.fileName ?? s.title}>
+                              <IconDownload className="h-4 w-4 mr-2" />
+                              Download
+                            </a>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                        </>
                       )}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
@@ -196,16 +222,23 @@ export function SopLibrary({
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-2">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex gap-2 flex-wrap">
                     {s.category && (
-                      <Badge variant="secondary" className="text-xs">
-                        {s.category}
-                      </Badge>
+                      <Badge variant="secondary" className="text-xs">{s.category}</Badge>
                     )}
                     {s.version && (
-                      <Badge variant="outline" className="text-xs">
-                        {s.version}
+                      <Badge variant="outline" className="text-xs">{s.version}</Badge>
+                    )}
+                    {s.sopType === "steps" ? (
+                      <Badge variant="outline" className="text-xs gap-1">
+                        <IconList className="h-2.5 w-2.5" />
+                        {(s.steps as SopStep[])?.length ?? 0} steps
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-xs gap-1">
+                        <IconFileText className="h-2.5 w-2.5" />
+                        File
                       </Badge>
                     )}
                   </div>
@@ -213,6 +246,41 @@ export function SopLibrary({
                     {format(new Date(s.updatedAt), "PP")}
                   </span>
                 </div>
+
+                {/* Expandable step preview for step-type SOPs */}
+                {s.sopType === "steps" && (s.steps as SopStep[])?.length > 0 && (
+                  <div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-1 text-xs text-muted-foreground w-full justify-start"
+                      onClick={() => setExpandedSop(expandedSop === s.id ? null : s.id)}
+                    >
+                      {expandedSop === s.id ? (
+                        <><IconChevronUp className="h-3 w-3 mr-1" />Hide steps</>
+                      ) : (
+                        <><IconChevronDown className="h-3 w-3 mr-1" />View steps</>
+                      )}
+                    </Button>
+                    {expandedSop === s.id && (
+                      <ol className="mt-2 space-y-1.5">
+                        {(s.steps as SopStep[]).map((step) => (
+                          <li key={step.id} className="flex items-start gap-2 text-xs">
+                            <span className="flex-shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-mono">
+                              {step.order}
+                            </span>
+                            <div>
+                              <p className="font-medium">{step.title}</p>
+                              {step.instructions && (
+                                <p className="text-muted-foreground text-[11px] mt-0.5">{step.instructions}</p>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           ))}

@@ -11,6 +11,8 @@ import {
   IconUpload,
   IconFlask,
   IconUser,
+  IconDownload,
+  IconSeeding,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { deleteSampleAction } from "@/src/lib/actions/samples";
+import { deleteSampleAction, seedDemoSamplesAction } from "@/src/lib/actions/samples";
 import { SampleStageBadge } from "./sample-stage-badge";
 import { CreateSampleDialog } from "./create-sample-dialog";
 import { SampleImportDialog } from "./sample-import-dialog";
@@ -47,21 +49,47 @@ function HeaderActions({
   workflows,
   orgSlug,
   orgMembers,
+  organizationId,
+  onSeedComplete,
 }: {
   projectId: string;
   workflows: Workflow[];
   orgSlug: string;
   orgMembers: OrgMember[];
+  organizationId: string;
+  onSeedComplete: (ids: string[]) => void;
 }) {
   const [mounted, setMounted] = React.useState(false);
+  const [isSeeding, setIsSeeding] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   if (!mounted) return null;
 
   const container = document.getElementById("header-actions");
   if (!container) return null;
 
+  const handleSeed = async () => {
+    setIsSeeding(true);
+    try {
+      const result = await seedDemoSamplesAction(orgSlug, organizationId);
+      if (result.success && result.data) {
+        toast.success(`Created ${result.data.created.length} demo samples`);
+        onSeedComplete(result.data.created);
+      } else {
+        toast.error((result as any).error || "Failed to seed samples");
+      }
+    } catch {
+      toast.error("Failed to seed samples");
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
   return createPortal(
     <div className="flex items-center gap-2">
+      <Button variant="outline" size="sm" className="h-9 gap-2" onClick={handleSeed} disabled={isSeeding}>
+        <IconSeeding className="h-4 w-4" />
+        {isSeeding ? "Seeding..." : "Seed Demo"}
+      </Button>
       <SampleImportDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug}>
         <Button variant="outline" size="sm" className="h-9 gap-2">
           <IconUpload className="h-4 w-4" />
@@ -86,6 +114,7 @@ export function SampleListView({
   projectName,
   orgSlug,
   orgMembers = [],
+  organizationId,
 }: {
   samples: SampleWithRelations[];
   workflows: Workflow[];
@@ -93,10 +122,47 @@ export function SampleListView({
   projectName: string;
   orgSlug: string;
   orgMembers?: OrgMember[];
+  organizationId: string;
 }) {
   const [samples, setSamples] = React.useState(initialSamples);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [stageFilter, setStageFilter] = React.useState<string>("all");
+
+  const handleExportCSV = () => {
+    const rows = filteredSamples.map((s) => {
+      const stageData = s.stages.reduce<Record<string, string>>((acc, stage) => {
+        const def = (s.workflow.stages as StageDefinition[]).find((d) => d.key === stage.stageKey);
+        acc[`stage_${def?.name ?? stage.stageKey}_status`] = stage.status;
+        return acc;
+      }, {});
+      return {
+        id: s.externalId,
+        workflow: s.workflow.name,
+        status: s.status,
+        current_stage: getStageName(s),
+        assigned_to: s.assignee?.name ?? "",
+        created_at: s.createdAt.toString(),
+        ...stageData,
+      };
+    });
+
+    if (rows.length === 0) return;
+    const headers = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
+    const csv = [
+      headers.join(","),
+      ...rows.map((r) =>
+        headers.map((h) => JSON.stringify((r as Record<string, string>)[h] ?? "")).join(",")
+      ),
+    ].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${projectName.replace(/\s+/g, "_")}_samples.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Get all unique stage names from workflows
   const allStages = React.useMemo(() => {
@@ -228,6 +294,8 @@ export function SampleListView({
         workflows={workflows}
         orgSlug={orgSlug}
         orgMembers={orgMembers}
+        organizationId={organizationId}
+        onSeedComplete={() => window.location.reload()}
       />
 
       <div className="space-y-1">
@@ -271,6 +339,10 @@ export function SampleListView({
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
+        <Button variant="outline" size="sm" className="h-9 gap-2 shrink-0" onClick={handleExportCSV}>
+          <IconDownload className="h-4 w-4" />
+          Export CSV
+        </Button>
       </div>
 
       <Tabs defaultValue="all" className="w-full">

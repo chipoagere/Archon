@@ -19,5 +19,5 @@ export default async function ProtocolsPage({
 
   const templates = await getOrganizationTemplates(organization.id);
 
-  return <TemplateList templates={templates} orgSlug={orgSlug} />;
+  return <TemplateList templates={templates} orgSlug={orgSlug} organizationId={organization.id} />;
 }

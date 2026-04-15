@@ -1,20 +1,44 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { 
-  createNotebook as createNotebookQuery, 
-  deleteNotebook as deleteNotebookQuery, 
+import {
+  createNotebook as createNotebookQuery,
+  deleteNotebook as deleteNotebookQuery,
   updateNotebook as updateNotebookQuery,
   getNotebookById
 } from "@/src/lib/db/queries/notebooks";
 import { createNotebookSchema } from "@/src/lib/validations/notebook";
 import { getSession } from "@/src/lib/auth/get-session";
+import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
+import { getMember } from "@/src/lib/db/queries/members";
 import { logAuditEvent } from "./audit";
 
-export async function createNotebookAction(data: { 
-  title: string; 
-  type: "FOLDER" | "ENTRY"; 
-  projectId: string; 
+async function requireAdminForImmutable(notebookId: string, orgSlug: string) {
+  const nb = await getNotebookById(notebookId);
+  if (!nb) return { error: "Notebook not found" as const };
+
+  const isImmutable = nb.isArchived || nb.status === "FINALIZED";
+  if (!isImmutable) return { ok: true as const, notebook: nb };
+
+  // Immutable — require admin
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" as const };
+
+  const org = await getOrganizationBySlug(orgSlug);
+  if (!org) return { error: "Organization not found" as const };
+
+  const member = await getMember(org.id, session.user.id);
+  if (!member || (member.role !== "owner" && member.role !== "admin")) {
+    return { error: "Only admins can edit finalized or archived notebooks" as const };
+  }
+
+  return { ok: true as const, notebook: nb, adminOverride: true };
+}
+
+export async function createNotebookAction(data: {
+  title: string;
+  type: "FOLDER" | "ENTRY";
+  projectId: string;
   parentId?: string | null;
   orgSlug: string;
 }) {
@@ -63,29 +87,62 @@ export async function createNotebookAction(data: {
   }
 }
 
-export async function updateNotebookAction(id: string, data: { title?: string; content?: string; status?: "DRAFT" | "FINALIZED"; orgSlug: string }) {
+export async function updateNotebookAction(
+  id: string,
+  data: { title?: string; content?: string; status?: "DRAFT" | "FINALIZED"; orgSlug: string }
+) {
   const session = await getSession();
-  if (!session) {
-    return { error: "Unauthorized" };
-  }
+  if (!session) return { error: "Unauthorized" };
+
+  // Check immutability guard
+  const guard = await requireAdminForImmutable(id, data.orgSlug);
+  if ("error" in guard) return { error: guard.error };
 
   try {
-    const updated = await updateNotebookQuery(id, {
-        title: data.title,
-        content: data.content,
-        status: data.status,
-    });
+    const updatePayload: Record<string, unknown> = {};
+    if (data.title !== undefined) updatePayload.title = data.title;
+    if (data.content !== undefined) updatePayload.content = data.content;
+    if (data.status !== undefined) updatePayload.status = data.status;
 
+    // If finalizing, also archive immediately
+    if (data.status === "FINALIZED") {
+      updatePayload.isArchived = true;
+      updatePayload.archivedAt = new Date();
+      updatePayload.archivedBy = session.user.id;
+      updatePayload.finalizedAt = new Date();
+      updatePayload.finalizedBy = session.user.id;
+    }
+
+    // If unlocking (DRAFT), un-archive too
+    if (data.status === "DRAFT") {
+      updatePayload.isArchived = false;
+      updatePayload.archivedAt = null;
+      updatePayload.archivedBy = null;
+      updatePayload.finalizedAt = null;
+      updatePayload.finalizedBy = null;
+    }
+
+    const updated = await updateNotebookQuery(id, updatePayload as any);
+
+    // Audit: log admin override if this was an immutable notebook
+    const auditAction = guard.adminOverride ? "ADMIN_EDIT_IMMUTABLE" : "UPDATE";
     await logAuditEvent({
-      action: "UPDATE",
+      action: auditAction as "UPDATE",
       resourceType: "NOTEBOOK",
       resourceId: id,
-      metadata: { title: data.title, status: data.status }
+      metadata: {
+        title: data.title,
+        status: data.status,
+        adminOverride: guard.adminOverride ?? false,
+        editedBy: session.user.id,
+      }
     });
 
     revalidatePath(`/${data.orgSlug}/eln`, "page");
+    revalidatePath(`/${data.orgSlug}/eln/archives`, "page");
     return { success: true, data: updated };
   } catch (error) {
+    console.error("Failed to update notebook:", error);
     return { error: "Failed to update notebook" };
   }
 }
@@ -138,4 +195,23 @@ export async function deleteNotebookAction(id: string, orgSlug: string) {
   } catch (error) {
     return { error: "Failed to delete notebook" };
   }
+}
+
+export async function addNotebookAttachmentAction(
+  notebookId: string,
+  orgSlug: string,
+  file: { name: string; url: string; size: number; mimeType: string }
+) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  await logAuditEvent({
+    action: "CREATE",
+    resourceType: "ATTACHMENT",
+    resourceId: notebookId,
+    metadata: { filename: file.name, notebookId, uploadedBy: session.user.id }
+  });
+
+  revalidatePath(`/${orgSlug}/eln`, "page");
+  return { success: true };
 }

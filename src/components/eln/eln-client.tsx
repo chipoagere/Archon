@@ -292,6 +292,8 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
           const updated = result.data as Notebook;
           setNotebooks(notebooks.map(n => n.id === activeEntry.id ? updated : n));
           setActiveEntry(updated);
+      } else {
+          toast.error((result as any).error || "Failed to save");
       }
   };
 
@@ -309,6 +311,8 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
           setNotebooks(notebooks.map(n => n.id === activeEntry.id ? updated : n));
           setActiveEntry(updated);
           toast.success(isFinalized ? "Entry unlocked" : "Entry finalized successfully");
+      } else {
+          toast.error((result as any).error || "Failed to update entry");
       }
   };
 

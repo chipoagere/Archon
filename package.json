@@ -15,6 +15,7 @@
     "db:seed": "npx tsx src/lib/db/seed-research.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.88.0",
     "@base-ui/react": "^1.0.0",
     "@hookform/resolvers": "^5.2.2",
     "@lexical/code": "^0.39.0",

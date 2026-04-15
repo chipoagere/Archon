@@ -4,6 +4,7 @@ import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -11,13 +12,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { IconUpload, IconDownload, IconX } from "@tabler/icons-react";
+import { toast } from "sonner";
 import type { StageFieldDefinition } from "@/src/types";
 
 interface StageDataFormProps {
   fields: StageFieldDefinition[];
   values: Record<string, unknown>;
-  onChange: (values: Record<string, unknown>) => void;
+  onChange: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
   disabled?: boolean;
+  sampleStageId?: string;
 }
 
 export function StageDataForm({
@@ -25,9 +29,11 @@ export function StageDataForm({
   values,
   onChange,
   disabled = false,
+  sampleStageId,
 }: StageDataFormProps) {
+  // Use functional updater to avoid stale-closure overwrites when fields change rapidly
   const handleFieldChange = (fieldId: string, value: unknown) => {
-    onChange({ ...values, [fieldId]: value });
+    onChange((prev) => ({ ...prev, [fieldId]: value }));
   };
 
   return (
@@ -43,9 +49,119 @@ export function StageDataForm({
               </span>
             )}
           </Label>
-          {renderField(field, values[field.id], (val) => handleFieldChange(field.id, val), disabled)}
+          {field.type === "file" || field.type === "image" || field.type === "document" ? (
+            <FileUploadField
+              field={field}
+              value={values[field.id] as string | undefined}
+              onChange={(val) => handleFieldChange(field.id, val)}
+              disabled={disabled}
+              sampleStageId={sampleStageId}
+            />
+          ) : (
+            renderField(field, values[field.id], (val) => handleFieldChange(field.id, val), disabled)
+          )}
         </div>
       ))}
+    </div>
+  );
+}
+
+function FileUploadField({
+  field,
+  value,
+  onChange,
+  disabled,
+  sampleStageId,
+}: {
+  field: StageFieldDefinition;
+  value?: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  sampleStageId?: string;
+}) {
+  const [isUploading, setIsUploading] = React.useState(false);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (sampleStageId) formData.append("sampleStageId", sampleStageId);
+
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (data.success && data.url) {
+        onChange(data.url);
+        toast.success("File uploaded");
+      } else {
+        toast.error(data.error ?? "Upload failed");
+      }
+    } catch {
+      toast.error("Upload failed");
+    } finally {
+      setIsUploading(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  // Determine display name from URL path
+  const fileName = value ? value.split("/").pop() ?? value : null;
+  const isUrl = value?.startsWith("/api/") || value?.startsWith("http");
+
+  return (
+    <div className="flex flex-col gap-2">
+      {value && (
+        <div className="flex items-center gap-2 p-2 rounded-md bg-muted/40 text-xs">
+          {isUrl ? (
+            <>
+              <a
+                href={value}
+                download={fileName}
+                className="flex items-center gap-1 text-primary hover:underline flex-1 truncate"
+              >
+                <IconDownload className="h-3.5 w-3.5 shrink-0" />
+                {fileName}
+              </a>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-destructive"
+                  onClick={() => onChange("")}
+                >
+                  <IconX className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="text-muted-foreground truncate">{value}</span>
+          )}
+        </div>
+      )}
+      {!disabled && (
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept={field.type === "image" ? "image/*" : field.type === "document" ? ".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" : undefined}
+            className="hidden"
+            onChange={handleFile}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs w-full"
+            disabled={isUploading || disabled}
+            onClick={() => inputRef.current?.click()}
+          >
+            <IconUpload className="h-3.5 w-3.5 mr-1.5" />
+            {isUploading ? "Uploading..." : value ? "Replace File" : "Upload File"}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
@@ -107,27 +223,6 @@ function renderField(
             ))}
           </SelectContent>
         </Select>
-      );
-    case "image":
-    case "file":
-      return (
-        <div className="flex flex-col gap-2">
-          {value && (
-            <p className="text-xs text-muted-foreground truncate">
-              Current: {String(value)}
-            </p>
-          )}
-          <Input
-            id={field.id}
-            type="file"
-            accept={field.type === "image" ? "image/*" : undefined}
-            disabled={disabled}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onChange(file.name);
-            }}
-          />
-        </div>
       );
     default:
       return (
