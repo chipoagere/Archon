@@ -332,6 +332,60 @@ export async function bulkCreateSamplesAction(data: {
   }
 }
 
+// ── Stage Compliance Check ─────────────────────────────────────────────────────
+// Returns whether all required protocols and SOPs for a stage are completed.
+export async function checkStageComplianceAction(
+  sampleStageId: string,
+  orgSlug: string,
+): Promise<{
+  success: boolean;
+  compliant?: boolean;
+  missing?: { protocols: Array<{ id: string; name: string }>; sops: Array<{ id: string; title: string }> };
+  error?: string;
+}> {
+  const session = await getSession();
+  if (!session) return { success: false, error: "Unauthorized" };
+
+  try {
+    const { protocolExecution: protocolExecutionTable, sopCompletion: sopCompletionTable, protocolTemplate: protocolTemplateTable, sop: sopTable } = await import("@/src/lib/db/schema");
+    const { eq, and, inArray } = await import("drizzle-orm");
+
+    // Get all protocol executions for this stage
+    const executions = await db.query.protocolExecution.findMany({
+      where: eq(protocolExecutionTable.sampleStageId, sampleStageId),
+      with: { template: true },
+    });
+
+    // Get all SOP completions for this stage
+    const completions = await db.query.sopCompletion.findMany({
+      where: eq(sopCompletionTable.sampleStageId, sampleStageId),
+      with: { sop: true },
+    });
+
+    // Find missing protocols (no COMPLETED execution)
+    const missingProtocols: Array<{ id: string; name: string }> = [];
+    for (const exec of executions) {
+      if (exec.status !== "COMPLETED") {
+        missingProtocols.push({ id: exec.templateId, name: exec.template?.name ?? exec.templateId });
+      }
+    }
+
+    // Find missing SOPs (no completed sopCompletion)
+    const missingSops: Array<{ id: string; title: string }> = [];
+    for (const comp of completions) {
+      if (comp.status !== "completed") {
+        missingSops.push({ id: comp.sopId, title: comp.sop?.title ?? comp.sopId });
+      }
+    }
+
+    const compliant = missingProtocols.length === 0 && missingSops.length === 0;
+    return { success: true, compliant, missing: { protocols: missingProtocols, sops: missingSops } };
+  } catch (error) {
+    console.error("Failed to check stage compliance:", error);
+    return { success: false, error: "Failed to check compliance" };
+  }
+}
+
 export async function deleteSampleAction(sampleId: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };

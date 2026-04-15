@@ -12,6 +12,7 @@ import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getMember } from "@/src/lib/db/queries/members";
 import { logAuditEvent } from "./audit";
+import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
 
 async function requireAdminForImmutable(notebookId: string, orgSlug: string) {
   const nb = await getNotebookById(notebookId);
@@ -67,7 +68,7 @@ export async function createNotebookAction(data: {
       projectId: validated.data.projectId,
       parentId: validated.data.parentId,
       createdBy: session.user.id,
-      content: validated.data.type === "ENTRY" ? "" : null,
+      content: validated.data.type === "ENTRY" ? encryptField("") : null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -101,7 +102,7 @@ export async function updateNotebookAction(
   try {
     const updatePayload: Record<string, unknown> = {};
     if (data.title !== undefined) updatePayload.title = data.title;
-    if (data.content !== undefined) updatePayload.content = data.content;
+    if (data.content !== undefined) updatePayload.content = encryptField(data.content);
     if (data.status !== undefined) updatePayload.status = data.status;
 
     // If finalizing, also archive immediately

@@ -33,6 +33,12 @@ export async function getSampleWithStages(sampleId: string) {
               executor: true,
             },
           },
+          sopCompletions: {
+            with: {
+              sop: true,
+              user: true,
+            },
+          },
         },
       },
     },

@@ -12,6 +12,8 @@ import {
   IconCloud,
   IconLayoutSidebar,
   IconGitBranch,
+  IconKey,
+  IconFileDescription,
 } from "@tabler/icons-react";
 import {
   Tooltip,
@@ -42,6 +44,16 @@ const navItems = [
     title: "Workflows",
     href: "/workflows",
     icon: IconGitBranch,
+  },
+  {
+    title: "API Keys",
+    href: "/api-keys",
+    icon: IconKey,
+  },
+  {
+    title: "API Docs",
+    href: "/api-docs",
+    icon: IconFileDescription,
   },
 ];
 

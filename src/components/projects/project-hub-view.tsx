@@ -13,6 +13,10 @@ import {
   IconFlask,
   IconUpload,
   IconUser,
+  IconPackage,
+  IconTool,
+  IconClock,
+  IconRefresh,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,8 +58,12 @@ import { CreateSampleDialog } from "@/src/components/samples/create-sample-dialo
 import { SampleImportDialog } from "@/src/components/samples/sample-import-dialog";
 import { SampleStageBadge } from "@/src/components/samples/sample-stage-badge";
 import { GitHubRepoPanel } from "./github-repo-panel";
+import { LogStockUsageDialog } from "./log-stock-usage-dialog";
+import { AssignEquipmentDialog } from "./assign-equipment-dialog";
 import { cn } from "@/src/lib/utils";
 import type { GitHubRepoData } from "@/src/lib/actions/integrations";
+import { getProjectResourcesAction } from "@/src/lib/actions/project-inventory";
+import type { StockItem, Equipment } from "@/src/types";
 
 type ProjectWithCreator = Project & { creator: User | null };
 type OrgMember = { user: User };
@@ -65,6 +73,33 @@ type SampleWithRelations = Sample & {
   creator: User | null;
   assignee: User | null;
   stages: SampleStage[];
+};
+
+type StockUsageRecord = {
+  id: string;
+  projectId: string;
+  stockItemId: string;
+  quantityUsed: number;
+  notes: string | null;
+  usedBy: string | null;
+  usedAt: Date;
+  createdAt: Date;
+  stockItem: StockItem;
+  user: User | null;
+};
+
+type EquipmentUsageRecord = {
+  id: string;
+  projectId: string;
+  equipmentId: string;
+  notes: string | null;
+  assignedBy: string | null;
+  startedAt: Date;
+  endedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  equipment: Equipment;
+  assigner: User | null;
 };
 
 // ------- Header portals (tab-aware) -------
@@ -229,6 +264,36 @@ export function ProjectHubView({
   const [samples, setSamples] = React.useState(initialSamples);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [activeTab, setActiveTab] = React.useState("notebooks");
+
+  // Resources tab state
+  const [stockUsage, setStockUsage] = React.useState<StockUsageRecord[]>([]);
+  const [equipmentUsage, setEquipmentUsage] = React.useState<EquipmentUsageRecord[]>([]);
+  const [availableStock, setAvailableStock] = React.useState<StockItem[]>([]);
+  const [availableEquipment, setAvailableEquipment] = React.useState<Equipment[]>([]);
+  const [resourcesLoading, setResourcesLoading] = React.useState(false);
+  const [resourcesLoaded, setResourcesLoaded] = React.useState(false);
+  const [logStockOpen, setLogStockOpen] = React.useState(false);
+  const [assignEquipmentOpen, setAssignEquipmentOpen] = React.useState(false);
+
+  const loadResources = React.useCallback(async () => {
+    if (!organizationId) return;
+    setResourcesLoading(true);
+    const res = await getProjectResourcesAction(project.id, organizationId);
+    if (res.success && res.data) {
+      setStockUsage(res.data.stock as StockUsageRecord[]);
+      setEquipmentUsage(res.data.equipment as EquipmentUsageRecord[]);
+      setAvailableStock(res.data.availableStock.filter((i) => i.status !== "DISCONTINUED" && i.quantity > 0));
+      setAvailableEquipment(res.data.availableEquipment.filter((e) => e.status === "OPERATIONAL"));
+    }
+    setResourcesLoading(false);
+    setResourcesLoaded(true);
+  }, [project.id, organizationId]);
+
+  React.useEffect(() => {
+    if (activeTab === "resources" && !resourcesLoaded) {
+      loadResources();
+    }
+  }, [activeTab, resourcesLoaded, loadResources]);
 
   const filteredItems = notebooks.filter((n) =>
     n.title.toLowerCase().includes(searchTerm.toLowerCase()),
@@ -440,14 +505,14 @@ export function ProjectHubView({
           onNewEntry={() => handleNewItem("ENTRY")}
           onNewFolder={() => handleNewItem("FOLDER")}
         />
-      ) : (
+      ) : activeTab === "samples" ? (
         <SamplesHeaderActions
           projectId={project.id}
           workflows={workflows}
           orgSlug={orgSlug}
           orgMembers={orgMembers}
         />
-      )}
+      ) : null}
 
       {/* Project title */}
       <div className="space-y-1">
@@ -548,7 +613,7 @@ export function ProjectHubView({
         />
       )}
 
-      {/* Main tabs: Notebooks | Samples */}
+      {/* Main tabs: Notebooks | Samples | Resources */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="mb-6">
           <TabsTrigger value="notebooks">Notebooks</TabsTrigger>
@@ -563,6 +628,7 @@ export function ProjectHubView({
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="resources">Resources</TabsTrigger>
         </TabsList>
 
         {/* ---- Notebooks tab ---- */}
@@ -708,6 +774,183 @@ export function ProjectHubView({
               )}
             </div>
           )}
+        </TabsContent>
+        {/* ---- Resources tab ---- */}
+        <TabsContent value="resources" className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Stock In Use card */}
+            <Card className="shadow-none border-muted/60 flex flex-col">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-base font-semibold flex items-center gap-2">
+                      <IconPackage className="h-4 w-4 text-muted-foreground" />
+                      Stock In Use
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Consumables and reagents consumed by this project
+                    </CardDescription>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={loadResources}
+                      disabled={resourcesLoading}
+                    >
+                      <IconRefresh className={cn("h-4 w-4", resourcesLoading && "animate-spin")} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1.5"
+                      onClick={() => setLogStockOpen(true)}
+                    >
+                      <IconPlus className="h-3.5 w-3.5" />
+                      Log Usage
+                    </Button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="flex-1 p-0">
+                {resourcesLoading ? (
+                  <div className="px-6 py-8 text-center text-sm text-muted-foreground">
+                    Loading...
+                  </div>
+                ) : stockUsage.length === 0 ? (
+                  <div className="px-6 py-10 flex flex-col items-center gap-3 text-center">
+                    <div className="p-3 rounded-full bg-muted">
+                      <IconPackage className="h-6 w-6 text-muted-foreground" />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">No stock logged yet</p>
+                      <p className="text-xs text-muted-foreground">
+                        Log stock items as they are consumed by this project.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {stockUsage.map((usage) => (
+                      <div key={usage.id} className="flex items-center gap-3 px-6 py-3">
+                        <div className="p-2 rounded-md bg-muted shrink-0">
+                          <IconPackage className="h-3.5 w-3.5 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">{usage.stockItem.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {usage.quantityUsed} {usage.stockItem.unit} used
+                            {usage.notes && ` · ${usage.notes}`}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <IconClock className="h-3 w-3" />
+                            <span>{format(new Date(usage.usedAt), "PP")}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Equipment Assigned card */}
+            <Card className="shadow-none border-muted/60 flex flex-col">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-base font-semibold flex items-center gap-2">
+                      <IconTool className="h-4 w-4 text-muted-foreground" />
+                      Equipment Assigned
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Instruments and devices assigned to this project
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-8 gap-1.5"
+                    onClick={() => setAssignEquipmentOpen(true)}
+                  >
+                    <IconPlus className="h-3.5 w-3.5" />
+                    Assign Equipment
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="flex-1 p-0">
+                {resourcesLoading ? (
+                  <div className="px-6 py-8 text-center text-sm text-muted-foreground">
+                    Loading...
+                  </div>
+                ) : equipmentUsage.length === 0 ? (
+                  <div className="px-6 py-10 flex flex-col items-center gap-3 text-center">
+                    <div className="p-3 rounded-full bg-muted">
+                      <IconTool className="h-6 w-6 text-muted-foreground" />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">No equipment assigned</p>
+                      <p className="text-xs text-muted-foreground">
+                        Assign lab instruments and devices to track their usage.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {equipmentUsage.map((usage) => (
+                      <div key={usage.id} className="flex items-center gap-3 px-6 py-3">
+                        <div className="p-2 rounded-md bg-muted shrink-0">
+                          <IconTool className="h-3.5 w-3.5 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">{usage.equipment.name}</p>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            {usage.equipment.model && <span>{usage.equipment.model}</span>}
+                            {usage.endedAt ? (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-muted text-muted-foreground">
+                                Ended
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-green-500/15 text-green-600 border-green-500/30">
+                                Active
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <IconClock className="h-3 w-3" />
+                            <span>{format(new Date(usage.startedAt), "PP")}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Dialogs */}
+          <LogStockUsageDialog
+            open={logStockOpen}
+            onOpenChange={setLogStockOpen}
+            projectId={project.id}
+            orgSlug={orgSlug}
+            orgId={organizationId ?? ""}
+            availableStock={availableStock}
+            onSuccess={loadResources}
+          />
+          <AssignEquipmentDialog
+            open={assignEquipmentOpen}
+            onOpenChange={setAssignEquipmentOpen}
+            projectId={project.id}
+            orgSlug={orgSlug}
+            orgId={organizationId ?? ""}
+            availableEquipment={availableEquipment}
+            onSuccess={loadResources}
+          />
         </TabsContent>
       </Tabs>
     </div>

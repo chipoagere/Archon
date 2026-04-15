@@ -632,6 +632,298 @@ export const complianceItemStatus = pgTable(
 );
 
 // =========================================
+// Open API Framework
+// =========================================
+
+export const apiKey = pgTable(
+  "api_key",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").notNull().unique(), // SHA-256 hash of the key
+    keyPrefix: text("key_prefix").notNull(), // First 8 chars for display
+    scopes: jsonb("scopes").$type<string[]>().default([]).notNull(), // e.g. ["samples:read","notebooks:write"]
+    status: text("status").default("active").notNull(), // "active" | "revoked"
+    lastUsedAt: timestamp("last_used_at"),
+    expiresAt: timestamp("expires_at"),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("apiKey_organizationId_idx").on(table.organizationId)],
+);
+
+export const apiWebhook = pgTable(
+  "api_webhook",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    secret: text("secret"), // HMAC signing secret
+    events: jsonb("events").$type<string[]>().default([]).notNull(), // e.g. ["sample.created","notebook.finalized"]
+    status: text("status").default("active").notNull(), // "active" | "paused" | "failed"
+    lastTriggeredAt: timestamp("last_triggered_at"),
+    failureCount: integer("failure_count").default(0).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("apiWebhook_organizationId_idx").on(table.organizationId)],
+);
+
+export const apiWebhookDelivery = pgTable(
+  "api_webhook_delivery",
+  {
+    id: text("id").primaryKey(),
+    webhookId: text("webhook_id")
+      .notNull()
+      .references(() => apiWebhook.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
+    statusCode: integer("status_code"),
+    responseBody: text("response_body"),
+    success: boolean("success").default(false).notNull(),
+    attemptedAt: timestamp("attempted_at").defaultNow().notNull(),
+  },
+  (table) => [index("apiWebhookDelivery_webhookId_idx").on(table.webhookId)],
+);
+
+// =========================================
+// Member Permissions (Granular RBAC)
+// =========================================
+
+export type MemberPermissionSet = {
+  canAccessInventory: boolean;
+  canManageInventory: boolean;
+  canAccessResearch: boolean;
+  canManageResearch: boolean;
+  canAccessCompliance: boolean;
+  canManageCompliance: boolean;
+  canAccessAudit: boolean;
+  canManageMembers: boolean;
+  canManageSettings: boolean;
+  canAccessProtocols: boolean;
+  canManageProtocols: boolean;
+  canAccessSops: boolean;
+  canManageSops: boolean;
+};
+
+export const memberPermissions = pgTable(
+  "member_permissions",
+  {
+    id: text("id").primaryKey(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" })
+      .unique(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    permissions: jsonb("permissions").$type<MemberPermissionSet>().notNull(),
+    updatedBy: text("updated_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("memberPermissions_memberId_idx").on(table.memberId),
+    index("memberPermissions_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+// =========================================
+// Specimen Archive (Virtual Physical Storage)
+// =========================================
+
+export const storageUnitTypeEnum = pgEnum("storage_unit_type", [
+  "BUILDING",
+  "ROOM",
+  "CABINET",
+  "FRIDGE",
+  "FREEZER",
+  "SHELF",
+  "RACK",
+  "BOX",
+]);
+
+export const storageUnit = pgTable(
+  "storage_unit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: storageUnitTypeEnum("type").notNull(),
+    parentId: text("parent_id"), // Self-referential for hierarchy
+    location: text("location"), // Human-readable location description
+    description: text("description"),
+    capacity: integer("capacity"), // Max slots/positions
+    temperature: text("temperature"), // e.g. "-80°C", "4°C", "room temp"
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("storageUnit_organizationId_idx").on(table.organizationId),
+    index("storageUnit_parentId_idx").on(table.parentId),
+  ],
+);
+
+export const specimenLocation = pgTable(
+  "specimen_location",
+  {
+    id: text("id").primaryKey(),
+    sampleId: text("sample_id")
+      .notNull()
+      .references(() => sample.id, { onDelete: "cascade" }),
+    storageUnitId: text("storage_unit_id")
+      .notNull()
+      .references(() => storageUnit.id, { onDelete: "cascade" }),
+    position: text("position"), // e.g. "A1", "Slot 3", row/column
+    notes: text("notes"),
+    storedBy: text("stored_by").references(() => user.id),
+    storedAt: timestamp("stored_at").defaultNow().notNull(),
+    removedAt: timestamp("removed_at"),
+    removedBy: text("removed_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("specimenLocation_sampleId_idx").on(table.sampleId),
+    index("specimenLocation_storageUnitId_idx").on(table.storageUnitId),
+  ],
+);
+
+// =========================================
+// Environmental Monitoring
+// =========================================
+
+export type MonitorParameter = {
+  name: string; // e.g. "temperature", "humidity", "CO2"
+  unit: string; // e.g. "°C", "%", "ppm"
+  minThreshold?: number;
+  maxThreshold?: number;
+  alertEnabled: boolean;
+};
+
+export const monitorEnvironment = pgTable(
+  "monitor_environment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(), // e.g. "Cell Culture Room", "Freezer #2"
+    description: text("description"),
+    location: text("location"),
+    parameters: jsonb("parameters").$type<MonitorParameter[]>().default([]).notNull(),
+    storageUnitId: text("storage_unit_id").references(() => storageUnit.id), // Link to specimen archive
+    isActive: boolean("is_active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("monitorEnvironment_organizationId_idx").on(table.organizationId)],
+);
+
+export const monitorReading = pgTable(
+  "monitor_reading",
+  {
+    id: text("id").primaryKey(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => monitorEnvironment.id, { onDelete: "cascade" }),
+    parameter: text("parameter").notNull(), // e.g. "temperature"
+    value: text("value").notNull(), // stored as text to handle decimals precisely
+    unit: text("unit").notNull(),
+    isAlert: boolean("is_alert").default(false).notNull(), // True if value exceeded threshold at time of reading
+    recordedBy: text("recorded_by").references(() => user.id),
+    recordedAt: timestamp("recorded_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("monitorReading_environmentId_idx").on(table.environmentId),
+    index("monitorReading_recordedAt_idx").on(table.recordedAt),
+  ],
+);
+
+export const monitorAlert = pgTable(
+  "monitor_alert",
+  {
+    id: text("id").primaryKey(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => monitorEnvironment.id, { onDelete: "cascade" }),
+    parameter: text("parameter").notNull(),
+    readingId: text("reading_id").references(() => monitorReading.id),
+    value: text("value").notNull(),
+    threshold: text("threshold").notNull(),
+    direction: text("direction").notNull(), // "above" | "below"
+    acknowledged: boolean("acknowledged").default(false).notNull(),
+    acknowledgedBy: text("acknowledged_by").references(() => user.id),
+    acknowledgedAt: timestamp("acknowledged_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("monitorAlert_environmentId_idx").on(table.environmentId),
+  ],
+);
+
+// =========================================
+// Project-Inventory ERP Links
+// =========================================
+
+export const projectStockUsage = pgTable(
+  "project_stock_usage",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    stockItemId: text("stock_item_id")
+      .notNull()
+      .references(() => stockItem.id, { onDelete: "cascade" }),
+    quantityUsed: integer("quantity_used").notNull(),
+    notes: text("notes"),
+    usedBy: text("used_by").references(() => user.id),
+    usedAt: timestamp("used_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("projectStockUsage_projectId_idx").on(table.projectId),
+    index("projectStockUsage_stockItemId_idx").on(table.stockItemId),
+  ],
+);
+
+export const projectEquipmentUsage = pgTable(
+  "project_equipment_usage",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    equipmentId: text("equipment_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    endedAt: timestamp("ended_at"),
+    notes: text("notes"),
+    assignedBy: text("assigned_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("projectEquipmentUsage_projectId_idx").on(table.projectId),
+    index("projectEquipmentUsage_equipmentId_idx").on(table.equipmentId),
+  ],
+);
+
+// =========================================
 // Relations
 // =========================================
 
@@ -677,6 +969,10 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   integrations: many(orgIntegration),
   complianceFrameworks: many(complianceFramework),
   complianceChecks: many(complianceCheck),
+  apiKeys: many(apiKey),
+  apiWebhooks: many(apiWebhook),
+  storageUnits: many(storageUnit),
+  monitorEnvironments: many(monitorEnvironment),
 }));
 
 export const orgIntegrationRelations = relations(orgIntegration, ({ one }) => ({
@@ -838,6 +1134,7 @@ export const sampleStageRelations = relations(sampleStage, ({ one, many }) => ({
   }),
   attachments: many(sampleAttachment),
   protocolExecutions: many(protocolExecution),
+  sopCompletions: many(sopCompletion),
 }));
 
 export const sampleAttachmentRelations = relations(
@@ -1149,6 +1446,160 @@ export const complianceItemStatusRelations = relations(complianceItemStatus, ({ 
   }),
   updater: one(user, {
     fields: [complianceItemStatus.updatedBy],
+    references: [user.id],
+  }),
+}));
+
+export const apiKeyRelations = relations(apiKey, ({ one }) => ({
+  organization: one(organization, {
+    fields: [apiKey.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [apiKey.createdBy],
+    references: [user.id],
+  }),
+}));
+
+export const apiWebhookRelations = relations(apiWebhook, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [apiWebhook.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [apiWebhook.createdBy],
+    references: [user.id],
+  }),
+  deliveries: many(apiWebhookDelivery),
+}));
+
+export const apiWebhookDeliveryRelations = relations(apiWebhookDelivery, ({ one }) => ({
+  webhook: one(apiWebhook, {
+    fields: [apiWebhookDelivery.webhookId],
+    references: [apiWebhook.id],
+  }),
+}));
+
+export const memberPermissionsRelations = relations(memberPermissions, ({ one }) => ({
+  member: one(member, {
+    fields: [memberPermissions.memberId],
+    references: [member.id],
+  }),
+  organization: one(organization, {
+    fields: [memberPermissions.organizationId],
+    references: [organization.id],
+  }),
+  updater: one(user, {
+    fields: [memberPermissions.updatedBy],
+    references: [user.id],
+  }),
+}));
+
+export const storageUnitRelations = relations(storageUnit, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [storageUnit.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [storageUnit.createdBy],
+    references: [user.id],
+  }),
+  parent: one(storageUnit, {
+    fields: [storageUnit.parentId],
+    references: [storageUnit.id],
+    relationName: "storage_hierarchy",
+  }),
+  children: many(storageUnit, {
+    relationName: "storage_hierarchy",
+  }),
+  specimenLocations: many(specimenLocation),
+  monitorEnvironments: many(monitorEnvironment),
+}));
+
+export const specimenLocationRelations = relations(specimenLocation, ({ one }) => ({
+  sample: one(sample, {
+    fields: [specimenLocation.sampleId],
+    references: [sample.id],
+  }),
+  storageUnit: one(storageUnit, {
+    fields: [specimenLocation.storageUnitId],
+    references: [storageUnit.id],
+  }),
+  storer: one(user, {
+    fields: [specimenLocation.storedBy],
+    references: [user.id],
+  }),
+}));
+
+export const monitorEnvironmentRelations = relations(monitorEnvironment, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [monitorEnvironment.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [monitorEnvironment.createdBy],
+    references: [user.id],
+  }),
+  storageUnit: one(storageUnit, {
+    fields: [monitorEnvironment.storageUnitId],
+    references: [storageUnit.id],
+  }),
+  readings: many(monitorReading),
+  alerts: many(monitorAlert),
+}));
+
+export const monitorReadingRelations = relations(monitorReading, ({ one }) => ({
+  environment: one(monitorEnvironment, {
+    fields: [monitorReading.environmentId],
+    references: [monitorEnvironment.id],
+  }),
+  recorder: one(user, {
+    fields: [monitorReading.recordedBy],
+    references: [user.id],
+  }),
+}));
+
+export const monitorAlertRelations = relations(monitorAlert, ({ one }) => ({
+  environment: one(monitorEnvironment, {
+    fields: [monitorAlert.environmentId],
+    references: [monitorEnvironment.id],
+  }),
+  reading: one(monitorReading, {
+    fields: [monitorAlert.readingId],
+    references: [monitorReading.id],
+  }),
+  acknowledger: one(user, {
+    fields: [monitorAlert.acknowledgedBy],
+    references: [user.id],
+  }),
+}));
+
+export const projectStockUsageRelations = relations(projectStockUsage, ({ one }) => ({
+  project: one(project, {
+    fields: [projectStockUsage.projectId],
+    references: [project.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [projectStockUsage.stockItemId],
+    references: [stockItem.id],
+  }),
+  user: one(user, {
+    fields: [projectStockUsage.usedBy],
+    references: [user.id],
+  }),
+}));
+
+export const projectEquipmentUsageRelations = relations(projectEquipmentUsage, ({ one }) => ({
+  project: one(project, {
+    fields: [projectEquipmentUsage.projectId],
+    references: [project.id],
+  }),
+  equipment: one(equipment, {
+    fields: [projectEquipmentUsage.equipmentId],
+    references: [equipment.id],
+  }),
+  assigner: one(user, {
+    fields: [projectEquipmentUsage.assignedBy],
     references: [user.id],
   }),
 }));

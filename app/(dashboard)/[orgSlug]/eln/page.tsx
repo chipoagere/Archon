@@ -5,6 +5,7 @@ import { ELNClient } from "@/src/components/eln/eln-client";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "@/src/lib/actions/audit";
+import { decryptField } from "@/src/lib/crypto/field-encryption";
 
 export default async function ELNPage({
   params,
@@ -31,9 +32,15 @@ export default async function ELNPage({
   
   const activeProjectId = projectId || (projects.length > 0 ? projects[0].id : null);
   
-  const initialNotebooks = activeProjectId 
-    ? await getProjectNotebooks(activeProjectId) 
+  const rawNotebooks = activeProjectId
+    ? await getProjectNotebooks(activeProjectId)
     : [];
+
+  // Decrypt content fields — graceful: unencrypted legacy data passes through unchanged
+  const initialNotebooks = rawNotebooks.map((nb) => ({
+    ...nb,
+    content: decryptField(nb.content),
+  }));
 
   // Log the view action if a specific entry is being opened
   if (entryId) {

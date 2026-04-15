@@ -32,17 +32,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { inviteMemberAction } from "@/src/lib/actions/members";
 import { inviteMemberSchema } from "@/src/lib/validations/member";
 import { type Organization } from "@/src/types";
+import {
+  DEFAULT_PERMISSIONS,
+  PERMISSION_LABELS,
+  PRESET_LABELS,
+  applyPreset,
+} from "@/src/lib/permissions/presets";
+import type { MemberPermissionSet } from "@/src/lib/db/schema";
 
 interface InviteMemberDialogProps {
   organization: Organization;
 }
 
+const MEMBER_PRESETS = ["researcher", "inventory_manager", "compliance_officer", "read_only", "custom"] as const;
+
 export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedPreset, setSelectedPreset] = useState<string>("researcher");
+  const [customPermissions, setCustomPermissions] = useState<MemberPermissionSet>(
+    applyPreset("researcher")
+  );
 
   const form = useForm<{ email: string; role: "owner" | "admin" | "member" }>({
     resolver: zodResolver(inviteMemberSchema),
@@ -51,6 +67,20 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
       role: "member",
     },
   });
+
+  const watchedRole = form.watch("role");
+  const showPermissions = watchedRole === "member";
+
+  function handlePresetChange(preset: string) {
+    setSelectedPreset(preset);
+    if (preset !== "custom") {
+      setCustomPermissions(applyPreset(preset));
+    }
+  }
+
+  function togglePermission(key: keyof MemberPermissionSet) {
+    setCustomPermissions((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   async function onSubmit(values: { email: string; role: "owner" | "admin" | "member" }) {
     setIsLoading(true);
@@ -67,6 +97,8 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
         });
         setOpen(false);
         form.reset();
+        setSelectedPreset("researcher");
+        setCustomPermissions(applyPreset("researcher"));
       }
     } catch (error: unknown) {
       toast.error("An unexpected error occurred", {
@@ -85,7 +117,7 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
           Invite Member
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Invite Member</DialogTitle>
           <DialogDescription>
@@ -129,6 +161,65 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
                 </FormItem>
               )}
             />
+
+            {showPermissions && (
+              <>
+                <Separator />
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-sm font-medium">Permissions Preset</Label>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Choose a preset or configure custom permissions.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {MEMBER_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handlePresetChange(preset)}
+                        className={`text-left px-3 py-2 rounded-md border text-sm transition-colors ${
+                          selectedPreset === preset
+                            ? "border-primary bg-primary/5 text-primary font-medium"
+                            : "border-border hover:border-muted-foreground/40 text-muted-foreground"
+                        }`}
+                      >
+                        {PRESET_LABELS[preset]}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Permission Details
+                    </Label>
+                    <div className="grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/30 p-3">
+                      {(Object.keys(DEFAULT_PERMISSIONS) as Array<keyof MemberPermissionSet>).map((key) => (
+                        <div key={key} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`perm-${key}`}
+                            checked={!!customPermissions[key]}
+                            onCheckedChange={() => {
+                              if (selectedPreset !== "custom") {
+                                setSelectedPreset("custom");
+                              }
+                              togglePermission(key);
+                            }}
+                          />
+                          <label
+                            htmlFor={`perm-${key}`}
+                            className="text-sm cursor-pointer select-none"
+                          >
+                            {PERMISSION_LABELS[key]}
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
             <DialogFooter>
               <Button type="submit" disabled={isLoading}>
                 {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

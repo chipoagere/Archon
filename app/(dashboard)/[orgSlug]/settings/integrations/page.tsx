@@ -1,11 +1,12 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { getOrgIntegrations } from "@/src/lib/db/queries/integrations";
+import { getApiKeys } from "@/src/lib/db/queries/api-framework";
+import { getApiWebhooks } from "@/src/lib/db/queries/api-framework";
 import { getSession } from "@/src/lib/auth/get-session";
 import { notFound } from "next/navigation";
-import { IntegrationsClient } from "./integrations-client";
+import { ApiFrameworkClient } from "./api-framework-client";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Integrations" };
+export const metadata: Metadata = { title: "API & Integrations" };
 
 export default async function IntegrationsPage({
   params,
@@ -19,12 +20,16 @@ export default async function IntegrationsPage({
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) notFound();
 
-  const integrations = await getOrgIntegrations(org.id);
+  const [apiKeys, webhooks] = await Promise.all([
+    getApiKeys(org.id),
+    getApiWebhooks(org.id),
+  ]);
 
   return (
-    <IntegrationsClient
+    <ApiFrameworkClient
       orgSlug={orgSlug}
-      integrations={integrations}
+      initialApiKeys={apiKeys}
+      initialWebhooks={webhooks}
     />
   );
 }

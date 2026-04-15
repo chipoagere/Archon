@@ -25,6 +25,8 @@ import {
   complianceCheck,
   complianceItemStatus,
   orgIntegration,
+  storageUnit,
+  specimenLocation,
 } from "../lib/db/schema";
 import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData, SopStep, SopStepCompletion, FrameworkRequirement } from "../lib/db/schema";
 
@@ -183,6 +185,35 @@ export type DataSetWithUploader = DataSet & { uploader: User; project: Project |
 // OrgIntegration
 export type OrgIntegration = InferSelectModel<typeof orgIntegration>;
 export type NewOrgIntegration = InferInsertModel<typeof orgIntegration>;
+
+// Specimen Archive
+export type StorageUnit = InferSelectModel<typeof storageUnit>;
+export type NewStorageUnit = InferInsertModel<typeof storageUnit>;
+export type SpecimenLocation = InferSelectModel<typeof specimenLocation>;
+export type NewSpecimenLocation = InferInsertModel<typeof specimenLocation>;
+
+export type StorageUnitType = "BUILDING" | "ROOM" | "CABINET" | "FRIDGE" | "FREEZER" | "SHELF" | "RACK" | "BOX";
+
+export type StorageUnitWithDetails = StorageUnit & {
+  parent: StorageUnit | null;
+  children: StorageUnit[];
+  creator: User | null;
+  specimenLocations: SpecimenLocation[];
+};
+
+export type SpecimenLocationWithDetails = SpecimenLocation & {
+  sample: (typeof import("../lib/db/schema").sample.$inferSelect) & {
+    workflow: typeof import("../lib/db/schema").workflow.$inferSelect;
+  };
+  storer: User | null;
+};
+
+export type StorageUnitWithSpecimens = StorageUnit & {
+  parent: StorageUnit | null;
+  children: (StorageUnit & { specimenLocations: SpecimenLocation[] })[];
+  creator: User | null;
+  specimenLocations: SpecimenLocationWithDetails[];
+};
 
 export type SampleWithStages = Sample & {
   stages: SampleStage[];

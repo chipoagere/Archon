@@ -14,6 +14,7 @@ import type { SopStep, SopStepCompletion } from "@/src/types";
 import { db } from "@/src/lib/db";
 import { sopCompletion } from "@/src/lib/db/schema";
 import { and, eq } from "drizzle-orm";
+import { encryptJson, decryptJson } from "@/src/lib/crypto/field-encryption";
 
 export async function createSopAction(data: {
   title: string;
@@ -129,6 +130,39 @@ export async function deleteSopAction(id: string, orgSlug: string) {
   } catch (error) {
     console.error("Failed to delete SOP:", error);
     return { error: "Failed to delete SOP" };
+  }
+}
+
+/** Update a SOP completion record directly (used by the compliance panel) */
+export async function updateSopCompletionAction(
+  completionId: string,
+  data: {
+    stepData: Record<string, SopStepCompletion>;
+    status: "pending" | "completed";
+    completedAt: Date | null;
+  },
+) {
+  const session = await getSession();
+  if (!session) return { success: false as const, error: "Unauthorized" };
+
+  try {
+    const updated = await updateSopCompletion(completionId, {
+      stepData: data.stepData,
+      status: data.status,
+      completedAt: data.completedAt ?? undefined,
+    });
+
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "SOP",
+      resourceId: completionId,
+      metadata: { status: data.status, completedBy: session.user.id },
+    });
+
+    return { success: true as const, data: updated };
+  } catch (error) {
+    console.error("Failed to update SOP completion:", error);
+    return { success: false as const, error: "Failed to update SOP completion" };
   }
 }
 

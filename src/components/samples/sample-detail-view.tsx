@@ -42,11 +42,19 @@ import type {
   StageDefinition,
   ProtocolExecution,
   ProtocolTemplate,
+  SopCompletion,
+  Sop,
 } from "@/src/types";
+import { StageCompliancePanel } from "./stage-compliance-panel";
 
 type ProtocolExecutionWithTemplate = ProtocolExecution & {
   template: ProtocolTemplate;
   executor: User | null;
+};
+
+type SopCompletionWithSop = SopCompletion & {
+  sop: Sop;
+  user: User | null;
 };
 
 type SampleStageWithDetails = SampleStage & {
@@ -54,6 +62,7 @@ type SampleStageWithDetails = SampleStage & {
   starter: User | null;
   completer: User | null;
   protocolExecutions: ProtocolExecutionWithTemplate[];
+  sopCompletions: SopCompletionWithSop[];
 };
 
 type SampleWithDetails = Sample & {
@@ -84,9 +93,11 @@ function HeaderActions({ orgSlug }: { orgSlug: string }) {
 export function SampleDetailView({
   sample: initialSample,
   orgSlug,
+  currentUserId,
 }: {
   sample: SampleWithDetails;
   orgSlug: string;
+  currentUserId?: string;
 }) {
   const [sample, setSample] = React.useState(initialSample);
   const [selectedStageKey, setSelectedStageKey] = React.useState(
@@ -98,6 +109,8 @@ export function SampleDetailView({
   const [stageNotes, setStageNotes] = React.useState("");
   const [isSaving, setIsSaving] = React.useState(false);
   const [isAdvancing, setIsAdvancing] = React.useState(false);
+  // Compliance tracking — updated by StageCompliancePanel whenever steps change
+  const [isStageCompliant, setIsStageCompliant] = React.useState<boolean | null>(null);
 
   const stages = (sample.workflow.stages as StageDefinition[]).sort(
     (a, b) => a.order - b.order,

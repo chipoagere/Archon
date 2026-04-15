@@ -8,7 +8,7 @@ import { eq, desc, count } from "drizzle-orm";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-const SYSTEM_PROMPT = `You are Archon Lab Assistant, an intelligent AI assistant for a research laboratory management platform called Archon.
+const BASE_SYSTEM_PROMPT = `You are Archon Lab Assistant, an intelligent AI assistant for a research laboratory management platform called Archon.
 
 You help lab members with:
 - Querying sample status, assignments, and pipeline progress
@@ -17,11 +17,24 @@ You help lab members with:
 - Lab analytics (who made what, stage distribution, timelines)
 - Creating notebook entries
 - General lab science questions
+- Analysing uploaded documents (protocols, SOPs, research papers) and converting them into structured lab artefacts
 
 You have access to tools to query the live lab database. Use them to give accurate, data-driven answers.
 
 Be concise, professional, and helpful. When showing data, use markdown tables or lists for clarity.
 Always specify sample IDs, dates, and names precisely when providing results.`;
+
+function buildSystemPrompt(documentContext?: { text: string; fileName: string }): string {
+  if (!documentContext) return BASE_SYSTEM_PROMPT;
+  const snippet = documentContext.text.slice(0, 30_000);
+  return (
+    BASE_SYSTEM_PROMPT +
+    `\n\n---\nThe user has uploaded a document: **${documentContext.fileName}**\n\nDocument content:\n${snippet}` +
+    (documentContext.text.length > 30_000
+      ? `\n\n[Document continues beyond 30,000 characters — only the first portion is shown above.]`
+      : "")
+  );
+}
 
 const tools: Anthropic.Tool[] = [
   {
@@ -105,6 +118,77 @@ const tools: Anthropic.Tool[] = [
         orgSlug: { type: "string" },
       },
       required: ["orgSlug"],
+    },
+  },
+  {
+    name: "generate_protocol_from_document",
+    description:
+      "Generate a structured ProtocolTemplate JSON object from the uploaded document. " +
+      "Use the document content that was injected into the system prompt. " +
+      "Return a complete protocol with name, description, category, and steps array.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        name: { type: "string", description: "Protocol name derived from the document" },
+        description: { type: "string", description: "Short description of the protocol" },
+        category: {
+          type: "string",
+          description: "Protocol category, e.g. Sample Processing, Safety, Analysis",
+        },
+        steps: {
+          type: "array",
+          description: "Ordered list of protocol steps",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              description: { type: "string" },
+              duration: { type: "string", description: "Estimated duration, e.g. '10 min'" },
+              warnings: { type: "string", description: "Safety warnings or notes, if any" },
+            },
+            required: ["title", "description"],
+          },
+        },
+        materials: {
+          type: "array",
+          description: "List of required materials / reagents",
+          items: { type: "string" },
+        },
+        safety_notes: { type: "string", description: "Overall safety notes for the protocol" },
+      },
+      required: ["name", "description", "category", "steps"],
+    },
+  },
+  {
+    name: "generate_sop_from_document",
+    description:
+      "Generate a Standard Operating Procedure (SOP) checklist from the uploaded document. " +
+      "Return structured SOP sections with actionable checklist items.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        title: { type: "string", description: "SOP title" },
+        purpose: { type: "string", description: "Purpose / scope of the SOP" },
+        sections: {
+          type: "array",
+          description: "SOP sections, each with a heading and checklist items",
+          items: {
+            type: "object",
+            properties: {
+              heading: { type: "string" },
+              items: {
+                type: "array",
+                items: { type: "string" },
+                description: "Checklist items for this section",
+              },
+            },
+            required: ["heading", "items"],
+          },
+        },
+        revision_date: { type: "string", description: "ISO date string for the revision date" },
+        author: { type: "string", description: "Author or responsible party" },
+      },
+      required: ["title", "purpose", "sections"],
     },
   },
 ];
@@ -257,6 +341,26 @@ async function executeTool(name: string, input: Record<string, any>, sessionUser
         return JSON.stringify({ success: true, id, message: `Notebook entry "${title}" created successfully.` });
       }
 
+      case "generate_protocol_from_document": {
+        // The AI fills in the structured protocol; we just pass it back as JSON
+        // so the UI can render a "Save as Protocol" action card.
+        return JSON.stringify({
+          type: "protocol",
+          data: input,
+          actionable: true,
+          message: `Protocol "${input.name}" generated successfully. Click "Save as Protocol" to add it to your lab.`,
+        });
+      }
+
+      case "generate_sop_from_document": {
+        return JSON.stringify({
+          type: "sop",
+          data: input,
+          actionable: true,
+          message: `SOP "${input.title}" generated successfully. Click "Save as SOP" to add it to your protocols.`,
+        });
+      }
+
       default:
         return JSON.stringify({ error: `Unknown tool: ${name}` });
     }
@@ -274,9 +378,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "AI features require ANTHROPIC_API_KEY" }, { status: 503 });
   }
 
-  const { messages, orgSlug } = await req.json() as {
+  const { messages, orgSlug, documentContext } = await req.json() as {
     messages: Array<{ role: "user" | "assistant"; content: string }>;
     orgSlug: string;
+    documentContext?: { text: string; fileName: string };
   };
 
   if (!messages || !orgSlug) {
@@ -308,7 +413,7 @@ export async function POST(req: NextRequest) {
           const response = await anthropic.messages.create({
             model: "claude-opus-4-6",
             max_tokens: 4096,
-            system: SYSTEM_PROMPT,
+            system: buildSystemPrompt(documentContext),
             tools,
             messages: currentMessages,
           });
@@ -333,6 +438,26 @@ export async function POST(req: NextRequest) {
           const toolResults: Anthropic.ToolResultBlockParam[] = [];
           for (const tc of toolCalls) {
             const result = await executeTool(tc.name, tc.input, session.user.id);
+
+            // For document generation tools, stream the actionable result to the client
+            if (
+              tc.name === "generate_protocol_from_document" ||
+              tc.name === "generate_sop_from_document"
+            ) {
+              try {
+                const parsed = JSON.parse(result);
+                if (parsed.actionable) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ toolResult: parsed })}\n\n`
+                    )
+                  );
+                }
+              } catch {
+                // ignore parse errors
+              }
+            }
+
             toolResults.push({
               type: "tool_result",
               tool_use_id: tc.id,

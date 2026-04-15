@@ -19,6 +19,8 @@ import {
   IconPlus,
   IconPencil,
   IconShieldCheck,
+  IconThermometer,
+  IconKey,
 } from "@tabler/icons-react";
 import {
   Collapsible,
@@ -98,6 +100,12 @@ export function NavMain({ projects }: { projects: Project[] }) {
       ],
     },
     {
+      title: "Monitoring",
+      url: `/${organization?.slug}/monitoring`,
+      icon: IconThermometer,
+      isActive: pathname?.includes("/monitoring"),
+    },
+    {
       title: "Inventory",
       url: "#",
       icon: IconPackage,
@@ -106,6 +114,7 @@ export function NavMain({ projects }: { projects: Project[] }) {
         { title: "Stock Room", url: `/${organization?.slug}/inventory/stockroom` },
         { title: "Equipment", url: `/${organization?.slug}/inventory/equipment` },
         { title: "Suppliers", url: `/${organization?.slug}/inventory/suppliers` },
+        { title: "Specimen Archive", url: `/${organization?.slug}/inventory/specimen-archive` },
       ],
     },
   ];
@@ -268,12 +277,21 @@ export function NavMain({ projects }: { projects: Project[] }) {
               hidden: role !== "owner" && role !== "admin",
             },
             {
+              title: "API Keys",
+              url: `/${organization?.slug}/settings/api-keys`,
+              icon: IconKey,
+              isActive: pathname?.includes("/settings/api-keys"),
+              hidden: role !== "owner" && role !== "admin",
+            },
+            {
               title: "Settings",
               url: `/${organization?.slug}/settings`,
               icon: IconSettings,
               isActive:
                 pathname?.includes("/settings") &&
-                !pathname?.includes("/settings/integrations"),
+                !pathname?.includes("/settings/integrations") &&
+                !pathname?.includes("/settings/api-keys") &&
+                !pathname?.includes("/settings/api-docs"),
               hidden: role !== "owner" && role !== "admin",
             },
           ].map((item) => {
