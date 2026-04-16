@@ -55,6 +55,8 @@ const MEMBER_PRESETS = ["researcher", "inventory_manager", "compliance_officer",
 export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string>("researcher");
   const [customPermissions, setCustomPermissions] = useState<MemberPermissionSet>(
     applyPreset("researcher")
@@ -92,13 +94,17 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
           description: result.error,
         });
       } else {
-        toast.success("Invitation sent", {
-          description: `An invitation has been sent to ${values.email}`,
-        });
-        setOpen(false);
         form.reset();
         setSelectedPreset("researcher");
         setCustomPermissions(applyPreset("researcher"));
+        if (result.inviteUrl) {
+          setInviteUrl(result.inviteUrl);
+        } else {
+          toast.success("Invitation sent", {
+            description: `An invitation has been sent to ${values.email}`,
+          });
+          setOpen(false);
+        }
       }
     } catch (error: unknown) {
       toast.error("An unexpected error occurred", {
@@ -109,8 +115,23 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
     }
   }
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    if (!next) {
+      setInviteUrl(null);
+      setCopiedUrl(false);
+    }
+  }
+
+  async function copyUrl() {
+    if (!inviteUrl) return;
+    await navigator.clipboard.writeText(inviteUrl);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button>
           <UserPlus className="mr-2 h-4 w-4" />
@@ -124,6 +145,22 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
             Invite a new member to your organization. They will receive an email to join.
           </DialogDescription>
         </DialogHeader>
+        {inviteUrl ? (
+          <div className="space-y-4">
+            <div className="rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/30 p-4 text-sm text-green-800 dark:text-green-300">
+              Invitation created. Share this link with the researcher — it expires in 7 days.
+            </div>
+            <div className="flex items-center gap-2">
+              <Input readOnly value={inviteUrl} className="font-mono text-xs" />
+              <Button type="button" size="sm" variant="outline" onClick={copyUrl} className="shrink-0">
+                {copiedUrl ? "Copied!" : "Copy"}
+              </Button>
+            </div>
+            <DialogFooter>
+              <Button type="button" onClick={() => handleOpenChange(false)}>Done</Button>
+            </DialogFooter>
+          </div>
+        ) : (
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
@@ -228,6 +265,7 @@ export function InviteMemberDialog({ organization }: InviteMemberDialogProps) {
             </DialogFooter>
           </form>
         </Form>
+        )}
       </DialogContent>
     </Dialog>
   );
