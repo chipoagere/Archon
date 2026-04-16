@@ -12,6 +12,10 @@ import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getMember } from "@/src/lib/db/queries/members";
 import { logAuditEvent } from "./audit";
+import { fireWebhookEvent } from "./webhooks";
+import { db } from "@/src/lib/db";
+import { project as projectTable } from "@/src/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
 
 async function requireAdminForImmutable(notebookId: string, orgSlug: string) {
@@ -80,6 +84,16 @@ export async function createNotebookAction(data: {
       metadata: { title: validated.data.title, type: validated.data.type }
     });
 
+    const proj = await db.query.project.findFirst({ where: eq(projectTable.id, validated.data.projectId) });
+    if (proj) {
+      await fireWebhookEvent(proj.organizationId, "notebook.created", {
+        notebookId,
+        title: validated.data.title,
+        type: validated.data.type,
+        projectId: validated.data.projectId,
+      });
+    }
+
     revalidatePath(`/${data.orgSlug}/eln`, "page");
     return { success: true, data: newNotebook };
   } catch (error) {
@@ -138,6 +152,18 @@ export async function updateNotebookAction(
         editedBy: session.user.id,
       }
     });
+
+    if (data.status === "FINALIZED") {
+      const nb = guard.notebook;
+      const proj = nb.projectId ? await db.query.project.findFirst({ where: eq(projectTable.id, nb.projectId) }) : null;
+      if (proj) {
+        await fireWebhookEvent(proj.organizationId, "notebook.finalized", {
+          notebookId: id,
+          title: nb.title,
+          projectId: nb.projectId,
+        });
+      }
+    }
 
     revalidatePath(`/${data.orgSlug}/eln`, "page");
     revalidatePath(`/${data.orgSlug}/eln/archives`, "page");

@@ -9,6 +9,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
 import { LabAssistant } from "@/src/components/assistant/lab-assistant";
+import { ErrorBoundary } from "@/src/components/error-boundary";
 
 export default async function OrgLayout({
   children,
@@ -65,7 +66,9 @@ export default async function OrgLayout({
         <SidebarInset>
           <AppHeader />
           <main className="flex-1 overflow-y-auto">
-            {children}
+            <ErrorBoundary>
+              {children}
+            </ErrorBoundary>
           </main>
         </SidebarInset>
       </SidebarProvider>

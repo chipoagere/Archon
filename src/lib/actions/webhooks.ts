@@ -1,0 +1,91 @@
+"use server";
+
+import { db } from "@/src/lib/db";
+import { apiWebhook, apiWebhookDelivery } from "@/src/lib/db/schema";
+import { eq, and } from "drizzle-orm";
+import { createHmac } from "crypto";
+
+export type WebhookEvent =
+  | "sample.created"
+  | "sample.updated"
+  | "sample.completed"
+  | "notebook.created"
+  | "notebook.finalized"
+  | "protocol.executed"
+  | "sop.completed"
+  | "inventory.low_stock";
+
+export async function fireWebhookEvent(
+  organizationId: string,
+  event: WebhookEvent,
+  payload: Record<string, unknown>
+) {
+  try {
+    const hooks = await db.query.apiWebhook.findMany({
+      where: and(
+        eq(apiWebhook.organizationId, organizationId),
+        eq(apiWebhook.status, "active")
+      ),
+    });
+
+    const activeHooks = hooks.filter((h) => (h.events as string[]).includes(event));
+    if (!activeHooks.length) return;
+
+    const body = JSON.stringify({ event, ...payload, timestamp: new Date().toISOString() });
+
+    await Promise.allSettled(
+      activeHooks.map(async (hook) => {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          "User-Agent": "Archon-Webhook/1.0",
+          "X-Archon-Event": event,
+        };
+
+        if (hook.secret) {
+          const sig = createHmac("sha256", hook.secret).update(body).digest("hex");
+          headers["X-Archon-Signature"] = `sha256=${sig}`;
+        }
+
+        let statusCode: number | null = null;
+        let responseBody: string | null = null;
+        let success = false;
+
+        try {
+          const res = await fetch(hook.url, {
+            method: "POST",
+            headers,
+            body,
+            signal: AbortSignal.timeout(10_000),
+          });
+          statusCode = res.status;
+          responseBody = await res.text().catch(() => null);
+          success = res.ok;
+        } catch (err) {
+          responseBody = err instanceof Error ? err.message : "Network error";
+        }
+
+        await db.insert(apiWebhookDelivery).values({
+          id: crypto.randomUUID(),
+          webhookId: hook.id,
+          event,
+          payload,
+          statusCode,
+          responseBody,
+          success,
+          attemptedAt: new Date(),
+        });
+
+        await db.update(apiWebhook)
+          .set({
+            lastTriggeredAt: new Date(),
+            failureCount: success ? 0 : (hook.failureCount ?? 0) + 1,
+            status: success || (hook.failureCount ?? 0) < 5 ? hook.status : "error",
+            updatedAt: new Date(),
+          })
+          .where(eq(apiWebhook.id, hook.id));
+      })
+    );
+  } catch (err) {
+    console.error("fireWebhookEvent failed:", err);
+  }
+}

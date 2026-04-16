@@ -72,7 +72,7 @@ export function OrgSettingsForm() {
             <FormItem>
               <FormLabel>Name</FormLabel>
               <FormControl>
-                <Input placeholder={siteConfig.name} {...field} />
+                <Input placeholder={siteConfig.name} disabled={isPending} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -85,7 +85,7 @@ export function OrgSettingsForm() {
             <FormItem>
               <FormLabel>Slug</FormLabel>
               <FormControl>
-                <Input placeholder="archon-labs" {...field} />
+                <Input placeholder="archon-labs" disabled={isPending} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -101,6 +101,7 @@ export function OrgSettingsForm() {
                 <Textarea
                   placeholder="Tell us a little bit about your organization"
                   className="resize-none"
+                  disabled={isPending}
                   {...field}
                 />
               </FormControl>

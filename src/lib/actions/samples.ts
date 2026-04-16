@@ -15,6 +15,7 @@ import { createSopCompletion } from "@/src/lib/db/queries/sops";
 import { createSampleSchema, updateSampleStageSchema, bulkCreateSamplesSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
+import { fireWebhookEvent } from "./webhooks";
 import type { StageDefinition } from "@/src/lib/db/schema";
 import { db } from "@/src/lib/db";
 import { project as projectTable } from "@/src/lib/db/schema";
@@ -122,6 +123,17 @@ export async function createSampleAction(data: {
       metadata: { externalId: validated.data.externalId },
     });
 
+    // Fire webhook
+    const proj = await db.query.project.findFirst({ where: eq(projectTable.id, validated.data.projectId) });
+    if (proj) {
+      await fireWebhookEvent(proj.organizationId, "sample.created", {
+        sampleId,
+        externalId: validated.data.externalId,
+        projectId: validated.data.projectId,
+        workflowId: validated.data.workflowId,
+      });
+    }
+
     revalidatePath(`/${data.orgSlug}/samples`, "page");
     return { success: true, data: newSample };
   } catch (error) {
@@ -225,12 +237,23 @@ export async function advanceSampleAction(
     }
 
     // Check if there's a next stage
-    if (currentIndex >= stages.length - 1) {
-      // This was the last stage - mark sample as completed
+    const isLastStage = currentIndex >= stages.length - 1;
+    if (isLastStage) {
       await updateSampleQuery(sampleId, { status: "COMPLETED" });
     } else {
       const nextStage = stages[currentIndex + 1];
       await updateSampleQuery(sampleId, { currentStage: nextStage.key });
+    }
+
+    const proj = await db.query.project.findFirst({ where: eq(projectTable.id, sampleData.projectId) });
+    if (proj) {
+      const webhookEvent = isLastStage ? "sample.completed" : "sample.updated";
+      await fireWebhookEvent(proj.organizationId, webhookEvent, {
+        sampleId,
+        externalId: sampleData.externalId,
+        status: isLastStage ? "COMPLETED" : "IN_PROGRESS",
+        currentStage: isLastStage ? null : stages[currentIndex + 1].key,
+      });
     }
 
     await logAuditEvent({

@@ -13,6 +13,10 @@ import {
 } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
+import { fireWebhookEvent } from "./webhooks";
+import { db } from "@/src/lib/db";
+import { project as projectTable } from "@/src/lib/db/schema";
+import { eq } from "drizzle-orm";
 import type { ProtocolStep, StepExecutionData } from "@/src/lib/db/schema";
 
 export async function startProtocolExecutionAction(data: {
@@ -143,6 +147,9 @@ export async function completeProtocolExecutionAction(
   if (!session) return { error: "Unauthorized" };
 
   try {
+    const execution = await getProtocolExecution(executionId);
+    if (!execution) return { error: "Execution not found" };
+
     await updateExecutionQuery(executionId, {
       status: "COMPLETED",
       completedAt: new Date(),
@@ -154,6 +161,17 @@ export async function completeProtocolExecutionAction(
       resourceId: executionId,
       metadata: { action: "complete" },
     });
+
+    const proj = execution.projectId
+      ? await db.query.project.findFirst({ where: eq(projectTable.id, execution.projectId) })
+      : null;
+    if (proj) {
+      await fireWebhookEvent(proj.organizationId, "protocol.executed", {
+        executionId,
+        templateId: execution.templateId,
+        projectId: execution.projectId,
+      });
+    }
 
     revalidatePath(`/${orgSlug}`, "layout");
     return { success: true };

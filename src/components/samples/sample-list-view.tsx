@@ -345,35 +345,44 @@ export function SampleListView({
         </Button>
       </div>
 
-      <Tabs defaultValue="all" className="w-full">
-        <TabsList className="mb-4">
-          <TabsTrigger value="all">All</TabsTrigger>
-          <TabsTrigger value="in_progress">In Progress</TabsTrigger>
-          <TabsTrigger value="completed">Completed</TabsTrigger>
-          <TabsTrigger value="on_hold">On Hold</TabsTrigger>
-        </TabsList>
-        <TabsContent value="all">
-          <DataTable columns={columns} data={filteredSamples} />
-        </TabsContent>
-        <TabsContent value="in_progress">
-          <DataTable
-            columns={columns}
-            data={filteredSamples.filter((s) => s.status === "IN_PROGRESS")}
-          />
-        </TabsContent>
-        <TabsContent value="completed">
-          <DataTable
-            columns={columns}
-            data={filteredSamples.filter((s) => s.status === "COMPLETED")}
-          />
-        </TabsContent>
-        <TabsContent value="on_hold">
-          <DataTable
-            columns={columns}
-            data={filteredSamples.filter((s) => s.status === "ON_HOLD")}
-          />
-        </TabsContent>
-      </Tabs>
+      {samples.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--border)] py-16 text-center">
+          <div className="rounded-full bg-[var(--surface-2)] p-4">
+            <IconFlask className="h-8 w-8 text-muted-foreground" />
+          </div>
+          <div>
+            <p className="text-sm font-medium">No samples yet</p>
+            <p className="text-xs text-muted-foreground mt-1 max-w-xs">
+              Add your first sample to start tracking it through the pipeline.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <Tabs defaultValue="all" className="w-full">
+          <TabsList className="mb-4">
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="in_progress">In Progress</TabsTrigger>
+            <TabsTrigger value="completed">Completed</TabsTrigger>
+            <TabsTrigger value="on_hold">On Hold</TabsTrigger>
+          </TabsList>
+          <TabsContent value="all">
+            {filteredSamples.length === 0 && searchTerm ? (
+              <p className="text-sm text-muted-foreground text-center py-8">No samples match &ldquo;{searchTerm}&rdquo;</p>
+            ) : (
+              <DataTable columns={columns} data={filteredSamples} />
+            )}
+          </TabsContent>
+          <TabsContent value="in_progress">
+            <DataTable columns={columns} data={filteredSamples.filter((s) => s.status === "IN_PROGRESS")} />
+          </TabsContent>
+          <TabsContent value="completed">
+            <DataTable columns={columns} data={filteredSamples.filter((s) => s.status === "COMPLETED")} />
+          </TabsContent>
+          <TabsContent value="on_hold">
+            <DataTable columns={columns} data={filteredSamples.filter((s) => s.status === "ON_HOLD")} />
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }
