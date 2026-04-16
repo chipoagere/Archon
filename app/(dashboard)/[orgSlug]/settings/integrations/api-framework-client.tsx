@@ -22,7 +22,9 @@ import {
   IconAlertCircle,
   IconCode,
   IconBook2,
+  IconApi,
 } from "@tabler/icons-react";
+import { ConnectorsClient } from "./connectors-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -115,15 +117,29 @@ type ApiWebhook = {
   createdAt: Date;
 };
 
+type ExternalConnector = {
+  id: string;
+  name: string;
+  description: string | null;
+  baseUrl: string;
+  auth: Record<string, unknown>;
+  defaultHeaders: Record<string, string>;
+  status: string;
+  lastSyncAt: Date | null;
+  createdAt: Date;
+  endpoints: unknown[];
+};
+
 interface Props {
   orgSlug: string;
   initialApiKeys: ApiKey[];
   initialWebhooks: ApiWebhook[];
+  initialConnectors: ExternalConnector[];
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ApiFrameworkClient({ orgSlug, initialApiKeys, initialWebhooks }: Props) {
+export function ApiFrameworkClient({ orgSlug, initialApiKeys, initialWebhooks, initialConnectors }: Props) {
   const [apiKeys, setApiKeys] = React.useState<ApiKey[]>(initialApiKeys);
   const [webhooks, setWebhooks] = React.useState<ApiWebhook[]>(initialWebhooks);
   const [showCreateKey, setShowCreateKey] = React.useState(false);
@@ -142,8 +158,12 @@ export function ApiFrameworkClient({ orgSlug, initialApiKeys, initialWebhooks }:
       </div>
       <Separator />
 
-      <Tabs defaultValue="api-keys">
+      <Tabs defaultValue="connections">
         <TabsList className="mb-4">
+          <TabsTrigger value="connections" className="gap-2">
+            <IconApi className="h-4 w-4" />
+            Connections
+          </TabsTrigger>
           <TabsTrigger value="api-keys" className="gap-2">
             <IconKey className="h-4 w-4" />
             API Keys
@@ -153,6 +173,11 @@ export function ApiFrameworkClient({ orgSlug, initialApiKeys, initialWebhooks }:
             Webhooks
           </TabsTrigger>
         </TabsList>
+
+        {/* ── Connections tab ───────────────────────────────────────────────── */}
+        <TabsContent value="connections" className="space-y-4">
+          <ConnectorsClient orgSlug={orgSlug} initialConnectors={initialConnectors as Parameters<typeof ConnectorsClient>[0]["initialConnectors"]} />
+        </TabsContent>
 
         {/* ── API Keys tab ─────────────────────────────────────────────────── */}
         <TabsContent value="api-keys" className="space-y-4">

@@ -571,6 +571,86 @@ export const orgIntegration = pgTable(
 );
 
 // =========================================
+// External API Connectors
+// =========================================
+
+export type ConnectorAuthType = "bearer" | "api_key" | "basic" | "none";
+export type ConnectorDirection = "inbound" | "outbound" | "bidirectional";
+export type ConnectorResourceType = "samples" | "notebooks" | "inventory" | "protocols" | "custom";
+
+export type ConnectorAuth =
+  | { type: "bearer"; token: string }
+  | { type: "api_key"; headerName: string; value: string }
+  | { type: "basic"; username: string; password: string }
+  | { type: "none" };
+
+export const externalConnector = pgTable(
+  "external_connector",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    baseUrl: text("base_url").notNull(),
+    auth: jsonb("auth").$type<ConnectorAuth>().notNull(),
+    defaultHeaders: jsonb("default_headers").$type<Record<string, string>>().default({}).notNull(),
+    status: text("status").default("active").notNull(), // active | paused | error
+    lastSyncAt: timestamp("last_sync_at"),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("externalConnector_organizationId_idx").on(table.organizationId)],
+);
+
+export const connectorEndpoint = pgTable(
+  "connector_endpoint",
+  {
+    id: text("id").primaryKey(),
+    connectorId: text("connector_id")
+      .notNull()
+      .references(() => externalConnector.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    method: text("method").notNull(), // GET | POST | PUT | PATCH | DELETE
+    path: text("path").notNull(), // e.g. /api/patients or /records/{{sample_id}}
+    direction: text("direction").$type<ConnectorDirection>().notNull(), // inbound | outbound | bidirectional
+    resourceType: text("resource_type").$type<ConnectorResourceType>().notNull(),
+    bodyTemplate: jsonb("body_template").$type<Record<string, unknown>>(), // JSON body template with {{field}} placeholders
+    fieldMappings: jsonb("field_mappings").$type<Array<{ archonField: string; externalField: string; transform?: string }>>().default([]).notNull(),
+    queryParams: jsonb("query_params").$type<Record<string, string>>().default({}).notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("connectorEndpoint_connectorId_idx").on(table.connectorId)],
+);
+
+export const connectorSyncLog = pgTable(
+  "connector_sync_log",
+  {
+    id: text("id").primaryKey(),
+    connectorId: text("connector_id")
+      .notNull()
+      .references(() => externalConnector.id, { onDelete: "cascade" }),
+    endpointId: text("endpoint_id").references(() => connectorEndpoint.id, { onDelete: "set null" }),
+    direction: text("direction").notNull(),
+    status: text("status").notNull(), // success | error
+    statusCode: integer("status_code"),
+    requestUrl: text("request_url"),
+    requestBody: jsonb("request_body"),
+    responseBody: jsonb("response_body"),
+    errorMessage: text("error_message"),
+    recordsAffected: integer("records_affected").default(0),
+    triggeredBy: text("triggered_by").references(() => user.id),
+    executedAt: timestamp("executed_at").defaultNow().notNull(),
+  },
+  (table) => [index("connectorSyncLog_connectorId_idx").on(table.connectorId)],
+);
+
+// =========================================
 // Compliance
 // =========================================
 
@@ -973,6 +1053,42 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   apiWebhooks: many(apiWebhook),
   storageUnits: many(storageUnit),
   monitorEnvironments: many(monitorEnvironment),
+  externalConnectors: many(externalConnector),
+}));
+
+export const externalConnectorRelations = relations(externalConnector, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [externalConnector.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [externalConnector.createdBy],
+    references: [user.id],
+  }),
+  endpoints: many(connectorEndpoint),
+  syncLogs: many(connectorSyncLog),
+}));
+
+export const connectorEndpointRelations = relations(connectorEndpoint, ({ one }) => ({
+  connector: one(externalConnector, {
+    fields: [connectorEndpoint.connectorId],
+    references: [externalConnector.id],
+  }),
+}));
+
+export const connectorSyncLogRelations = relations(connectorSyncLog, ({ one }) => ({
+  connector: one(externalConnector, {
+    fields: [connectorSyncLog.connectorId],
+    references: [externalConnector.id],
+  }),
+  endpoint: one(connectorEndpoint, {
+    fields: [connectorSyncLog.endpointId],
+    references: [connectorEndpoint.id],
+  }),
+  triggeredByUser: one(user, {
+    fields: [connectorSyncLog.triggeredBy],
+    references: [user.id],
+  }),
 }));
 
 export const orgIntegrationRelations = relations(orgIntegration, ({ one }) => ({
