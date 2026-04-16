@@ -36,13 +36,13 @@ export function OrgSettingsForm() {
   const { organization, setOrganization } = useOrg();
   const [isPending, startTransition] = useTransition();
 
-  const form = useForm<UpdateOrganizationSchema>({
+  const form = useForm({
     resolver: zodResolver(updateOrganizationSchema),
     defaultValues: {
-      name: organization?.name || "",
-      slug: organization?.slug || "",
-      description: organization?.description || "",
-      defaultRole: organization?.defaultRole || MemberRole.MEMBER,
+      name: organization?.name ?? "",
+      slug: organization?.slug ?? "",
+      description: organization?.description ?? "",
+      defaultRole: (organization?.defaultRole as "member" | "owner" | "admin" | undefined) ?? MemberRole.MEMBER,
     },
   });
 
@@ -57,7 +57,7 @@ export function OrgSettingsForm() {
         return;
       }
 
-      setOrganization(data);
+      setOrganization(data ?? null);
       toast.success("Organization updated successfully.");
     });
   }

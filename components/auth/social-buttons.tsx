@@ -15,19 +15,11 @@ export function SocialButtons() {
   const handleGoogleLogin = async () => {
     setIsLoadingGoogle(true);
     try {
-      const { error } = await authClient.loginWithGoogle();
-      if (error) {
-        toast.error("Google login failed", {
-          description: error.message,
-        });
-      } else {
-        // Redirection is handled by Better Auth
-      }
+      await authClient.signIn.social({ provider: "google" });
     } catch (error: unknown) {
-      toast.error("An unexpected error occurred during Google login", {
+      toast.error("Google login failed", {
         description: error instanceof Error ? error.message : "Unknown error",
       });
-    } finally {
       setIsLoadingGoogle(false);
     }
   };
@@ -35,19 +27,11 @@ export function SocialButtons() {
   const handleGitHubLogin = async () => {
     setIsLoadingGitHub(true);
     try {
-      const { error } = await authClient.loginWithGitHub();
-      if (error) {
-        toast.error("GitHub login failed", {
-          description: error.message,
-        });
-      } else {
-        // Redirection is handled by Better Auth
-      }
+      await authClient.signIn.social({ provider: "github" });
     } catch (error: unknown) {
-      toast.error("An unexpected error occurred during GitHub login", {
+      toast.error("GitHub login failed", {
         description: error instanceof Error ? error.message : "Unknown error",
       });
-    } finally {
       setIsLoadingGitHub(false);
     }
   };

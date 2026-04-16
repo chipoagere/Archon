@@ -5,13 +5,13 @@ export const createSampleSchema = z.object({
   projectId: z.string().uuid(),
   workflowId: z.string().uuid(),
   assignedTo: z.string().optional().nullable(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type CreateSampleSchema = z.infer<typeof createSampleSchema>;
 
 export const updateSampleStageSchema = z.object({
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
   notes: z.string().optional().nullable(),
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED", "SKIPPED"]).optional(),
 });

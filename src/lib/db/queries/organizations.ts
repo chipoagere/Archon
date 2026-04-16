@@ -61,7 +61,7 @@ export async function createOrganization(
 
 export async function updateOrganization(
   id: string,
-  data: { name?: string; slug?: string; logo?: string; metadata?: string | null }
+  data: { name?: string; slug?: string; logo?: string; metadata?: string | null; description?: string; defaultRole?: string }
 ) {
   const [updatedOrg] = await db
     .update(organization)

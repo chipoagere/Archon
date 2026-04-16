@@ -297,7 +297,7 @@ export function AuditLogView({ logs, members = [] }: { logs: AuditLog[]; members
   const [selectedMemberId, setSelectedMemberId] = React.useState<string | null>(null);
 
   const filteredLogs = React.useMemo(
-    () => selectedMemberId ? logs.filter((l) => l.userId === selectedMemberId) : logs,
+    () => selectedMemberId ? logs.filter((l) => (l as any).userId === selectedMemberId) : logs,
     [logs, selectedMemberId],
   );
 

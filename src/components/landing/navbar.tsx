@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/navigation-menu";
 import { Button } from "@/components/ui/button";
 import { GalleryVerticalEnd } from "lucide-react";
-import { Session } from "@/src/lib/auth/auth";
+type Session = { user: { id: string; name: string; email: string } } | null;
 
 const components: { title: string; href: string; description: string }[] = [
   {

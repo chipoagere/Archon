@@ -50,9 +50,7 @@ export async function createEnvironmentAction(
       action: "CREATE_MONITOR_ENVIRONMENT",
       resourceType: "MONITOR_ENVIRONMENT",
       resourceId: id,
-      resourceName: data.name,
-      organizationId: org.id,
-      userId: session.user.id,
+      metadata: { name: data.name },
     });
 
     revalidatePath(`/${orgSlug}/monitoring`);
@@ -90,9 +88,7 @@ export async function updateEnvironmentAction(
       action: "UPDATE_MONITOR_ENVIRONMENT",
       resourceType: "MONITOR_ENVIRONMENT",
       resourceId: id,
-      resourceName: data.name,
-      organizationId: org.id,
-      userId: session.user.id,
+      metadata: { name: data.name },
     });
 
     revalidatePath(`/${orgSlug}/monitoring`);
@@ -119,8 +115,6 @@ export async function deleteEnvironmentAction(id: string, orgSlug: string) {
       action: "DELETE_MONITOR_ENVIRONMENT",
       resourceType: "MONITOR_ENVIRONMENT",
       resourceId: id,
-      organizationId: org.id,
-      userId: session.user.id,
     });
 
     revalidatePath(`/${orgSlug}/monitoring`);

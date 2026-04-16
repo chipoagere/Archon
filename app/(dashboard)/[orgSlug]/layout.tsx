@@ -54,11 +54,11 @@ export default async function OrgLayout({
   const projects = await getProjects(organization.id);
 
   return (
-    <OrgProvider 
-      organization={organization} 
-      userOrganizations={userOrgs || []} 
+    <OrgProvider
+      organization={organization}
+      userOrganizations={(userOrgs ?? []) as Parameters<typeof OrgProvider>[0]["userOrganizations"]}
       pendingInvitations={pendingInvitations}
-      role={currentMember?.role}
+      role={currentMember?.role as Parameters<typeof OrgProvider>[0]["role"]}
     >
       <SidebarProvider>
         <AppSidebar projects={projects} />

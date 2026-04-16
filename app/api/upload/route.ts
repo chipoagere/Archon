@@ -3,7 +3,9 @@ import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { getSession } from "@/src/lib/auth/get-session";
 import { db } from "@/src/lib/db";
-import { attachment, sampleAttachment } from "@/src/lib/db/schema";
+import { attachment, sampleAttachment, notebook, sampleStage } from "@/src/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { getMember } from "@/src/lib/db/queries/members";
 import crypto from "crypto";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
@@ -24,15 +26,33 @@ export async function POST(req: NextRequest) {
     const sampleStageId = formData.get("sampleStageId") as string | null;
 
     if (!file) return NextResponse.json({ error: "No file provided" }, { status: 400 });
-    if (file.size > MAX_FILE_SIZE) {
-      return NextResponse.json({ error: "File too large (max 50 MB)" }, { status: 413 });
+    if (file.size > MAX_FILE_SIZE) return NextResponse.json({ error: "File too large (max 50 MB)" }, { status: 413 });
+
+    // Verify ownership before saving
+    if (notebookId) {
+      const nb = await db.query.notebook.findFirst({ where: eq(notebook.id, notebookId), with: { project: true } });
+      if (!nb) return NextResponse.json({ error: "Notebook not found" }, { status: 404 });
+      const orgId = (nb as any).project?.organizationId;
+      if (orgId) {
+        const member = await getMember(orgId, session.user.id);
+        if (!member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+
+    if (sampleStageId) {
+      const stage = await db.query.sampleStage.findFirst({ where: eq(sampleStage.id, sampleStageId), with: { sample: { with: { project: true } } } });
+      if (!stage) return NextResponse.json({ error: "Stage not found" }, { status: 404 });
+      const orgId = (stage as any).sample?.project?.organizationId;
+      if (orgId) {
+        const member = await getMember(orgId, session.user.id);
+        if (!member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     const ext = path.extname(file.name);
     const uniqueName = `${crypto.randomUUID()}${ext}`;
     const originalName = sanitizeFilename(file.name);
 
-    // Determine subfolder
     let subDir = "misc";
     if (notebookId) subDir = "notebooks";
     else if (sampleStageId) subDir = "samples";
@@ -47,7 +67,6 @@ export async function POST(req: NextRequest) {
     const storagePath = `${subDir}/${uniqueName}`;
     const fileUrl = `/api/files/${storagePath}`;
 
-    // Save attachment record to DB
     if (notebookId) {
       const [record] = await db.insert(attachment).values({
         id: crypto.randomUUID(),
@@ -78,7 +97,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, url: fileUrl, attachment: record });
     }
 
-    // Generic upload (e.g. inline editor image)
     return NextResponse.json({ success: true, url: fileUrl, storagePath });
   } catch (err) {
     console.error("Upload error:", err);

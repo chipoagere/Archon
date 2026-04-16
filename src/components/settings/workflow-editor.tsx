@@ -154,7 +154,7 @@ export function WorkflowEditor({
       toast.success("Malaria workflow seeded");
       window.location.reload();
     } else {
-      toast.error(result.error || "Failed to seed");
+      toast.error(("error" in result ? result.error : null) || "Failed to seed");
     }
   };
 

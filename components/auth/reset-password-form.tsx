@@ -24,7 +24,7 @@ import { authClient } from "@/src/lib/auth/auth-client";
 export function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = searchParams.get("token"); // Use "token" for Better Auth 
+  const token = searchParams?.get("token") ?? "";
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const form = useForm<ResetPasswordInput>({

@@ -43,7 +43,7 @@ export async function createOrganizationAction(data: z.infer<typeof createOrgani
     return { success: true, org: newOrg };
   } catch (error: unknown) {
     console.error("Create org error:", error);
-    return { error: error.message || "Failed to create organization" };
+    return { error: error instanceof Error ? error.message : "Failed to create organization" };
   }
 }
 

@@ -40,7 +40,7 @@ export type StartProtocolExecutionSchema = z.infer<typeof startProtocolExecution
 export const updateProtocolStepSchema = z.object({
   stepId: z.string().min(1),
   status: z.enum(["pending", "completed", "skipped"]),
-  fieldValues: z.record(z.unknown()).optional(),
+  fieldValues: z.record(z.string(), z.unknown()).optional(),
   notes: z.string().optional(),
 });
 

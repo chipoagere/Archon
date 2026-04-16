@@ -7,7 +7,6 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
   FormControl,
@@ -106,25 +105,7 @@ export function LoginForm({ callbackURL }: { callbackURL?: string }) {
               </FormItem>
             )}
           />
-          <div className="flex items-center justify-between">
-            <FormField
-              control={form.control}
-              name="rememberMe" // Placeholder for remember me
-              render={({ field }) => (
-                <FormItem className="flex flex-row items-start space-x-3 space-y-0">
-                  <FormControl>
-                    <Checkbox
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                      disabled={isLoading}
-                    />
-                  </FormControl>
-                  <div className="space-y-1 leading-none">
-                    <FormLabel>Remember me</FormLabel>
-                  </div>
-                </FormItem>
-              )}
-            />
+          <div className="flex items-center justify-end">
             <Link
               href="/forgot-password"
               className="text-sm font-medium text-primary hover:underline"

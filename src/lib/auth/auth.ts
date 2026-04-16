@@ -18,32 +18,15 @@ export const auth = betterAuth({
     },
   },
   socialProviders: {
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID!,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-    },
-    github: {
-      clientId: process.env.GITHUB_CLIENT_ID!,
-      clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-    },
+    ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? { google: { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET } }
+      : {}),
+    ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
+      ? { github: { clientId: process.env.GITHUB_CLIENT_ID, clientSecret: process.env.GITHUB_CLIENT_SECRET } }
+      : {}),
   },
   plugins: [
-    organization({
-      ac: {
-        allowUserToCreateOrganization: true,
-      },
-      roles: {
-        owner: {
-          priority: 1,
-        },
-        admin: {
-          priority: 2,
-        },
-        member: {
-          priority: 3,
-        },
-      },
-    }),
+    organization(),
   ],
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 days

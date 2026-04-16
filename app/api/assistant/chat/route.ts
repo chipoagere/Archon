@@ -200,6 +200,12 @@ async function executeTool(name: string, input: Record<string, any>, sessionUser
     const org = await getOrganizationBySlug(orgSlug);
     if (!org) return JSON.stringify({ error: "Organization not found" });
 
+    // Verify the calling user is a member of this org
+    const membership = await db.query.member.findFirst({
+      where: (m, { and, eq }) => and(eq(m.organizationId, org.id), eq(m.userId, sessionUserId)),
+    });
+    if (!membership) return JSON.stringify({ error: "Access denied" });
+
     switch (name) {
       case "get_lab_overview": {
         const [sampleCount, notebookCount, protocolCount, memberCount] = await Promise.all([

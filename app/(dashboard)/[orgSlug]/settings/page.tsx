@@ -39,7 +39,7 @@ export default async function SettingsPage({
         </p>
       </div>
       <Separator />
-      <OrgSettingsForm organization={organization} />
+      <OrgSettingsForm />
     </div>
   );
 }

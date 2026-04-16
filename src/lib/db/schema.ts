@@ -325,7 +325,7 @@ export const sample = pgTable(
       .references(() => project.id, { onDelete: "cascade" }),
     workflowId: text("workflow_id")
       .notNull()
-      .references(() => workflow.id),
+      .references(() => workflow.id, { onDelete: "restrict" }),
     currentStage: text("current_stage").notNull(),
     status: sampleStatusEnum("status").default("IN_PROGRESS").notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
