@@ -22,11 +22,9 @@ export const metadata: Metadata = {
 
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
+import { cn } from "@/src/lib/utils";
 
-const outfit = Outfit({
-  subsets: ["latin"],
-  variable: "--font-sans",
-});
+const outfit = Outfit({subsets:['latin'],variable:'--font-sans'});
 
 
 export default function RootLayout({
@@ -35,7 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={outfit.variable}>
+    <html lang="en" suppressHydrationWarning className={cn("font-sans", outfit.variable)}>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         suppressHydrationWarning

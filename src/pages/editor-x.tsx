@@ -1,9 +1,13 @@
 "use client"
 
 import { useState } from "react"
+import dynamic from "next/dynamic"
 import { SerializedEditorState } from "lexical"
 
-import { Editor } from "@/components/blocks/editor-x/editor"
+const Editor = dynamic(
+  () => import("@/components/blocks/editor-x/editor").then((mod) => mod.Editor),
+  { ssr: false }
+)
 
 export const initialValue = {
   root: {

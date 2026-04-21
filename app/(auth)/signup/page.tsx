@@ -36,14 +36,22 @@ export default function SignUpPage() {
           </div>
         </div>
       </div>
-      <div className="bg-muted relative hidden lg:block">
-        <Image
-          src="/placeholder.svg"
-          alt="Image"
-          width={1200}
-          height={800}
-          className="absolute inset-0 h-full w-full object-cover dark:brightness-[0.2] dark:grayscale"
-        />
+      <div className="relative hidden lg:flex flex-col items-center justify-center gap-6 bg-gradient-to-br from-blue-950 via-slate-900 to-slate-950 px-12">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <Image
+            src="/images/vaccine-development.svg"
+            alt="Vaccine development illustration"
+            width={420}
+            height={420}
+            className="object-contain drop-shadow-2xl"
+          />
+          <div className="space-y-2">
+            <h2 className="text-xl font-semibold text-white">Built for R&D Teams</h2>
+            <p className="text-sm text-slate-400 max-w-sm">
+              From ELN entries to compliance tracking — everything your research team needs in one place.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

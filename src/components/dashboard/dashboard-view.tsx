@@ -154,7 +154,7 @@ export function DashboardView({
       <section className="space-y-4">
         <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold tracking-tight">Active Projects</h2>
-            <Button variant="link" size="sm" asChild className="text-muted-foreground">
+            <Button variant="link" size="sm" asChild className="text-muted-foreground text-sm">
                 <Link href={`/${orgSlug}/projects`}>View all projects</Link>
             </Button>
         </div>
@@ -197,13 +197,13 @@ export function DashboardView({
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Laboratory Activity</h2>
-          <p className="text-xs text-muted-foreground">Detailed activity logs for the last 30 days</p>
+          <p className="text-sm text-muted-foreground">Detailed activity logs for the last 30 days</p>
         </div>
         <Card className="py-0 shadow-none border-muted/60 overflow-hidden">
           <CardHeader className="flex flex-col items-stretch border-b p-0 sm:flex-row">
             <div className="flex flex-1 flex-col justify-center gap-1 px-6 py-4 sm:py-0">
-              <CardTitle className="text-sm font-medium">Activity Trends</CardTitle>
-              <CardDescription className="text-[10px]">
+              <CardTitle className="text-base font-semibold">Activity Trends</CardTitle>
+              <CardDescription className="text-sm">
                 Visualizing daily contributions across the organization
               </CardDescription>
             </div>
@@ -218,10 +218,10 @@ export function DashboardView({
                     className="relative z-30 flex flex-1 flex-col justify-center gap-1 px-6 py-4 text-left transition-colors hover:bg-muted/30 data-[active=true]:bg-muted/50 sm:px-8 sm:py-5 border-l first:border-l-0"
                     onClick={() => setActiveChart(chart)}
                   >
-                    <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                    <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
                       {barChartConfig[chart].label}
                     </span>
-                    <span className="text-xl font-bold leading-none">
+                    <span className="text-2xl font-bold leading-none">
                       {total[key as keyof typeof total].toLocaleString()}
                     </span>
                   </button>
@@ -229,18 +229,15 @@ export function DashboardView({
               })}
             </div>
           </CardHeader>
-          <CardContent className="px-2 pt-4 sm:p-6">
+          <CardContent className="px-2 pt-2 pb-4 sm:px-6 sm:pt-4 sm:pb-6">
             <ChartContainer
               config={barChartConfig}
-              className="aspect-auto h-[300px] w-full"
+              className="aspect-auto h-[280px] w-full"
             >
               <BarChart
                 accessibilityLayer
                 data={barChartData}
-                margin={{
-                  left: 12,
-                  right: 12,
-                }}
+                margin={{ left: 12, right: 12, bottom: 0 }}
               >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
@@ -256,7 +253,8 @@ export function DashboardView({
                       day: "numeric",
                     });
                   }}
-                  tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                  tick={{ fontSize: 12 }}
+                  className="fill-muted-foreground"
                 />
                 <ChartTooltip
                   content={
@@ -273,10 +271,10 @@ export function DashboardView({
                     />
                   }
                 />
-                <Bar 
-                  dataKey={activeChart} 
-                  fill={`var(--color-${activeChart})`} 
-                  radius={[2, 2, 0, 0]}
+                <Bar
+                  dataKey={activeChart}
+                  fill={`var(--color-${activeChart})`}
+                  radius={[3, 3, 0, 0]}
                 />
               </BarChart>
             </ChartContainer>
@@ -288,7 +286,7 @@ export function DashboardView({
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Recent Notebook Entries</h2>
-          <p className="text-xs text-muted-foreground">Latest contributions to laboratory notebooks</p>
+          <p className="text-sm text-muted-foreground">Latest contributions to laboratory notebooks</p>
         </div>
         
         <Tabs defaultValue="all" className="w-full">

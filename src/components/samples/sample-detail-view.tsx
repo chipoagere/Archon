@@ -26,6 +26,7 @@ import { cn } from "@/src/lib/utils";
 import { format } from "date-fns";
 import Link from "next/link";
 import { toast } from "sonner";
+import { useBreadcrumbOverride } from "@/src/components/providers/breadcrumb-provider";
 import {
   updateSampleStageAction,
   advanceSampleAction,
@@ -100,6 +101,10 @@ export function SampleDetailView({
   currentUserId?: string;
 }) {
   const [sample, setSample] = React.useState(initialSample);
+  const { setOverride } = useBreadcrumbOverride();
+  React.useEffect(() => {
+    setOverride(sample.id, sample.externalId);
+  }, [sample.id, sample.externalId, setOverride]);
   const [selectedStageKey, setSelectedStageKey] = React.useState(
     sample.currentStage,
   );

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -23,7 +22,6 @@ import { LoginInput, loginSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
 
 export function LoginForm({ callbackURL }: { callbackURL?: string }) {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const form = useForm<LoginInput>({
@@ -51,7 +49,7 @@ export function LoginForm({ callbackURL }: { callbackURL?: string }) {
         toast.success("Login successful", {
           description: "Redirecting...",
         });
-        router.push(callbackURL || "/onboarding");
+        window.location.href = callbackURL || "/onboarding";
       }
     } catch (error: unknown) {
       toast.error("An unexpected error occurred", {

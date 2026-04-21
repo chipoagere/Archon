@@ -4,9 +4,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Loader2, Github, Chrome } from "lucide-react"; // Import Lucide icons
+import { Loader2, Chrome, Github } from "lucide-react";
 import { authClient } from "@/src/lib/auth/auth-client";
-
 
 export function SocialButtons() {
   const [isLoadingGoogle, setIsLoadingGoogle] = useState<boolean>(false);
@@ -41,20 +40,20 @@ export function SocialButtons() {
       <Button
         variant="outline"
         type="button"
-        disabled={isLoadingGoogle || isLoadingGitHub}
+        disabled={isLoadingGoogle}
         onClick={handleGoogleLogin}
       >
         {isLoadingGoogle ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         ) : (
-          <Chrome className="mr-2 h-4 w-4" /> // Using Chrome icon for Google
+          <Chrome className="mr-2 h-4 w-4" />
         )}{" "}
         Google
       </Button>
       <Button
         variant="outline"
         type="button"
-        disabled={isLoadingGoogle || isLoadingGitHub}
+        disabled={isLoadingGitHub}
         onClick={handleGitHubLogin}
       >
         {isLoadingGitHub ? (

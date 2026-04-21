@@ -5,7 +5,9 @@ import { getInvitationsByEmail } from "@/src/lib/db/queries/invitations";
 import { getMember } from "@/src/lib/db/queries/members";
 import { getProjects } from "@/src/lib/db/queries/projects";
 import { OrgProvider } from "@/src/components/providers/org-provider";
+import { BreadcrumbProvider } from "@/src/components/providers/breadcrumb-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
 import { LabAssistant } from "@/src/components/assistant/lab-assistant";
@@ -55,24 +57,28 @@ export default async function OrgLayout({
   const projects = await getProjects(organization.id);
 
   return (
-    <OrgProvider
-      organization={organization}
-      userOrganizations={(userOrgs ?? []) as Parameters<typeof OrgProvider>[0]["userOrganizations"]}
-      pendingInvitations={pendingInvitations}
-      role={currentMember?.role as Parameters<typeof OrgProvider>[0]["role"]}
-    >
-      <SidebarProvider>
-        <AppSidebar projects={projects} />
-        <SidebarInset>
-          <AppHeader />
-          <main className="flex-1 overflow-y-auto">
-            <ErrorBoundary>
-              {children}
-            </ErrorBoundary>
-          </main>
-        </SidebarInset>
-      </SidebarProvider>
-      <LabAssistant orgSlug={orgSlug} />
-    </OrgProvider>
+    <BreadcrumbProvider>
+      <OrgProvider
+        organization={organization}
+        userOrganizations={(userOrgs ?? []) as Parameters<typeof OrgProvider>[0]["userOrganizations"]}
+        pendingInvitations={pendingInvitations}
+        role={currentMember?.role as Parameters<typeof OrgProvider>[0]["role"]}
+      >
+        <TooltipProvider>
+          <SidebarProvider>
+            <AppSidebar projects={projects} />
+            <SidebarInset>
+              <AppHeader />
+              <main className="flex-1 overflow-y-auto">
+                <ErrorBoundary>
+                  {children}
+                </ErrorBoundary>
+              </main>
+            </SidebarInset>
+          </SidebarProvider>
+          <LabAssistant orgSlug={orgSlug} />
+        </TooltipProvider>
+      </OrgProvider>
+    </BreadcrumbProvider>
   );
 }

@@ -12,7 +12,8 @@ import {
   IconFlask,
   IconUser,
   IconDownload,
-  IconSeeding,
+  IconSettings,
+  IconDatabase,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -86,8 +87,14 @@ function HeaderActions({
 
   return createPortal(
     <div className="flex items-center gap-2">
+      <Link href={`/${orgSlug}/settings/workflows`}>
+        <Button variant="ghost" size="sm" className="h-9 gap-2 text-muted-foreground">
+          <IconSettings className="h-4 w-4" />
+          Workflows
+        </Button>
+      </Link>
       <Button variant="outline" size="sm" className="h-9 gap-2" onClick={handleSeed} disabled={isSeeding}>
-        <IconSeeding className="h-4 w-4" />
+        <IconDatabase className="h-4 w-4" />
         {isSeeding ? "Seeding..." : "Seed Demo"}
       </Button>
       <SampleImportDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug}>
@@ -126,6 +133,10 @@ export function SampleListView({
 }) {
   const [samples, setSamples] = React.useState(initialSamples);
   const [searchTerm, setSearchTerm] = React.useState("");
+
+  React.useEffect(() => {
+    setSamples(initialSamples);
+  }, [initialSamples]);
   const [stageFilter, setStageFilter] = React.useState<string>("all");
 
   const handleExportCSV = () => {
