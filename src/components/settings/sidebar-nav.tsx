@@ -60,7 +60,7 @@ export function SidebarNav({ className, ...props }: SidebarNavProps) {
         )}
         {...props}
       >
-        <div className="flex items-center justify-end px-2 mb-2">
+        <div className="flex items-center justify-start px-2 mb-2">
           <Button
             variant="ghost"
             size="icon"

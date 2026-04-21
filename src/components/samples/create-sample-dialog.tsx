@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Dialog,
   DialogContent,
@@ -52,6 +53,7 @@ export function CreateSampleDialog({
   const [assignedTo, setAssignedTo] = React.useState<string>("unassigned");
   const [isCreating, setIsCreating] = React.useState(false);
 
+  const router = useRouter();
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
   const setOpen = isControlled ? setControlledOpen : setInternalOpen;
@@ -74,6 +76,7 @@ export function CreateSampleDialog({
       setOpen?.(false);
       setExternalId("");
       setAssignedTo("unassigned");
+      router.refresh();
     } else {
       toast.error(result.error || "Failed to create sample");
     }

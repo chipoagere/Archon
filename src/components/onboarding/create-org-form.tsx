@@ -95,7 +95,7 @@ export function CreateOrgForm() {
         });
       } else if (result.success && result.org) {
         toast.success("Organization created!");
-        router.push(`/${result.org.slug}`);
+        window.location.href = `/${result.org.slug}`;
       }
     } catch (error) {
       toast.error("An unexpected error occurred");

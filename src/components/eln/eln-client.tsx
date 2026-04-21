@@ -33,8 +33,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { TreeView, type TreeDataItem } from "@/components/tree-view";
-import { Editor } from "@/components/blocks/editor-x/editor";
+import dynamic from "next/dynamic";
+const Editor = dynamic(
+  () => import("@/components/blocks/editor-x/editor").then((mod) => mod.Editor),
+  { ssr: false }
+);
 import { MetadataPanel } from "@/components/eln/metadata-panel";
 import { cn } from "@/src/lib/utils";
 import { Calendar } from "@/components/ui/calendar";

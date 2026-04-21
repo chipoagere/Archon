@@ -7,6 +7,7 @@ import { getProjectSamples } from "@/src/lib/db/queries/samples";
 import { getOrganizationWorkflows } from "@/src/lib/db/queries/workflows";
 import { getMembersByOrg } from "@/src/lib/db/queries/members";
 import { SampleListView } from "@/src/components/samples/sample-list-view";
+import { WorkflowEditor } from "@/src/components/settings/workflow-editor";
 
 export default async function SamplesPage({
   params,
@@ -46,18 +47,18 @@ export default async function SamplesPage({
 
   if (workflows.length === 0) {
     return (
-      <div className="p-6 flex flex-col items-center justify-center h-full gap-4 text-center animate-fade-up">
-        <div className="text-5xl">🔬</div>
-        <h2 className="text-xl font-semibold">No Workflows Yet</h2>
-        <p className="text-muted-foreground max-w-sm">
-          Workflows define the stages your samples move through. Create one before registering samples.
-        </p>
-        <Link
-          href={`/${orgSlug}/settings/workflows`}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
-        >
-          Create a Workflow
-        </Link>
+      <div className="p-6 max-w-3xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Samples</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Before you can register samples, create a workflow that defines the stages they move through.
+          </p>
+        </div>
+        <WorkflowEditor
+          workflows={[]}
+          organizationId={organization.id}
+          orgSlug={orgSlug}
+        />
       </div>
     );
   }

@@ -5,7 +5,9 @@ import { getInvitationsByEmail } from "@/src/lib/db/queries/invitations";
 import { getMember } from "@/src/lib/db/queries/members";
 import { getProjects } from "@/src/lib/db/queries/projects";
 import { OrgProvider } from "@/src/components/providers/org-provider";
+import { BreadcrumbProvider } from "@/src/components/providers/breadcrumb-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
 
@@ -53,21 +55,25 @@ export default async function OrgLayout({
   const projects = await getProjects(organization.id);
 
   return (
-    <OrgProvider 
-      organization={organization} 
-      userOrganizations={userOrgs || []} 
+    <BreadcrumbProvider>
+    <OrgProvider
+      organization={organization}
+      userOrganizations={userOrgs || []}
       pendingInvitations={pendingInvitations}
       role={currentMember?.role}
     >
-      <SidebarProvider>
-        <AppSidebar projects={projects} />
-        <SidebarInset>
-          <AppHeader />
-          <main className="flex-1 overflow-y-auto">
-            {children}
-          </main>
-        </SidebarInset>
-      </SidebarProvider>
+      <TooltipProvider>
+        <SidebarProvider>
+          <AppSidebar projects={projects} />
+          <SidebarInset>
+            <AppHeader />
+            <main className="flex-1 overflow-y-auto">
+              {children}
+            </main>
+          </SidebarInset>
+        </SidebarProvider>
+      </TooltipProvider>
     </OrgProvider>
+    </BreadcrumbProvider>
   );
 }

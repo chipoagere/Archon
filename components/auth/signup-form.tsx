@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -24,7 +23,6 @@ import { SignupInput, signupSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
 
 export function SignupForm() {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const form = useForm<SignupInput>({
@@ -57,7 +55,7 @@ export function SignupForm() {
         toast.success("Account created successfully", {
           description: "Redirecting...",
         });
-        router.push("/onboarding");
+        window.location.href = "/onboarding";
       }
     } catch (error: unknown) {
       toast.error("An unexpected error occurred", {

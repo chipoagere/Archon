@@ -6,7 +6,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarRail,
 } from "@/components/ui/sidebar";
 import { NavMain } from "@/src/components/dashboard/nav-main";
 import { NavUser } from "@/src/components/dashboard/nav-user";
@@ -19,7 +18,7 @@ export function AppSidebar({ projects, ...props }: React.ComponentProps<typeof S
   const user = session.data?.user;
 
   return (
-    <Sidebar collapsible="icon" {...props}>
+    <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
         <TeamSwitcher />
       </SidebarHeader>
@@ -35,7 +34,6 @@ export function AppSidebar({ projects, ...props }: React.ComponentProps<typeof S
             }} />
         )}
       </SidebarFooter>
-      <SidebarRail />
     </Sidebar>
   );
 }
