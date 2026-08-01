@@ -6,7 +6,7 @@ import { getInvitationsByOrg } from "@/src/lib/db/queries/invitations";
 import { MembersTable } from "@/src/components/settings/members-table";
 import { InviteMemberDialog } from "@/src/components/settings/invite-member-dialog";
 import { PendingInvitationsList } from "@/src/components/settings/pending-invitations";
-import { getSession } from "@/src/lib/auth/get-session";
+import { guardOrg } from "@/src/lib/auth/page-guard";
 import { Metadata } from "next";
 
 export async function generateMetadata({
@@ -29,12 +29,9 @@ export default async function MembersPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const session = await getSession();
 
-  if (!session) {
-      // Should be handled by layout, but for safety
-      return null;
-  }
+  // Verifies membership of this organization rather than relying on the layout.
+  const ctx = await guardOrg(orgSlug);
 
   const organization = await getOrganizationBySlug(orgSlug);
   if (!organization) {
@@ -47,11 +44,9 @@ export default async function MembersPage({
   // Filter pending invitations
   const pendingInvitations = invitations.filter(inv => inv.status === "pending");
 
-  // Check permissions
-  // In a real app, use a proper permission check function
-  // For now, check if current user is owner or admin in the members list
-  const currentMember = members.find(m => m.userId === session.user.id);
-  const canManage = currentMember?.role === "owner" || currentMember?.role === "admin";
+  // Role comes from the verified access context rather than being re-derived
+  // from the member list, so this page and the server actions agree on it.
+  const canManage = ctx.role === "owner" || ctx.role === "admin";
 
   return (
     <div className="space-y-6">
@@ -73,7 +68,7 @@ export default async function MembersPage({
         <MembersTable 
             members={members} 
             organization={organization} 
-            currentUserId={session.user.id} 
+            currentUserId={ctx.userId} 
         />
       </div>
 

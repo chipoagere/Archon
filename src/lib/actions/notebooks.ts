@@ -11,6 +11,8 @@ import { createNotebookSchema } from "@/src/lib/validations/notebook";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getMember } from "@/src/lib/db/queries/members";
+import { tryResourceAccess } from "@/src/lib/auth/access";
+import { signRecordAction } from "./signatures";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "./webhooks";
 import { db } from "@/src/lib/db";
@@ -18,26 +20,30 @@ import { project as projectTable } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
 
-async function requireAdminForImmutable(notebookId: string, orgSlug: string) {
+/**
+ * Verify the caller may write to this notebook.
+ *
+ * Two distinct checks, in order:
+ *   1. Tenancy — the notebook must belong to the organization in the URL.
+ *      Possession of an id is not authorization.
+ *   2. Immutability — a finalized or archived entry may only be modified by an
+ *      administrator, and that override is recorded as its own audit action.
+ */
+async function requireNotebookWriteAccess(notebookId: string, orgSlug: string) {
+  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  if (!access.ok) return { error: access.error };
+
   const nb = await getNotebookById(notebookId);
   if (!nb) return { error: "Notebook not found" as const };
 
   const isImmutable = nb.isArchived || nb.status === "FINALIZED";
-  if (!isImmutable) return { ok: true as const, notebook: nb };
+  if (!isImmutable) return { ok: true as const, notebook: nb, ctx: access.ctx };
 
-  // Immutable — require admin
-  const session = await getSession();
-  if (!session) return { error: "Unauthorized" as const };
-
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" as const };
-
-  const member = await getMember(org.id, session.user.id);
-  if (!member || (member.role !== "owner" && member.role !== "admin")) {
+  if (access.ctx.role !== "owner" && access.ctx.role !== "admin") {
     return { error: "Only admins can edit finalized or archived notebooks" as const };
   }
 
-  return { ok: true as const, notebook: nb, adminOverride: true };
+  return { ok: true as const, notebook: nb, ctx: access.ctx, adminOverride: true };
 }
 
 export async function createNotebookAction(data: {
@@ -106,12 +112,24 @@ export async function updateNotebookAction(
   id: string,
   data: { title?: string; content?: string; status?: "DRAFT" | "FINALIZED"; orgSlug: string }
 ) {
-  const session = await getSession();
-  if (!session) return { error: "Unauthorized" };
-
-  // Check immutability guard
-  const guard = await requireAdminForImmutable(id, data.orgSlug);
+  const guard = await requireNotebookWriteAccess(id, data.orgSlug);
   if ("error" in guard) return { error: guard.error };
+  const { ctx } = guard;
+
+  // Finalization is a signed act — it must go through finalizeNotebookAction so
+  // that an electronic signature is captured. Allowing it here would let a
+  // record become immutable with no attributable signatory.
+  if (data.status === "FINALIZED") {
+    return { error: "Use the finalize action so that an electronic signature is recorded." };
+  }
+
+  // Reopening a finalized record is an administrator override and is audited as
+  // its own event, never as a routine update.
+  if (data.status === "DRAFT" && guard.notebook.status === "FINALIZED") {
+    if (ctx.role !== "owner" && ctx.role !== "admin") {
+      return { error: "Only an owner or administrator may reopen a finalized entry." };
+    }
+  }
 
   try {
     const updatePayload: Record<string, unknown> = {};
@@ -119,16 +137,6 @@ export async function updateNotebookAction(
     if (data.content !== undefined) updatePayload.content = encryptField(data.content);
     if (data.status !== undefined) updatePayload.status = data.status;
 
-    // If finalizing, also archive immediately
-    if (data.status === "FINALIZED") {
-      updatePayload.isArchived = true;
-      updatePayload.archivedAt = new Date();
-      updatePayload.archivedBy = session.user.id;
-      updatePayload.finalizedAt = new Date();
-      updatePayload.finalizedBy = session.user.id;
-    }
-
-    // If unlocking (DRAFT), un-archive too
     if (data.status === "DRAFT") {
       updatePayload.isArchived = false;
       updatePayload.archivedAt = null;
@@ -139,31 +147,20 @@ export async function updateNotebookAction(
 
     const updated = await updateNotebookQuery(id, updatePayload as any);
 
-    // Audit: log admin override if this was an immutable notebook
-    const auditAction = guard.adminOverride ? "ADMIN_EDIT_IMMUTABLE" : "UPDATE";
     await logAuditEvent({
-      action: auditAction as "UPDATE",
+      action: guard.adminOverride ? "ADMIN_OVERRIDE_IMMUTABLE" : "UPDATE",
       resourceType: "NOTEBOOK",
       resourceId: id,
+      organizationId: ctx.organizationId,
       metadata: {
         title: data.title,
         status: data.status,
         adminOverride: guard.adminOverride ?? false,
-        editedBy: session.user.id,
-      }
+        reopened: data.status === "DRAFT" && guard.notebook.status === "FINALIZED",
+        previousStatus: guard.notebook.status,
+        editedBy: ctx.userId,
+      },
     });
-
-    if (data.status === "FINALIZED") {
-      const nb = guard.notebook;
-      const proj = nb.projectId ? await db.query.project.findFirst({ where: eq(projectTable.id, nb.projectId) }) : null;
-      if (proj) {
-        await fireWebhookEvent(proj.organizationId, "notebook.finalized", {
-          notebookId: id,
-          title: nb.title,
-          projectId: nb.projectId,
-        });
-      }
-    }
 
     revalidatePath(`/${data.orgSlug}/eln`, "page");
     revalidatePath(`/${data.orgSlug}/eln/archives`, "page");
@@ -172,6 +169,94 @@ export async function updateNotebookAction(
     console.error("Failed to update notebook:", error);
     return { error: "Failed to update notebook" };
   }
+}
+
+/**
+ * Finalize a notebook entry against an electronic signature.
+ *
+ * Finalization makes a record immutable and is the moment the laboratory
+ * asserts it is complete and accurate. 21 CFR Part 11 §11.50 requires that
+ * assertion to carry an attributable signature with a stated meaning, and
+ * §11.70 requires the signature to be bound to the content so later alteration
+ * is detectable. Both happen here, in one operation: if the signature fails,
+ * nothing is finalized.
+ */
+export async function finalizeNotebookAction(data: {
+  id: string;
+  orgSlug: string;
+  content?: string;
+  password: string;
+  meaning?: "AUTHORSHIP" | "REVIEW" | "APPROVAL" | "VERIFICATION" | "RESPONSIBILITY" | "WITNESS";
+  reason?: string;
+}) {
+  const guard = await requireNotebookWriteAccess(data.id, data.orgSlug);
+  if ("error" in guard) return { error: guard.error };
+  const { ctx, notebook: nb } = guard;
+
+  if (nb.status === "FINALIZED") {
+    return { error: "This entry is already finalized." };
+  }
+
+  // Persist any unsaved edits first, so the signature binds to what the signer
+  // is actually looking at rather than to a stale stored version.
+  const contentToSign = data.content ?? decryptField(nb.content ?? "") ?? "";
+  if (data.content !== undefined) {
+    await updateNotebookQuery(data.id, { content: encryptField(data.content) } as any);
+  }
+
+  // The digest covers title and body — the substance of the record.
+  const signedPayload = JSON.stringify({ title: nb.title, content: contentToSign });
+
+  const signature = await signRecordAction({
+    orgSlug: data.orgSlug,
+    resourceKind: "notebook",
+    resourceType: "NOTEBOOK",
+    resourceId: data.id,
+    content: signedPayload,
+    meaning: data.meaning ?? "AUTHORSHIP",
+    password: data.password,
+    reason: data.reason,
+  });
+
+  if ("error" in signature) {
+    // Signature refused — the record stays in draft.
+    return { error: signature.error };
+  }
+
+  const now = new Date();
+  const updated = await updateNotebookQuery(data.id, {
+    status: "FINALIZED",
+    isArchived: true,
+    archivedAt: now,
+    archivedBy: ctx.userId,
+    finalizedAt: now,
+    finalizedBy: ctx.userId,
+  } as any);
+
+  await logAuditEvent({
+    action: "FINALIZE_NOTEBOOK",
+    resourceType: "NOTEBOOK",
+    resourceId: data.id,
+    organizationId: ctx.organizationId,
+    metadata: {
+      title: nb.title,
+      meaning: data.meaning ?? "AUTHORSHIP",
+      signatureId: signature.signature?.id,
+      contentHash: signature.signature?.contentHash,
+    },
+  });
+
+  await fireWebhookEvent(ctx.organizationId, "notebook.finalized", {
+    notebookId: data.id,
+    title: nb.title,
+    projectId: nb.projectId,
+    signedBy: ctx.userName,
+  });
+
+  revalidatePath(`/${data.orgSlug}/eln`, "page");
+  revalidatePath(`/${data.orgSlug}/eln/archives`, "page");
+
+  return { success: true, data: updated, signature: signature.signature };
 }
 
 export async function moveNotebookAction(id: string, parentId: string | null, orgSlug: string) {

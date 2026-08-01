@@ -1,10 +1,9 @@
-import { notFound, redirect } from "next/navigation";
-import { getSession } from "@/src/lib/auth/get-session";
-import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
+import { notFound } from "next/navigation";
 import { db } from "@/src/lib/db";
 import { notebook } from "@/src/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { TemplateContentEditor } from "@/src/components/notebooks/template-content-editor";
+import { guardResource } from "@/src/lib/auth/page-guard";
 
 export default async function TemplateEditorPage({
   params,
@@ -12,11 +11,10 @@ export default async function TemplateEditorPage({
   params: Promise<{ orgSlug: string; templateId: string }>;
 }) {
   const { orgSlug, templateId } = await params;
-  const session = await getSession();
-  if (!session) redirect("/login");
 
-  const organization = await getOrganizationBySlug(orgSlug);
-  if (!organization) notFound();
+  // Notebook templates are notebooks, so ownership resolves through the
+  // notebook's project to the organization.
+  await guardResource("notebook", templateId, orgSlug);
 
   const [template] = await db
     .select()

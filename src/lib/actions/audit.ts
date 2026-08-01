@@ -1,11 +1,14 @@
 "use server";
 
 import { db } from "@/src/lib/db";
-import { auditLog } from "@/src/lib/db/schema";
+import { auditLog, user as userTable } from "@/src/lib/db/schema";
 import { getSession } from "@/src/lib/auth/get-session";
+import { getOrgContext, resolveResourceOrg, type ResourceKind } from "@/src/lib/auth/access";
 import { headers } from "next/headers";
-import { desc, inArray, and } from "drizzle-orm";
+import { desc, eq, and, gte, lte, inArray, type SQL } from "drizzle-orm";
 import { getMember } from "../db/queries/members";
+import { getOrganizationBySlug } from "../db/queries/organizations";
+import { appendAuditEntry, verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
 
 export type AuditAction =
   | "CREATE" | "UPDATE" | "DELETE" | "VIEW" | "DOWNLOAD" | "LOGIN" | "LOGOUT"
@@ -19,155 +22,361 @@ export type AuditAction =
   | "CREATE_STORAGE_UNIT" | "UPDATE_STORAGE_UNIT" | "DELETE_STORAGE_UNIT"
   | "STORE_SPECIMEN" | "REMOVE_SPECIMEN"
   | "CREATE_MONITOR_ENVIRONMENT" | "UPDATE_MONITOR_ENVIRONMENT" | "DELETE_MONITOR_ENVIRONMENT"
-  | "LOG_STOCK_USAGE" | "ASSIGN_EQUIPMENT" | "END_EQUIPMENT_USAGE";
+  | "LOG_STOCK_USAGE" | "ASSIGN_EQUIPMENT" | "END_EQUIPMENT_USAGE"
+  // Governance — previously unaudited, now required.
+  | "INVITE_MEMBER" | "CANCEL_INVITATION" | "ACCEPT_INVITATION"
+  | "CHANGE_MEMBER_ROLE" | "REMOVE_MEMBER" | "UPDATE_MEMBER_PERMISSIONS"
+  | "CREATE_API_KEY" | "REVOKE_API_KEY"
+  | "CREATE_WEBHOOK" | "UPDATE_WEBHOOK" | "DELETE_WEBHOOK"
+  | "CREATE_CONNECTOR" | "UPDATE_CONNECTOR" | "DELETE_CONNECTOR" | "SYNC_CONNECTOR"
+  | "UPDATE_ORGANIZATION"
+  // Accreditation
+  | "SIGN_RECORD" | "INVALIDATE_SIGNATURE"
+  | "FINALIZE_NOTEBOOK" | "ADMIN_OVERRIDE_IMMUTABLE"
+  | "CREATE_NONCONFORMITY" | "UPDATE_NONCONFORMITY" | "CLOSE_NONCONFORMITY"
+  | "CREATE_CAPA_ACTION" | "UPDATE_CAPA_ACTION"
+  | "CREATE_COMPETENCY" | "GRANT_COMPETENCY" | "REVOKE_COMPETENCY"
+  | "LOG_CALIBRATION" | "UPDATE_CALIBRATION_SCHEDULE"
+  | "GENERATE_EVIDENCE_PACK" | "VERIFY_AUDIT_CHAIN";
+
+export type AuditResourceType =
+  | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
+  | "WORKFLOW" | "SOP" | "PROTOCOL_TEMPLATE" | "PROTOCOL_EXECUTION"
+  | "NOTEBOOK_TEMPLATE" | "NOTEBOOK_ARCHIVE" | "DATASET"
+  | "SUPPLIER" | "STOCK_ITEM" | "EQUIPMENT"
+  | "COMPLIANCE_FRAMEWORK"
+  | "STORAGE_UNIT" | "SPECIMEN_LOCATION"
+  | "MONITOR_ENVIRONMENT"
+  | "INTEGRATION"
+  | "ATTACHMENT"
+  | "CONNECTOR"
+  | "MEMBER" | "INVITATION" | "API_KEY" | "WEBHOOK"
+  | "SIGNATURE" | "NONCONFORMITY" | "CAPA_ACTION"
+  | "COMPETENCY" | "CALIBRATION" | "EVIDENCE_PACK";
+
+/**
+ * Maps an audit resource type to the ownership chain used to resolve which
+ * organization the record belongs to. Types absent from this map either carry
+ * their org explicitly at the call site or are the organization itself.
+ */
+const RESOURCE_KIND: Partial<Record<AuditResourceType, ResourceKind>> = {
+  PROJECT: "project",
+  NOTEBOOK: "notebook",
+  NOTEBOOK_ARCHIVE: "notebook",
+  SAMPLE: "sample",
+  WORKFLOW: "workflow",
+  SOP: "sop",
+  PROTOCOL_TEMPLATE: "protocolTemplate",
+  PROTOCOL_EXECUTION: "protocolExecution",
+  DATASET: "dataset",
+  SUPPLIER: "supplier",
+  STOCK_ITEM: "stockItem",
+  EQUIPMENT: "equipment",
+  STORAGE_UNIT: "storageUnit",
+  MONITOR_ENVIRONMENT: "monitorEnvironment",
+  ATTACHMENT: "attachment",
+};
 
 interface LogEventParams {
   action: AuditAction;
-  resourceType:
-    | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
-    | "WORKFLOW" | "SOP" | "PROTOCOL_TEMPLATE" | "PROTOCOL_EXECUTION"
-    | "NOTEBOOK_TEMPLATE" | "NOTEBOOK_ARCHIVE" | "DATASET"
-    | "SUPPLIER" | "STOCK_ITEM" | "EQUIPMENT"
-    | "COMPLIANCE_FRAMEWORK"
-    | "STORAGE_UNIT" | "SPECIMEN_LOCATION"
-    | "MONITOR_ENVIRONMENT"
-    | "INTEGRATION"
-    | "ATTACHMENT"
-    | "CONNECTOR";
+  resourceType: AuditResourceType;
   resourceId: string;
   metadata?: Record<string, unknown>;
+  /** Preferred — supply directly when the caller already knows it. */
+  organizationId?: string;
+  /** Alternative when only the slug is in hand. */
+  orgSlug?: string;
 }
 
-export async function logAuditEvent({ action, resourceType, resourceId, metadata = {} }: LogEventParams) {
+/**
+ * Resolve the owning organization for an audit entry.
+ *
+ * Order of preference: explicit id, explicit slug, the resource's own ownership
+ * chain, and finally — for ORGANIZATION-typed events — the resource id itself.
+ */
+async function resolveOrganizationId(params: LogEventParams): Promise<string | null> {
+  if (params.organizationId) return params.organizationId;
+
+  if (params.orgSlug) {
+    const org = await getOrganizationBySlug(params.orgSlug);
+    if (org) return org.id;
+  }
+
+  if (params.resourceType === "ORGANIZATION") return params.resourceId;
+
+  const kind = RESOURCE_KIND[params.resourceType];
+  if (kind) return await resolveResourceOrg(kind, params.resourceId);
+
+  return null;
+}
+
+/**
+ * Write one entry to the tamper-evident audit trail.
+ *
+ * Never throws — a failure to log must not roll back the user's work, but it is
+ * reported loudly to the server console so an operator notices. Regulated
+ * actions that must not proceed unlogged should call `appendAuditEntry`
+ * directly and handle the error.
+ */
+export async function logAuditEvent(params: LogEventParams): Promise<void> {
   try {
     const session = await getSession();
     if (!session) return;
 
-    const headerList = await headers();
-    const ip = headerList.get("x-forwarded-for") || "unknown";
-    const userAgent = headerList.get("user-agent") || "unknown";
+    const organizationId = await resolveOrganizationId(params);
 
-    await db.insert(auditLog).values({
-      id: crypto.randomUUID(),
+    if (!organizationId) {
+      console.error(
+        `[Archon] Audit entry could not be attributed to an organization ` +
+          `(${params.action} on ${params.resourceType}:${params.resourceId}). ` +
+          `Pass organizationId or orgSlug to logAuditEvent.`,
+      );
+      return;
+    }
+
+    const headerList = await headers();
+
+    await appendAuditEntry({
+      organizationId,
       userId: session.user.id,
-      action,
-      resourceType,
-      resourceId,
-      metadata,
-      ipAddress: ip,
-      userAgent: userAgent,
-      timestamp: new Date(),
+      action: params.action,
+      resourceType: params.resourceType,
+      resourceId: params.resourceId,
+      metadata: params.metadata ?? {},
+      ipAddress:
+        headerList.get("x-forwarded-for")?.split(",")[0].trim() ||
+        headerList.get("x-real-ip") ||
+        null,
+      userAgent: headerList.get("user-agent") ?? null,
     });
   } catch (error) {
-    console.error("Audit log failed:", error);
+    console.error("[Archon] Audit log write failed:", error);
   }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Reading the trail
+// ──────────────────────────────────────────────────────────────────────────────
+
+export interface AuditQueryFilters {
+  action?: string;
+  resourceType?: string;
+  userId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+/**
+ * Fetch audit entries for an organization. Strictly scoped by
+ * `organizationId`, so an entry can never surface in another tenant's log.
+ */
+export async function getAuditLogsAction(orgSlug: string, filters: AuditQueryFilters = {}) {
+  const ctx = await getOrgContext(orgSlug);
+  if (!ctx) return { error: "Unauthorized" as const };
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    return { error: "Only owners and admins may read the audit trail" as const };
+  }
+
+  const conditions: SQL[] = [eq(auditLog.organizationId, ctx.organizationId)];
+  if (filters.action) conditions.push(eq(auditLog.action, filters.action));
+  if (filters.resourceType) conditions.push(eq(auditLog.resourceType, filters.resourceType));
+  if (filters.userId) conditions.push(eq(auditLog.userId, filters.userId));
+  if (filters.from) conditions.push(gte(auditLog.timestamp, new Date(filters.from)));
+  if (filters.to) conditions.push(lte(auditLog.timestamp, new Date(filters.to)));
+
+  const logs = await db
+    .select({
+      id: auditLog.id,
+      chainIndex: auditLog.chainIndex,
+      action: auditLog.action,
+      resourceType: auditLog.resourceType,
+      resourceId: auditLog.resourceId,
+      metadata: auditLog.metadata,
+      ipAddress: auditLog.ipAddress,
+      userAgent: auditLog.userAgent,
+      timestamp: auditLog.timestamp,
+      entryHash: auditLog.entryHash,
+      userName: userTable.name,
+      userEmail: userTable.email,
+    })
+    .from(auditLog)
+    .leftJoin(userTable, eq(auditLog.userId, userTable.id))
+    .where(and(...conditions))
+    .orderBy(desc(auditLog.timestamp))
+    .limit(Math.min(filters.limit ?? 500, 5000));
+
+  return { success: true as const, logs };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Integrity verification
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Recompute the organization's entire audit chain and report whether it is
+ * intact. This is the control an assessor asks to see demonstrated live.
+ */
+export async function verifyAuditChainAction(
+  orgSlug: string,
+): Promise<{ error: string } | { success: true; verification: ChainVerification }> {
+  const ctx = await getOrgContext(orgSlug);
+  if (!ctx) return { error: "Unauthorized" };
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    return { error: "Only owners and admins may verify the audit trail" };
+  }
+
+  const verification = await verifyAuditChain(ctx.organizationId);
+
+  await logAuditEvent({
+    action: "VERIFY_AUDIT_CHAIN",
+    resourceType: "ORGANIZATION",
+    resourceId: ctx.organizationId,
+    organizationId: ctx.organizationId,
+    metadata: {
+      valid: verification.valid,
+      totalEntries: verification.totalEntries,
+      breaks: verification.breaks.length,
+      head: verification.head,
+    },
+  });
+
+  return { success: true, verification };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Exports
+// ──────────────────────────────────────────────────────────────────────────────
+
+function toCsv(headerRow: string[], rows: (string | number | null)[][]): string {
+  const escape = (cell: string | number | null) =>
+    `"${(cell ?? "").toString().replace(/"/g, '""')}"`;
+  return [headerRow.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))].join("\r\n");
 }
 
 const INVENTORY_RESOURCE_TYPES = ["SUPPLIER", "STOCK_ITEM", "EQUIPMENT"] as const;
-
-export async function exportInventoryLogsAction(organizationId: string) {
-  const session = await getSession();
-  if (!session) return { error: "Unauthorized" };
-
-  const orgMembers = await db.query.member.findMany({
-    where: (m: any, { eq }: any) => eq(m.organizationId, organizationId),
-    columns: { userId: true },
-  });
-  const userIds = orgMembers.map((m: any) => m.userId);
-
-  const role = (await getMember(organizationId, session.user.id))?.role;
-  if (role !== "admin" && role !== "owner") {
-    return { error: "Unauthorized" };
-  }
-
-  try {
-    const logs = await db.query.auditLog.findMany({
-      with: { user: true },
-      where: and(
-        inArray(auditLog.userId, userIds.length > 0 ? userIds : [""]),
-        inArray(auditLog.resourceType, [...INVENTORY_RESOURCE_TYPES])
-      ),
-      orderBy: desc(auditLog.timestamp),
-    });
-
-    const headersList = ["Timestamp", "User", "Email", "Action", "Resource Type", "Resource ID", "IP Address", "Details"];
-    const rows = logs.map((log: any) => [
-      log.timestamp.toISOString(),
-      log.user?.name || "Unknown",
-      log.user?.email || "",
-      log.action,
-      log.resourceType,
-      log.resourceId,
-      log.ipAddress,
-      JSON.stringify(log.metadata),
-    ]);
-
-    const csvContent = [
-      headersList.join(","),
-      ...rows.map((row: any[]) =>
-        row.map((cell: any) => `"${(cell || "").toString().replace(/"/g, '""')}"`).join(",")
-      ),
-    ].join("\n");
-
-    await logAuditEvent({
-      action: "DOWNLOAD",
-      resourceType: "ORGANIZATION",
-      resourceId: organizationId,
-      metadata: { type: "INVENTORY_LOG_CSV" },
-    });
-
-    return { success: true, data: csvContent };
-  } catch (error) {
-    console.error("Inventory log export failed:", error);
-    return { error: "Failed to export inventory logs" };
-  }
-}
 
 export async function exportAuditLogsAction(organizationId: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
   const member = await getMember(organizationId, session.user.id);
-  const role = member?.role;
-
-  if (role !== "admin" && role !== "owner") {
+  if (member?.role !== "admin" && member?.role !== "owner") {
     return { error: "Unauthorized" };
   }
 
   try {
-    const logs = await db.query.auditLog.findMany({
-      with: {
-        user: true,
-      },
-      orderBy: desc(auditLog.timestamp),
-    });
+    const logs = await db
+      .select({
+        chainIndex: auditLog.chainIndex,
+        timestamp: auditLog.timestamp,
+        userName: userTable.name,
+        userEmail: userTable.email,
+        action: auditLog.action,
+        resourceType: auditLog.resourceType,
+        resourceId: auditLog.resourceId,
+        ipAddress: auditLog.ipAddress,
+        metadata: auditLog.metadata,
+        entryHash: auditLog.entryHash,
+        previousHash: auditLog.previousHash,
+      })
+      .from(auditLog)
+      .leftJoin(userTable, eq(auditLog.userId, userTable.id))
+      .where(eq(auditLog.organizationId, organizationId))
+      .orderBy(desc(auditLog.timestamp));
 
-    const headersList = ["Timestamp", "User", "Action", "Resource Type", "Resource ID", "IP Address", "Metadata"];
-    const rows = logs.map(log => [
-      log.timestamp.toISOString(),
-      log.user?.name || "Unknown",
-      log.action,
-      log.resourceType,
-      log.resourceId,
-      log.ipAddress,
-      JSON.stringify(log.metadata)
-    ]);
-
-    const csvContent = [
-      headersList.join(","),
-      ...rows.map(row => row.map(cell => `"${(cell || "").toString().replace(/"/g, '""')}"`).join(','))
-    ].join("\n");
+    const csvContent = toCsv(
+      [
+        "Chain #", "Timestamp (UTC)", "User", "Email", "Action",
+        "Resource Type", "Resource ID", "IP Address", "Details",
+        "Entry Hash", "Previous Hash",
+      ],
+      logs.map((log) => [
+        log.chainIndex,
+        log.timestamp.toISOString(),
+        log.userName ?? "Unknown",
+        log.userEmail ?? "",
+        log.action,
+        log.resourceType,
+        log.resourceId,
+        log.ipAddress,
+        JSON.stringify(log.metadata),
+        log.entryHash,
+        log.previousHash,
+      ]),
+    );
 
     await logAuditEvent({
       action: "DOWNLOAD",
       resourceType: "ORGANIZATION",
       resourceId: organizationId,
-      metadata: { type: "AUDIT_LOG_CSV" }
+      organizationId,
+      metadata: { type: "AUDIT_LOG_CSV", entries: logs.length },
     });
 
     return { success: true, data: csvContent };
   } catch (error) {
-    console.error("Export failed:", error);
+    console.error("Audit export failed:", error);
     return { error: "Failed to export logs" };
+  }
+}
+
+export async function exportInventoryLogsAction(organizationId: string) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  const member = await getMember(organizationId, session.user.id);
+  if (member?.role !== "admin" && member?.role !== "owner") {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const logs = await db
+      .select({
+        timestamp: auditLog.timestamp,
+        userName: userTable.name,
+        userEmail: userTable.email,
+        action: auditLog.action,
+        resourceType: auditLog.resourceType,
+        resourceId: auditLog.resourceId,
+        ipAddress: auditLog.ipAddress,
+        metadata: auditLog.metadata,
+      })
+      .from(auditLog)
+      .leftJoin(userTable, eq(auditLog.userId, userTable.id))
+      .where(
+        and(
+          eq(auditLog.organizationId, organizationId),
+          inArray(auditLog.resourceType, [...INVENTORY_RESOURCE_TYPES]),
+        ),
+      )
+      .orderBy(desc(auditLog.timestamp));
+
+    const csvContent = toCsv(
+      ["Timestamp (UTC)", "User", "Email", "Action", "Resource Type", "Resource ID", "IP Address", "Details"],
+      logs.map((log) => [
+        log.timestamp.toISOString(),
+        log.userName ?? "Unknown",
+        log.userEmail ?? "",
+        log.action,
+        log.resourceType,
+        log.resourceId,
+        log.ipAddress,
+        JSON.stringify(log.metadata),
+      ]),
+    );
+
+    await logAuditEvent({
+      action: "DOWNLOAD",
+      resourceType: "ORGANIZATION",
+      resourceId: organizationId,
+      organizationId,
+      metadata: { type: "INVENTORY_LOG_CSV", entries: logs.length },
+    });
+
+    return { success: true, data: csvContent };
+  } catch (error) {
+    console.error("Inventory log export failed:", error);
+    return { error: "Failed to export inventory logs" };
   }
 }

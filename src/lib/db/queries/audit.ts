@@ -1,17 +1,19 @@
 import { db } from "..";
-import { auditLog, user, member } from "../schema";
-import { eq, desc, gte, inArray, ne, and, sql } from "drizzle-orm";
+import { auditLog } from "../schema";
+import { eq, desc, gte, ne, and, sql } from "drizzle-orm";
 import { format, subDays } from "date-fns";
+
+/**
+ * Audit reads are scoped by `auditLog.organizationId`.
+ *
+ * They previously resolved scope by collecting the org's member user IDs, which
+ * leaked activity across organizations for anyone belonging to more than one,
+ * and silently dropped entries once a member left. Scoping on the entry's own
+ * organization is both correct and index-backed.
+ */
 
 export async function getActivityChartData(organizationId: string) {
   const thirtyDaysAgo = subDays(new Date(), 30);
-
-  const members = await db.query.member.findMany({
-    where: eq(member.organizationId, organizationId),
-    columns: { userId: true },
-  });
-  const userIds = members.map((m) => m.userId);
-  if (userIds.length === 0) return [] as { date: string; notebooks: number; attachments: number }[];
 
   const rows = await db
     .select({
@@ -22,10 +24,10 @@ export async function getActivityChartData(organizationId: string) {
     .from(auditLog)
     .where(
       and(
-        inArray(auditLog.userId, userIds),
+        eq(auditLog.organizationId, organizationId),
         gte(auditLog.timestamp, thirtyDaysAgo),
         ne(auditLog.action, "VIEW"),
-      )
+      ),
     )
     .groupBy(sql`DATE(${auditLog.timestamp})`, auditLog.resourceType);
 
@@ -45,16 +47,9 @@ export async function getActivityChartData(organizationId: string) {
 }
 
 export async function getAuditLogs(organizationId: string, filterUserId?: string) {
-  const members = await db.query.member.findMany({
-    where: eq(member.organizationId, organizationId),
-    columns: { userId: true },
-  });
-  const userIds = members.map((m) => m.userId);
-  if (userIds.length === 0) return [];
-
   const conditions = filterUserId
-    ? and(inArray(auditLog.userId, userIds), eq(auditLog.userId, filterUserId))
-    : inArray(auditLog.userId, userIds);
+    ? and(eq(auditLog.organizationId, organizationId), eq(auditLog.userId, filterUserId))
+    : eq(auditLog.organizationId, organizationId);
 
   return await db.query.auditLog.findMany({
     where: conditions,
@@ -62,4 +57,47 @@ export async function getAuditLogs(organizationId: string, filterUserId?: string
     orderBy: desc(auditLog.timestamp),
     limit: 500,
   });
+}
+
+/** Entries touching one specific record — the "history of this sample" view. */
+export async function getResourceHistory(
+  organizationId: string,
+  resourceType: string,
+  resourceId: string,
+) {
+  return await db.query.auditLog.findMany({
+    where: and(
+      eq(auditLog.organizationId, organizationId),
+      eq(auditLog.resourceType, resourceType),
+      eq(auditLog.resourceId, resourceId),
+    ),
+    with: { user: true },
+    orderBy: desc(auditLog.timestamp),
+    limit: 200,
+  });
+}
+
+/** Counts used by the accreditation readiness scoring. */
+export async function getAuditCoverageStats(organizationId: string, sinceDays = 365) {
+  const since = subDays(new Date(), sinceDays);
+
+  const [row] = await db
+    .select({
+      total: sql<number>`COUNT(*)::int`,
+      mutations: sql<number>`COUNT(*) FILTER (WHERE ${auditLog.action} <> 'VIEW')::int`,
+      chained: sql<number>`COUNT(*) FILTER (WHERE ${auditLog.entryHash} IS NOT NULL)::int`,
+      distinctUsers: sql<number>`COUNT(DISTINCT ${auditLog.userId})::int`,
+      // Aggregate timestamps come back as strings from node-postgres, not Dates.
+      earliest: sql<string | null>`MIN(${auditLog.timestamp})`,
+    })
+    .from(auditLog)
+    .where(and(eq(auditLog.organizationId, organizationId), gte(auditLog.timestamp, since)));
+
+  return {
+    total: row?.total ?? 0,
+    mutations: row?.mutations ?? 0,
+    chained: row?.chained ?? 0,
+    distinctUsers: row?.distinctUsers ?? 0,
+    earliest: row?.earliest ? new Date(row.earliest) : null,
+  };
 }

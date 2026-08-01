@@ -5,8 +5,12 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { db } from "@/src/lib/db";
 import { sample, notebook, project, protocolTemplate, member } from "@/src/lib/db/schema";
 import { eq, desc, count } from "drizzle-orm";
+import { getOrgContext } from "@/src/lib/auth/access";
+import { checkRateLimit, LIMITS } from "@/src/lib/security/rate-limit";
+import { logAuditEvent } from "@/src/lib/actions/audit";
+import { env, isAiEnabled } from "@/src/lib/env";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
 const BASE_SYSTEM_PROMPT = `You are Archon Lab Assistant, an intelligent AI assistant for a research laboratory management platform called Archon.
 
@@ -380,8 +384,13 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return NextResponse.json({ error: "AI features require ANTHROPIC_API_KEY" }, { status: 503 });
+  // The assistant is opt-in. In cloud mode it transmits laboratory data to an
+  // external API, so a deployment sold on data sovereignty leaves it off.
+  if (!isAiEnabled()) {
+    return NextResponse.json(
+      { error: "The AI assistant is disabled on this deployment." },
+      { status: 503 },
+    );
   }
 
   const { messages, orgSlug, documentContext } = await req.json() as {
@@ -393,6 +402,36 @@ export async function POST(req: NextRequest) {
   if (!messages || !orgSlug) {
     return NextResponse.json({ error: "messages and orgSlug required" }, { status: 400 });
   }
+
+  // The assistant's tools read the database for `orgSlug`. Without this check a
+  // member of any organization could name another tenant's slug and have the
+  // model read their samples, notebooks and protocols back to them.
+  const ctx = await getOrgContext(orgSlug);
+  if (!ctx) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  // Each turn costs real money, so it is metered per user.
+  const limit = await checkRateLimit(`assistant:${session.user.id}`, LIMITS.ASSISTANT);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: `Too many requests. Try again in ${limit.retryAfterSeconds} seconds.` },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
+  await logAuditEvent({
+    action: "VIEW",
+    resourceType: "ORGANIZATION",
+    resourceId: ctx.organizationId,
+    organizationId: ctx.organizationId,
+    metadata: {
+      surface: "AI_ASSISTANT",
+      mode: env.AI_MODE,
+      externalTransmission: env.AI_MODE === "cloud",
+      hasDocumentContext: !!documentContext,
+    },
+  });
 
   // Build Anthropic messages — inject orgSlug into user messages as context
   const anthropicMessages: Anthropic.MessageParam[] = messages.map((m, i) => ({

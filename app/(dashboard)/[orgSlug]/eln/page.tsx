@@ -1,8 +1,9 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
+import { guardOrg } from "@/src/lib/auth/page-guard";
 import { getProjects } from "@/src/lib/db/queries/projects";
 import { getProjectNotebooks } from "@/src/lib/db/queries/notebooks";
 import { ELNClient } from "@/src/components/eln/eln-client";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { decryptField } from "@/src/lib/crypto/field-encryption";
@@ -16,11 +17,9 @@ export default async function ELNPage({
 }) {
   const { orgSlug } = await params;
   const { projectId, entryId, folderId } = await searchParams;
-  const session = await getSession();
-
-  if (!session) {
-    redirect("/login");
-  }
+  // Verifies membership of this organization, not merely that the caller is
+  // signed in. Authorization must not depend on the layout above this page.
+  await guardOrg(orgSlug);
 
   const organization = await getOrganizationBySlug(orgSlug);
 

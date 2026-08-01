@@ -12,6 +12,7 @@ import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
 import { LabAssistant } from "@/src/components/assistant/lab-assistant";
 import { ErrorBoundary } from "@/src/components/error-boundary";
+import { isAiEnabled } from "@/src/lib/env";
 
 export default async function OrgLayout({
   children,
@@ -76,7 +77,13 @@ export default async function OrgLayout({
               </main>
             </SidebarInset>
           </SidebarProvider>
-          <LabAssistant orgSlug={orgSlug} />
+          {/*
+            The assistant is hidden unless explicitly enabled. In cloud mode it
+            transmits laboratory data to an external API, which is incompatible
+            with the data-sovereignty guarantee this deployment may be sold on,
+            so it is opt-in rather than opt-out. See docs/DATA-SOVEREIGNTY.md.
+          */}
+          {isAiEnabled() && <LabAssistant orgSlug={orgSlug} />}
         </TooltipProvider>
       </OrgProvider>
     </BreadcrumbProvider>

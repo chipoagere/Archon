@@ -1,0 +1,251 @@
+/**
+ * Environment validation — fail fast, fail loud.
+ *
+ * Archon is sold to regulated labs. A misconfigured deployment must refuse to
+ * boot rather than silently run with an insecure default. This module is
+ * imported by `src/lib/db/index.ts` and `src/lib/auth/auth.ts`, so it runs
+ * before anything can serve a request.
+ *
+ * Build-time note: `next build` collects page data without a real environment.
+ * We therefore only enforce hard failures at runtime (NEXT_PHASE is not
+ * "phase-production-build") to keep CI builds green.
+ */
+
+// Next.js loads .env itself, but this module is also imported by drizzle.config
+// and by scripts/ run outside Next. Loading dotenv here makes the validation
+// behave identically in both contexts. It is a no-op when Next already loaded.
+import "dotenv/config";
+
+const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
+const isProduction = process.env.NODE_ENV === "production";
+
+/** Values that must never appear as a real secret in production. */
+const FORBIDDEN_SECRETS = new Set([
+  "secret",
+  "changeme",
+  "change-me",
+  "your-32-char-secret",
+  "your-secret-key",
+  "password",
+  "test",
+]);
+
+class EnvError extends Error {
+  constructor(message: string) {
+    super(`\n\n──────────────────────────────────────────────\n[Archon] Configuration error\n──────────────────────────────────────────────\n${message}\n`);
+    this.name = "EnvError";
+  }
+}
+
+function fail(message: string): never {
+  throw new EnvError(message);
+}
+
+function required(name: string, hint: string): string {
+  const value = process.env[name];
+  if (!value || value.trim() === "") {
+    if (isBuildPhase) return "";
+    fail(`Missing required environment variable: ${name}\n\n${hint}`);
+  }
+  return value;
+}
+
+function optional(name: string): string | undefined {
+  const value = process.env[name];
+  return value && value.trim() !== "" ? value : undefined;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Validation
+// ──────────────────────────────────────────────────────────────────────────────
+
+function validateSecret(name: string, value: string): string {
+  if (isBuildPhase) return value;
+
+  if (FORBIDDEN_SECRETS.has(value.toLowerCase())) {
+    fail(
+      `${name} is set to a well-known placeholder value ("${value}").\n\n` +
+        `Anyone who has read the Archon source can forge sessions against this\n` +
+        `deployment. Generate a real secret:\n\n` +
+        `    openssl rand -base64 32\n`,
+    );
+  }
+
+  if (isProduction && value.length < 32) {
+    fail(
+      `${name} must be at least 32 characters in production (got ${value.length}).\n\n` +
+        `Generate one with:\n\n    openssl rand -base64 32\n`,
+    );
+  }
+
+  return value;
+}
+
+function validateEncryptionKey(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+    fail(
+      `ENCRYPTION_KEY must be a 64-character hex string (32 bytes).\n\n` +
+        `Generate one with:\n\n    openssl rand -hex 32\n\n` +
+        `WARNING: changing this key makes existing encrypted fields unreadable.`,
+    );
+  }
+  return value;
+}
+
+function validateUrl(name: string, value: string): string {
+  if (isBuildPhase || !value) return value;
+  try {
+    const url = new URL(value);
+    if (isProduction && url.protocol !== "https:" && url.hostname !== "localhost") {
+      console.warn(
+        `[Archon] WARNING: ${name} is not HTTPS (${value}). ` +
+          `Session cookies and invitation links will be sent over plaintext.`,
+      );
+    }
+    return value.replace(/\/$/, "");
+  } catch {
+    fail(`${name} is not a valid URL: "${value}"`);
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Exported, validated environment
+// ──────────────────────────────────────────────────────────────────────────────
+
+export const env = {
+  DATABASE_URL: required(
+    "DATABASE_URL",
+    "Set it to your PostgreSQL connection string, e.g.\n" +
+      '    DATABASE_URL="postgresql://user:pass@host:5432/archon"',
+  ),
+
+  BETTER_AUTH_SECRET: validateSecret(
+    "BETTER_AUTH_SECRET",
+    required(
+      "BETTER_AUTH_SECRET",
+      "This signs every session token. Generate one with:\n\n    openssl rand -base64 32",
+    ),
+  ),
+
+  BETTER_AUTH_URL: validateUrl(
+    "BETTER_AUTH_URL",
+    required(
+      "BETTER_AUTH_URL",
+      'The public origin of this deployment, e.g. BETTER_AUTH_URL="https://archon.yourlab.org"',
+    ),
+  ),
+
+  APP_URL: validateUrl(
+    "NEXT_PUBLIC_APP_URL",
+    process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  ),
+
+  ENCRYPTION_KEY: validateEncryptionKey(optional("ENCRYPTION_KEY")),
+
+  // Storage
+  UPLOAD_DIR: process.env.UPLOAD_DIR ?? "./uploads",
+
+  // SMTP (optional — absence degrades to console logging in dev only)
+  SMTP_HOST: optional("SMTP_HOST"),
+  SMTP_PORT: parseInt(process.env.SMTP_PORT || "587", 10),
+  SMTP_SECURE: process.env.SMTP_SECURE === "true",
+  SMTP_USER: optional("SMTP_USER"),
+  SMTP_PASS: optional("SMTP_PASS"),
+  SMTP_FROM: process.env.SMTP_FROM || "Archon <noreply@archon.lab>",
+  /** Allow self-signed SMTP certs — opt-in only, for internal mail relays. */
+  SMTP_ALLOW_SELF_SIGNED: process.env.SMTP_ALLOW_SELF_SIGNED === "true",
+
+  // OAuth (optional)
+  GOOGLE_CLIENT_ID: optional("GOOGLE_CLIENT_ID"),
+  GOOGLE_CLIENT_SECRET: optional("GOOGLE_CLIENT_SECRET"),
+  GITHUB_CLIENT_ID: optional("GITHUB_CLIENT_ID"),
+  GITHUB_CLIENT_SECRET: optional("GITHUB_CLIENT_SECRET"),
+
+  // AI assistant. Disabled by default — see docs/DATA-SOVEREIGNTY.md.
+  // "cloud"  → Anthropic API (data leaves the building)
+  // "local"  → OpenAI-compatible local endpoint (Ollama, vLLM)
+  // "off"    → assistant hidden entirely
+  AI_MODE: (process.env.AI_MODE || "off") as "cloud" | "local" | "off",
+  ANTHROPIC_API_KEY: optional("ANTHROPIC_API_KEY"),
+  LOCAL_AI_BASE_URL: optional("LOCAL_AI_BASE_URL"),
+  LOCAL_AI_MODEL: process.env.LOCAL_AI_MODEL || "llama3.1",
+
+  // Outbound webhooks may be restricted to an allowlist of hosts.
+  WEBHOOK_ALLOWED_HOSTS: (process.env.WEBHOOK_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
+  /** Set true only in air-gapped test environments that need private-IP webhooks. */
+  WEBHOOK_ALLOW_PRIVATE_NETWORK: process.env.WEBHOOK_ALLOW_PRIVATE_NETWORK === "true",
+
+  isProduction,
+  isBuildPhase,
+} as const;
+
+/**
+ * Whether the AI assistant is usable given current configuration.
+ * The UI hides the assistant entirely when this is false.
+ */
+export function isAiEnabled(): boolean {
+  if (env.AI_MODE === "off") return false;
+  if (env.AI_MODE === "cloud") return !!env.ANTHROPIC_API_KEY;
+  if (env.AI_MODE === "local") return !!env.LOCAL_AI_BASE_URL;
+  return false;
+}
+
+/**
+ * Production readiness report — surfaced in Settings so an administrator can
+ * see, before an audit, exactly which controls are active.
+ */
+export function getDeploymentReadiness() {
+  return [
+    {
+      key: "auth_secret",
+      label: "Session signing secret",
+      ok: !FORBIDDEN_SECRETS.has(env.BETTER_AUTH_SECRET.toLowerCase()) && env.BETTER_AUTH_SECRET.length >= 32,
+      detail: "A strong BETTER_AUTH_SECRET is configured.",
+      remediation: "Generate with `openssl rand -base64 32` and set BETTER_AUTH_SECRET.",
+    },
+    {
+      key: "https",
+      label: "HTTPS origin",
+      ok: env.APP_URL.startsWith("https://") || env.APP_URL.includes("localhost"),
+      detail: "The application is served over TLS.",
+      remediation: "Terminate TLS at your reverse proxy and set NEXT_PUBLIC_APP_URL to the https:// origin.",
+    },
+    {
+      key: "encryption",
+      label: "Field-level encryption at rest",
+      ok: !!env.ENCRYPTION_KEY,
+      detail: "Sensitive fields are encrypted with AES-256-GCM before storage.",
+      remediation: "Generate with `openssl rand -hex 32` and set ENCRYPTION_KEY.",
+    },
+    {
+      key: "email",
+      label: "Outbound email",
+      ok: !!env.SMTP_HOST,
+      detail: "Invitations and password resets are delivered by SMTP.",
+      remediation: "Configure SMTP_HOST, SMTP_USER, SMTP_PASS and SMTP_FROM.",
+    },
+    {
+      key: "smtp_tls",
+      label: "SMTP certificate validation",
+      ok: !env.SMTP_ALLOW_SELF_SIGNED,
+      detail: "SMTP server certificates are verified.",
+      remediation: "Unset SMTP_ALLOW_SELF_SIGNED unless using an internal relay with a self-signed cert.",
+    },
+    {
+      key: "ai_sovereignty",
+      label: "Data sovereignty (AI)",
+      ok: env.AI_MODE !== "cloud",
+      detail:
+        env.AI_MODE === "off"
+          ? "AI assistant disabled — no lab data leaves this deployment."
+          : "AI assistant runs against a local model — no lab data leaves this deployment.",
+      remediation:
+        "AI_MODE=cloud sends sample, notebook and protocol data to the Anthropic API. " +
+        "Set AI_MODE=local (with LOCAL_AI_BASE_URL) or AI_MODE=off for full sovereignty.",
+    },
+  ];
+}

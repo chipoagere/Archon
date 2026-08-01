@@ -107,6 +107,9 @@ export function UploadSopDialog({
     if (sopType === "file" && selectedFile) {
       const formData = new FormData();
       formData.append("file", selectedFile);
+      // Scopes the upload to this organization so the download route can
+      // authorise reads of the stored file.
+      formData.append("orgSlug", orgSlug);
       try {
         const res = await fetch("/api/upload", { method: "POST", body: formData });
         const data = await res.json();

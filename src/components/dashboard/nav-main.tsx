@@ -27,6 +27,11 @@ import {
   IconPencil,
   IconThermometer,
   IconKey,
+  IconCertificate,
+  IconAlertTriangle,
+  IconSchool,
+  IconRuler,
+  IconLock,
 } from "@tabler/icons-react";
 import {
   SidebarGroup,
@@ -120,13 +125,13 @@ export function NavMain({ projects }: { projects: Project[] }) {
             href={`/${slug}/eln/templates`}
             icon={IconBookmarks}
             label="Templates"
-            isActive={pathname?.includes("/eln/templates")}
+            isActive={!!pathname?.includes("/eln/templates")}
           />
           <NavItem
             href={`/${slug}/eln/archives`}
             icon={IconArchive}
             label="Archives"
-            isActive={pathname?.includes("/eln/archives")}
+            isActive={!!pathname?.includes("/eln/archives")}
           />
         </SidebarMenu>
       </SidebarGroup>
@@ -139,25 +144,25 @@ export function NavMain({ projects }: { projects: Project[] }) {
             href={`/${slug}/samples`}
             icon={IconFlask}
             label="Samples"
-            isActive={pathname?.includes("/samples")}
+            isActive={!!pathname?.includes("/samples")}
           />
           <NavItem
             href={`/${slug}/protocols`}
             icon={IconClipboardList}
             label="Protocols"
-            isActive={pathname?.includes("/protocols")}
+            isActive={!!pathname?.includes("/protocols")}
           />
           <NavItem
             href={`/${slug}/sops`}
             icon={IconFileText}
             label="SOPs"
-            isActive={pathname?.includes("/sops")}
+            isActive={!!pathname?.includes("/sops")}
           />
           <NavItem
             href={`/${slug}/research/datasets`}
             icon={IconDatabase}
             label="Datasets"
-            isActive={pathname?.includes("/research/datasets")}
+            isActive={!!pathname?.includes("/research/datasets")}
           />
         </SidebarMenu>
       </SidebarGroup>
@@ -170,7 +175,7 @@ export function NavMain({ projects }: { projects: Project[] }) {
             href={`/${slug}/monitoring`}
             icon={IconThermometer}
             label="Real-time Data"
-            isActive={pathname?.includes("/monitoring")}
+            isActive={!!pathname?.includes("/monitoring")}
           />
         </SidebarMenu>
       </SidebarGroup>
@@ -183,25 +188,25 @@ export function NavMain({ projects }: { projects: Project[] }) {
             href={`/${slug}/inventory/stockroom`}
             icon={IconPackage}
             label="Stock Room"
-            isActive={pathname?.includes("/inventory/stockroom")}
+            isActive={!!pathname?.includes("/inventory/stockroom")}
           />
           <NavItem
             href={`/${slug}/inventory/equipment`}
             icon={IconTool}
             label="Equipment"
-            isActive={pathname?.includes("/inventory/equipment")}
+            isActive={!!pathname?.includes("/inventory/equipment")}
           />
           <NavItem
             href={`/${slug}/inventory/suppliers`}
             icon={IconTruckDelivery}
             label="Suppliers"
-            isActive={pathname?.includes("/inventory/suppliers")}
+            isActive={!!pathname?.includes("/inventory/suppliers")}
           />
           <NavItem
             href={`/${slug}/inventory/specimen-archive`}
             icon={IconArchive}
             label="Specimen Archive"
-            isActive={pathname?.includes("/inventory/specimen-archive")}
+            isActive={!!pathname?.includes("/inventory/specimen-archive")}
           />
         </SidebarMenu>
       </SidebarGroup>
@@ -226,7 +231,7 @@ export function NavMain({ projects }: { projects: Project[] }) {
                 <SidebarMenuItem key={item.id}>
                   <SidebarMenuButton
                     asChild
-                    isActive={pathname?.includes(`/projects/${item.id}`)}
+                    isActive={!!pathname?.includes(`/projects/${item.id}`)}
                   >
                     <Link href={`/${slug}/projects/${item.id}`}>
                       <IconFolder className="shrink-0 text-muted-foreground" />
@@ -305,6 +310,37 @@ export function NavMain({ projects }: { projects: Project[] }) {
         </SidebarMenu>
       </SidebarGroup>
 
+      {/* Quality & accreditation */}
+      <SidebarGroup>
+        <SidebarGroupLabel>Quality</SidebarGroupLabel>
+        <SidebarMenu>
+          <NavItem
+            href={`/${slug}/accreditation`}
+            icon={IconCertificate}
+            label="Accreditation"
+            isActive={!!pathname?.includes("/accreditation")}
+          />
+          <NavItem
+            href={`/${slug}/quality/nonconformities`}
+            icon={IconAlertTriangle}
+            label="Nonconformities"
+            isActive={!!pathname?.includes("/quality/nonconformities")}
+          />
+          <NavItem
+            href={`/${slug}/quality/competency`}
+            icon={IconSchool}
+            label="Competency"
+            isActive={!!pathname?.includes("/quality/competency")}
+          />
+          <NavItem
+            href={`/${slug}/quality/calibration`}
+            icon={IconRuler}
+            label="Calibration"
+            isActive={!!pathname?.includes("/quality/calibration")}
+          />
+        </SidebarMenu>
+      </SidebarGroup>
+
       {/* Administration */}
       <SidebarGroup>
         <SidebarGroupLabel>Administration</SidebarGroupLabel>
@@ -313,14 +349,24 @@ export function NavMain({ projects }: { projects: Project[] }) {
             href={`/${slug}/compliance`}
             icon={IconShieldCheck}
             label="Compliance"
-            isActive={pathname?.includes("/compliance")}
+            isActive={!!pathname?.includes("/compliance")}
           />
           {isAdmin && (
             <NavItem
               href={`/${slug}/audit`}
               icon={IconHistory}
               label="Audit Log"
-              isActive={pathname?.includes("/audit")}
+              isActive={
+                !!pathname?.includes("/audit") && !pathname.includes("/audit/integrity")
+              }
+            />
+          )}
+          {isAdmin && (
+            <NavItem
+              href={`/${slug}/audit/integrity`}
+              icon={IconLock}
+              label="Trail Integrity"
+              isActive={!!pathname?.includes("/audit/integrity")}
             />
           )}
           {isAdmin && (
@@ -328,7 +374,7 @@ export function NavMain({ projects }: { projects: Project[] }) {
               href={`/${slug}/settings/api-keys`}
               icon={IconKey}
               label="API Keys"
-              isActive={pathname?.includes("/settings/api-keys")}
+              isActive={!!pathname?.includes("/settings/api-keys")}
             />
           )}
           {isAdmin && (
@@ -337,9 +383,9 @@ export function NavMain({ projects }: { projects: Project[] }) {
               icon={IconSettings}
               label="Settings"
               isActive={
-                pathname?.includes("/settings") &&
-                !pathname?.includes("/settings/integrations") &&
-                !pathname?.includes("/settings/api-keys")
+                !!pathname?.includes("/settings") &&
+                !pathname.includes("/settings/integrations") &&
+                !pathname.includes("/settings/api-keys")
               }
             />
           )}

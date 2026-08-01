@@ -39,6 +39,8 @@ const Editor = dynamic(
   { ssr: false }
 );
 import { MetadataPanel } from "@/components/eln/metadata-panel";
+import { FinalizeNotebookDialog } from "@/src/components/eln/finalize-notebook-dialog";
+import { TreeView, type TreeDataItem } from "@/components/tree-view";
 import { cn } from "@/src/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -124,7 +126,7 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
   const [selectedProjectId] = React.useState(initialProjectId || "");
   const [activeEntry, setActiveEntry] = React.useState<Notebook | null>(null);
   const [editorContent, setEditorContent] = React.useState<SerializedEditorState | null>(null);
-  const [showFinalizeConfirm, setShowFinalizeConfirm] = React.useState(false);
+  const [showSignDialog, setShowSignDialog] = React.useState(false);
   
   const [date, setDate] = React.useState<Date | undefined>(new Date());
   const [title, setTitle] = React.useState("Welcome to Archon");
@@ -300,20 +302,22 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
       }
   };
 
-  const doFinalize = async () => {
+  // Reopening a finalized entry is an administrator override; it is audited as
+  // such server-side. Finalizing goes through the signature dialog instead.
+  const doReopen = async () => {
       if (!activeEntry) return;
-      const newStatus = isFinalized ? "DRAFT" : "FINALIZED";
       const result = await updateNotebookAction(activeEntry.id, {
-          status: newStatus as "DRAFT" | "FINALIZED",
+          status: "DRAFT",
           orgSlug,
-          content: editorContent ? JSON.stringify(editorContent) : undefined
       });
       if (result.success) {
-          setIsFinalized(!isFinalized);
+          setIsFinalized(false);
           const updated = result.data as Notebook;
           setNotebooks(notebooks.map(n => n.id === activeEntry.id ? updated : n));
           setActiveEntry(updated);
-          toast.success(isFinalized ? "Entry unlocked" : "Entry finalized successfully");
+          toast.success("Entry reopened", {
+              description: "This override has been recorded in the audit trail.",
+          });
       } else {
           toast.error((result as any).error || "Failed to update entry");
       }
@@ -321,9 +325,16 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
 
   const handleFinalize = () => {
       if (!activeEntry) return;
-      // Unlocking doesn't need a warning — only finalizing does
-      if (isFinalized) { doFinalize(); return; }
-      setShowFinalizeConfirm(true);
+      if (isFinalized) { doReopen(); return; }
+      setShowSignDialog(true);
+  };
+
+  const handleSigned = () => {
+      setIsFinalized(true);
+      setActiveEntry(prev => prev ? { ...prev, status: "FINALIZED" } as Notebook : prev);
+      setNotebooks(notebooks.map(n =>
+          n.id === activeEntry?.id ? { ...n, status: "FINALIZED" } as Notebook : n
+      ));
   };
 
   const leftPanelRef = React.useRef<ImperativePanelHandle>(null);
@@ -339,22 +350,17 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
     <div className="h-full w-full bg-background overflow-hidden">
       <HeaderActions isSaving={isSaving} onSave={handleSave} onFinalize={handleFinalize} />
 
-      <AlertDialog open={showFinalizeConfirm} onOpenChange={setShowFinalizeConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Finalize this notebook entry?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Finalizing will lock this entry and generate a tamper-evident record. You will not be able to edit it afterwards. This action should only be taken when the entry is complete and verified.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setShowFinalizeConfirm(false); doFinalize(); }}>
-              Yes, Finalize Entry
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {activeEntry && (
+        <FinalizeNotebookDialog
+          open={showSignDialog}
+          onOpenChange={setShowSignDialog}
+          orgSlug={orgSlug}
+          notebookId={activeEntry.id}
+          notebookTitle={title}
+          content={editorContent ? JSON.stringify(editorContent) : undefined}
+          onFinalized={handleSigned}
+        />
+      )}
       <ResizablePanelGroup direction="horizontal">
         <ResizablePanel
           ref={leftPanelRef}
