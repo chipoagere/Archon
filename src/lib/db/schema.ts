@@ -10,6 +10,8 @@ import {
   pgEnum,
   uniqueIndex,
   unique,
+  bigserial,
+  real,
 } from "drizzle-orm/pg-core";
 
 // Enums
@@ -232,19 +234,53 @@ export const attachment = pgTable("attachment", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const auditLog = pgTable("audit_log", {
-  id: text("id").primaryKey(),
-  userId: text("user_id")
-    .references(() => user.id)
-    .notNull(),
-  action: text("action").notNull(),
-  resourceType: text("resource_type").notNull(),
-  resourceId: text("resource_id").notNull(),
-  metadata: jsonb("metadata").$type<Record<string, any>>().default({}),
-  ipAddress: text("ip_address"),
-  userAgent: text("user_agent"),
-  timestamp: timestamp("timestamp").defaultNow().notNull(),
-});
+/**
+ * Tamper-evident audit trail.
+ *
+ * Each row is chained to the previous row *for the same organization* via
+ * SHA-256: `hash = SHA256(prevHash || canonical(record))`. Altering or deleting
+ * any historical row breaks every subsequent hash, which the verification
+ * endpoint detects and reports.
+ *
+ * Required by FDA 21 CFR Part 11 §11.10(e) (secure, computer-generated,
+ * time-stamped audit trails) and ISO/IEC 17025 §7.5 (technical records).
+ *
+ * `seq` gives a global total order that does not depend on clock accuracy.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "restrict",
+    }),
+    userId: text("user_id")
+      .references(() => user.id)
+      .notNull(),
+    action: text("action").notNull(),
+    resourceType: text("resource_type").notNull(),
+    resourceId: text("resource_id").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    timestamp: timestamp("timestamp").defaultNow().notNull(),
+
+    /** Hash of the preceding entry for this organization. Null for the first. */
+    previousHash: text("previous_hash"),
+    /** SHA-256 over the canonical serialization of this entry. */
+    entryHash: text("entry_hash"),
+    /** Position of this entry within its organization's chain, from 1. */
+    chainIndex: integer("chain_index"),
+  },
+  (table) => [
+    index("auditLog_organizationId_idx").on(table.organizationId),
+    index("auditLog_userId_idx").on(table.userId),
+    index("auditLog_timestamp_idx").on(table.timestamp),
+    index("auditLog_resource_idx").on(table.resourceType, table.resourceId),
+    uniqueIndex("auditLog_org_chainIndex_idx").on(table.organizationId, table.chainIndex),
+  ],
+);
 
 // =========================================
 // Sample Pipeline Tables
@@ -1407,6 +1443,14 @@ export const equipment = pgTable("equipment", {
   purchaseDate: timestamp("purchase_date"),
   lastMaintenanceDate: timestamp("last_maintenance_date"),
   nextMaintenanceDate: timestamp("next_maintenance_date"),
+
+  // Calibration — ISO/IEC 17025 section 6.4.
+  // Equipment whose measurements affect reported results must be calibrated on
+  // a defined interval, with traceability to a reference standard.
+  requiresCalibration: boolean("requires_calibration").default(false).notNull(),
+  calibrationIntervalMonths: integer("calibration_interval_months"),
+  lastCalibrationDate: timestamp("last_calibration_date"),
+  nextCalibrationDate: timestamp("next_calibration_date"),
   organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
   createdBy: text("created_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -1719,3 +1763,574 @@ export const projectEquipmentUsageRelations = relations(projectEquipmentUsage, (
     references: [user.id],
   }),
 }));
+
+// =========================================
+// Accreditation & Data Integrity
+//
+// These tables implement the controls that regulated laboratories are audited
+// against. Clause references are to ISO/IEC 17025:2017 and FDA 21 CFR Part 11.
+// =========================================
+
+export const signatureMeaningEnum = pgEnum("signature_meaning", [
+  "AUTHORSHIP",
+  "REVIEW",
+  "APPROVAL",
+  "VERIFICATION",
+  "RESPONSIBILITY",
+  "WITNESS",
+]);
+
+/**
+ * Electronic signature — 21 CFR Part 11 sections 11.50 and 11.70.
+ *
+ * A compliant signature binds four things to the record: who signed, what the
+ * signature means, when it was executed, and a cryptographic digest of the
+ * exact record content at signing time. `contentHash` is what allows the
+ * signature to detect later modification of the signed record.
+ *
+ * Re-authentication is mandatory: `signingMethod` records how identity was
+ * re-established at the moment of signing, never merely "had a session".
+ */
+export const electronicSignature = pgTable(
+  "electronic_signature",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    resourceType: text("resource_type").notNull(),
+    resourceId: text("resource_id").notNull(),
+
+    userId: text("user_id").notNull().references(() => user.id),
+    // Denormalised so the signature stays legible if the user is later renamed.
+    signerName: text("signer_name").notNull(),
+    signerEmail: text("signer_email").notNull(),
+    signerRole: text("signer_role").notNull(),
+
+    meaning: signatureMeaningEnum("meaning").notNull(),
+    // Free-text statement the signer affirmed, shown verbatim in the audit pack.
+    statement: text("statement").notNull(),
+    reason: text("reason"),
+
+    // SHA-256 of the record content as it existed when signed.
+    contentHash: text("content_hash").notNull(),
+    signingMethod: text("signing_method").default("password").notNull(),
+
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    signedAt: timestamp("signed_at").defaultNow().notNull(),
+
+    // Signatures are never deleted; they are invalidated with an explicit reason.
+    invalidatedAt: timestamp("invalidated_at"),
+    invalidatedBy: text("invalidated_by").references(() => user.id),
+    invalidationReason: text("invalidation_reason"),
+  },
+  (table) => [
+    index("electronicSignature_organizationId_idx").on(table.organizationId),
+    index("electronicSignature_resource_idx").on(table.resourceType, table.resourceId),
+    index("electronicSignature_userId_idx").on(table.userId),
+  ],
+);
+
+// Nonconformity and CAPA — ISO/IEC 17025 section 7.10 (nonconforming work) and
+// section 8.7 (corrective action). Assessors examine this register first; an
+// empty CAPA register is itself a finding.
+
+export const nonconformitySeverityEnum = pgEnum("nonconformity_severity", [
+  "OBSERVATION",
+  "MINOR",
+  "MAJOR",
+  "CRITICAL",
+]);
+
+export const nonconformityStatusEnum = pgEnum("nonconformity_status", [
+  "OPEN",
+  "INVESTIGATING",
+  "ACTION_PLANNED",
+  "ACTION_IN_PROGRESS",
+  "PENDING_VERIFICATION",
+  "CLOSED",
+  "CANCELLED",
+]);
+
+export const nonconformitySourceEnum = pgEnum("nonconformity_source", [
+  "INTERNAL_AUDIT",
+  "EXTERNAL_AUDIT",
+  "CUSTOMER_COMPLAINT",
+  "STAFF_REPORT",
+  "EQUIPMENT_FAILURE",
+  "PROFICIENCY_TESTING",
+  "MANAGEMENT_REVIEW",
+  "DEVIATION",
+  "OTHER",
+]);
+
+export const nonconformity = pgTable(
+  "nonconformity",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // Human-readable register number, e.g. "NC-2026-014".
+    reference: text("reference").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+
+    severity: nonconformitySeverityEnum("severity").default("MINOR").notNull(),
+    status: nonconformityStatusEnum("status").default("OPEN").notNull(),
+    source: nonconformitySourceEnum("source").default("STAFF_REPORT").notNull(),
+
+    // Optional link to the thing that went wrong.
+    relatedResourceType: text("related_resource_type"),
+    relatedResourceId: text("related_resource_id"),
+    // Clause keys this nonconformity breaches, e.g. ["17025-6.4", "17025-7.7"].
+    affectedRequirements: jsonb("affected_requirements").$type<string[]>().default([]).notNull(),
+
+    immediateAction: text("immediate_action"),
+    rootCause: text("root_cause"),
+    rootCauseMethod: text("root_cause_method"),
+
+    detectedAt: timestamp("detected_at").defaultNow().notNull(),
+    dueAt: timestamp("due_at"),
+    closedAt: timestamp("closed_at"),
+
+    reportedBy: text("reported_by").references(() => user.id),
+    assignedTo: text("assigned_to").references(() => user.id),
+
+    // Effectiveness review — section 8.7.3 requires verifying the action worked.
+    effectivenessVerified: boolean("effectiveness_verified").default(false).notNull(),
+    effectivenessNotes: text("effectiveness_notes"),
+    verifiedBy: text("verified_by").references(() => user.id),
+    verifiedAt: timestamp("verified_at"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("nonconformity_organizationId_idx").on(table.organizationId),
+    index("nonconformity_status_idx").on(table.status),
+    unique("nonconformity_org_reference_unique").on(table.organizationId, table.reference),
+  ],
+);
+
+export const capaActionStatusEnum = pgEnum("capa_action_status", [
+  "PLANNED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+export const capaAction = pgTable(
+  "capa_action",
+  {
+    id: text("id").primaryKey(),
+    nonconformityId: text("nonconformity_id")
+      .notNull()
+      .references(() => nonconformity.id, { onDelete: "cascade" }),
+    // "CORRECTION" fixes this instance; "CORRECTIVE" prevents recurrence.
+    actionType: text("action_type").default("CORRECTIVE").notNull(),
+    description: text("description").notNull(),
+    status: capaActionStatusEnum("status").default("PLANNED").notNull(),
+    assignedTo: text("assigned_to").references(() => user.id),
+    dueAt: timestamp("due_at"),
+    completedAt: timestamp("completed_at"),
+    completionNotes: text("completion_notes"),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("capaAction_nonconformityId_idx").on(table.nonconformityId)],
+);
+
+// Personnel competency — ISO/IEC 17025 section 6.2. The lab must demonstrate
+// that each person performing a given activity is authorised and competent.
+
+export const competencyStatusEnum = pgEnum("competency_status", [
+  "NOT_STARTED",
+  "IN_TRAINING",
+  "COMPETENT",
+  "EXPIRED",
+  "SUSPENDED",
+]);
+
+// A named capability the lab authorises people to perform.
+export const competency = pgTable(
+  "competency",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    category: text("category"),
+    // Linked SOPs that define the method for this competency.
+    requiredSopIds: jsonb("required_sop_ids").$type<string[]>().default([]).notNull(),
+    // Months until a granted competency expires. Null means it does not expire.
+    revalidationMonths: integer("revalidation_months"),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [index("competency_organizationId_idx").on(table.organizationId)],
+);
+
+// One person's authorisation status against one competency.
+export const competencyRecord = pgTable(
+  "competency_record",
+  {
+    id: text("id").primaryKey(),
+    competencyId: text("competency_id")
+      .notNull()
+      .references(() => competency.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    status: competencyStatusEnum("status").default("NOT_STARTED").notNull(),
+
+    trainingCompletedAt: timestamp("training_completed_at"),
+    assessedAt: timestamp("assessed_at"),
+    // Who signed off that this person is competent — must not be the person.
+    assessedBy: text("assessed_by").references(() => user.id),
+    assessmentNotes: text("assessment_notes"),
+    evidenceUrl: text("evidence_url"),
+
+    validUntil: timestamp("valid_until"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("competencyRecord_organizationId_idx").on(table.organizationId),
+    index("competencyRecord_userId_idx").on(table.userId),
+    unique("competencyRecord_competency_user_unique").on(table.competencyId, table.userId),
+  ],
+);
+
+// Equipment calibration — ISO/IEC 17025 section 6.4. Distinct from maintenance:
+// calibration establishes metrological traceability to a reference standard.
+
+export const calibrationResultEnum = pgEnum("calibration_result", [
+  "PASS",
+  "PASS_WITH_ADJUSTMENT",
+  "FAIL",
+  "LIMITED_USE",
+]);
+
+export const calibrationRecord = pgTable(
+  "calibration_record",
+  {
+    id: text("id").primaryKey(),
+    equipmentId: text("equipment_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    performedAt: timestamp("performed_at").defaultNow().notNull(),
+    nextDueAt: timestamp("next_due_at"),
+    result: calibrationResultEnum("result").default("PASS").notNull(),
+
+    // Who performed it — an external body, or an internal user.
+    performedByUserId: text("performed_by_user_id").references(() => user.id),
+    performedByExternal: text("performed_by_external"),
+    // Accreditation number of the calibrating body — the traceability link.
+    certificateNumber: text("certificate_number"),
+    certificateUrl: text("certificate_url"),
+    // Reference standard used, establishing traceability to SI units.
+    traceableTo: text("traceable_to"),
+
+    measurementUncertainty: text("measurement_uncertainty"),
+    toleranceSpec: text("tolerance_spec"),
+    asFoundCondition: text("as_found_condition"),
+    asLeftCondition: text("as_left_condition"),
+    notes: text("notes"),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("calibrationRecord_equipmentId_idx").on(table.equipmentId),
+    index("calibrationRecord_organizationId_idx").on(table.organizationId),
+    index("calibrationRecord_nextDueAt_idx").on(table.nextDueAt),
+  ],
+);
+
+// Accreditation evidence packs — the export an assessor is handed.
+
+export const evidencePack = pgTable(
+  "evidence_pack",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    frameworkId: text("framework_id").references(() => complianceFramework.id, {
+      onDelete: "set null",
+    }),
+    frameworkName: text("framework_name").notNull(),
+    title: text("title").notNull(),
+
+    periodStart: timestamp("period_start"),
+    periodEnd: timestamp("period_end"),
+
+    // Readiness percentage at time of generation.
+    readinessScore: real("readiness_score"),
+    // Denormalised counts so the pack stays meaningful after data changes.
+    summary: jsonb("summary").$type<Record<string, unknown>>().default({}).notNull(),
+    // SHA-256 of the generated document, so the pack is verifiable later.
+    contentHash: text("content_hash").notNull(),
+    // Audit chain head at generation time — proves what the trail looked like.
+    auditChainHead: text("audit_chain_head"),
+    auditChainIndex: integer("audit_chain_index"),
+
+    generatedBy: text("generated_by").references(() => user.id),
+    generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  },
+  (table) => [index("evidencePack_organizationId_idx").on(table.organizationId)],
+);
+
+export const electronicSignatureRelations = relations(electronicSignature, ({ one }) => ({
+  organization: one(organization, {
+    fields: [electronicSignature.organizationId],
+    references: [organization.id],
+  }),
+  user: one(user, {
+    fields: [electronicSignature.userId],
+    references: [user.id],
+  }),
+}));
+
+export const nonconformityRelations = relations(nonconformity, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [nonconformity.organizationId],
+    references: [organization.id],
+  }),
+  reporter: one(user, {
+    fields: [nonconformity.reportedBy],
+    references: [user.id],
+    relationName: "nonconformityReporter",
+  }),
+  assignee: one(user, {
+    fields: [nonconformity.assignedTo],
+    references: [user.id],
+    relationName: "nonconformityAssignee",
+  }),
+  verifier: one(user, {
+    fields: [nonconformity.verifiedBy],
+    references: [user.id],
+    relationName: "nonconformityVerifier",
+  }),
+  actions: many(capaAction),
+}));
+
+export const capaActionRelations = relations(capaAction, ({ one }) => ({
+  nonconformity: one(nonconformity, {
+    fields: [capaAction.nonconformityId],
+    references: [nonconformity.id],
+  }),
+  assignee: one(user, {
+    fields: [capaAction.assignedTo],
+    references: [user.id],
+  }),
+}));
+
+export const competencyRelations = relations(competency, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [competency.organizationId],
+    references: [organization.id],
+  }),
+  records: many(competencyRecord),
+}));
+
+export const competencyRecordRelations = relations(competencyRecord, ({ one }) => ({
+  competency: one(competency, {
+    fields: [competencyRecord.competencyId],
+    references: [competency.id],
+  }),
+  user: one(user, {
+    fields: [competencyRecord.userId],
+    references: [user.id],
+    relationName: "competencyHolder",
+  }),
+  assessor: one(user, {
+    fields: [competencyRecord.assessedBy],
+    references: [user.id],
+    relationName: "competencyAssessor",
+  }),
+}));
+
+export const calibrationRecordRelations = relations(calibrationRecord, ({ one }) => ({
+  equipment: one(equipment, {
+    fields: [calibrationRecord.equipmentId],
+    references: [equipment.id],
+  }),
+  performer: one(user, {
+    fields: [calibrationRecord.performedByUserId],
+    references: [user.id],
+  }),
+}));
+
+export const evidencePackRelations = relations(evidencePack, ({ one }) => ({
+  organization: one(organization, {
+    fields: [evidencePack.organizationId],
+    references: [organization.id],
+  }),
+  generator: one(user, {
+    fields: [evidencePack.generatedBy],
+    references: [user.id],
+  }),
+}));
+
+// =========================================
+// Licensing
+// =========================================
+
+/**
+ * The licence installed on this deployment for a given organization.
+ *
+ * The token itself is the source of truth — the denormalised columns beside it
+ * exist so the billing page and entitlement checks do not have to verify a
+ * signature on every request. They are refreshed from the token whenever it is
+ * installed, and the token is re-verified on a cache miss.
+ */
+export const licence = pgTable(
+  "licence",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** The signed Ed25519 token, exactly as issued. */
+    token: text("token").notNull(),
+
+    // Denormalised from the verified payload.
+    tier: text("tier").notNull(),
+    features: jsonb("features").$type<string[]>().default([]).notNull(),
+    issuedAt: timestamp("issued_at").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    /** Invoice number, purchase order, or provider subscription id. */
+    reference: text("reference"),
+    note: text("note"),
+
+    /** How this licence arrived: "manual" | "paddle" | "stripe". */
+    source: text("source").default("manual").notNull(),
+
+    installedBy: text("installed_by").references(() => user.id),
+    installedAt: timestamp("installed_at").defaultNow().notNull(),
+    revokedAt: timestamp("revoked_at"),
+    revokedReason: text("revoked_reason"),
+  },
+  (table) => [
+    index("licence_organizationId_idx").on(table.organizationId),
+    index("licence_expiresAt_idx").on(table.expiresAt),
+  ],
+);
+
+/**
+ * Billing subscription, when payment came through a provider rather than an
+ * invoice. Kept separate from `licence` because a licence outlives the
+ * subscription that produced it — a customer who cancels keeps their licence
+ * until it expires.
+ */
+export const subscription = pgTable(
+  "subscription",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    provider: text("provider").notNull(), // "paddle" | "stripe"
+    providerCustomerId: text("provider_customer_id"),
+    providerSubscriptionId: text("provider_subscription_id").notNull(),
+
+    tier: text("tier").notNull(),
+    status: text("status").notNull(), // active | past_due | cancelled | paused
+    currency: text("currency"),
+    amountCents: integer("amount_cents"),
+    interval: text("interval"), // month | year
+
+    currentPeriodEnd: timestamp("current_period_end"),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false).notNull(),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("subscription_organizationId_idx").on(table.organizationId),
+    unique("subscription_provider_id_unique").on(table.provider, table.providerSubscriptionId),
+  ],
+);
+
+/**
+ * First-run onboarding progress, per user per organization.
+ *
+ * Held server-side rather than in localStorage so that a user who signs in on a
+ * second machine is not shown the tour again, and so completion rates are
+ * measurable.
+ */
+export const onboardingProgress = pgTable(
+  "onboarding_progress",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** Step keys the user has completed, e.g. ["create_project", "first_entry"]. */
+    completedSteps: jsonb("completed_steps").$type<string[]>().default([]).notNull(),
+    /** Set when the user finishes or explicitly dismisses the guide. */
+    dismissedAt: timestamp("dismissed_at"),
+    completedAt: timestamp("completed_at"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    unique("onboardingProgress_user_org_unique").on(table.userId, table.organizationId),
+  ],
+);
+
+export const licenceRelations = relations(licence, ({ one }) => ({
+  organization: one(organization, {
+    fields: [licence.organizationId],
+    references: [organization.id],
+  }),
+  installer: one(user, {
+    fields: [licence.installedBy],
+    references: [user.id],
+  }),
+}));
+
+export const subscriptionRelations = relations(subscription, ({ one }) => ({
+  organization: one(organization, {
+    fields: [subscription.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export const onboardingProgressRelations = relations(onboardingProgress, ({ one }) => ({
+  user: one(user, { fields: [onboardingProgress.userId], references: [user.id] }),
+  organization: one(organization, {
+    fields: [onboardingProgress.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export type Licence = typeof licence.$inferSelect;
+export type Subscription = typeof subscription.$inferSelect;
+export type OnboardingProgress = typeof onboardingProgress.$inferSelect;
+
+// Convenience type exports for the accreditation layer.
+export type ElectronicSignature = typeof electronicSignature.$inferSelect;
+export type Nonconformity = typeof nonconformity.$inferSelect;
+export type CapaAction = typeof capaAction.$inferSelect;
+export type Competency = typeof competency.$inferSelect;
+export type CompetencyRecord = typeof competencyRecord.$inferSelect;
+export type CalibrationRecord = typeof calibrationRecord.$inferSelect;
+export type EvidencePack = typeof evidencePack.$inferSelect;

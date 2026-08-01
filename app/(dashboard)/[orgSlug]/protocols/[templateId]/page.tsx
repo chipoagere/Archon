@@ -1,8 +1,7 @@
-import { notFound, redirect } from "next/navigation";
-import { getSession } from "@/src/lib/auth/get-session";
-import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
+import { notFound } from "next/navigation";
 import { getProtocolTemplate } from "@/src/lib/db/queries/protocol-templates";
 import { TemplateEditor } from "@/src/components/protocols/template-editor";
+import { guardOrg, guardResource } from "@/src/lib/auth/page-guard";
 
 export default async function ProtocolTemplatePage({
   params,
@@ -10,22 +9,14 @@ export default async function ProtocolTemplatePage({
   params: Promise<{ orgSlug: string; templateId: string }>;
 }) {
   const { orgSlug, templateId } = await params;
-  const session = await getSession();
 
-  if (!session) redirect("/login");
-
-  const organization = await getOrganizationBySlug(orgSlug);
-  if (!organization) notFound();
-
-  // "new" means create new template
+  // "new" is the create route — only organization membership is required.
   if (templateId === "new") {
-    return (
-      <TemplateEditor
-        organizationId={organization.id}
-        orgSlug={orgSlug}
-      />
-    );
+    const ctx = await guardOrg(orgSlug);
+    return <TemplateEditor organizationId={ctx.organizationId} orgSlug={orgSlug} />;
   }
+
+  const ctx = await guardResource("protocolTemplate", templateId, orgSlug);
 
   const template = await getProtocolTemplate(templateId);
   if (!template) notFound();
@@ -33,7 +24,7 @@ export default async function ProtocolTemplatePage({
   return (
     <TemplateEditor
       template={template}
-      organizationId={organization.id}
+      organizationId={ctx.organizationId}
       orgSlug={orgSlug}
     />
   );

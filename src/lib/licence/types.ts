@@ -1,0 +1,183 @@
+/**
+ * Licensing model.
+ *
+ * Archon is sold to laboratories that self-host, often behind a firewall and
+ * sometimes with no internet access at all. A licence therefore cannot be a
+ * server call — it is an **offline-verifiable signed token**.
+ *
+ *   Sarah's issuer  →  signs with an Ed25519 private key
+ *   Customer's app  →  verifies with the bundled public key
+ *
+ * Consequences that matter commercially:
+ *
+ *   - An air-gapped deployment works. No phone-home, which would contradict
+ *     the data-sovereignty guarantee the product is sold on.
+ *   - Invoice-paid customers work identically to card-paid ones. The licence is
+ *     issued by hand from the admin page; no payment provider is involved.
+ *   - Expiry is intrinsic. A lapsed licence degrades to Community rather than
+ *     locking anyone out of their own records.
+ */
+
+export type Tier = "community" | "professional" | "accredited";
+
+/**
+ * Capability flags. Gate on these, never on the tier name — it keeps
+ * one-off arrangements (a pilot, a discounted grant-funded lab) possible
+ * without inventing a new tier.
+ */
+export const FEATURES = {
+  /** Audit chain verification UI and chain-head export. */
+  INTEGRITY: "integrity",
+  /** Accreditation readiness dashboard. */
+  ACCREDITATION: "accreditation",
+  /** Assessor evidence pack generation. */
+  EVIDENCE_PACKS: "evidence_packs",
+  /** Nonconformity/CAPA, competency matrix, calibration schedule. */
+  QUALITY: "quality",
+  /** REST API v1 and outbound webhooks. */
+  API: "api",
+  /** IQ/OQ/PQ validation documentation pack. */
+  VALIDATION_PACK: "validation_pack",
+  /** Named support contact and assessor preparation. */
+  PRIORITY_SUPPORT: "priority_support",
+} as const;
+
+export type Feature = (typeof FEATURES)[keyof typeof FEATURES];
+
+/**
+ * Tier → capability mapping.
+ *
+ * Two deliberate decisions here:
+ *
+ * 1. **Audit-chain hashing and electronic signatures are NOT gated.** They are
+ *    absent from this map entirely, so every deployment gets them. Notebook
+ *    finalization requires a signature, so paywalling signatures would break
+ *    the free tier's central workflow — and more importantly, we do not sell
+ *    a weaker guarantee about a laboratory's own data. What is paid for is the
+ *    ability to *demonstrate* integrity to an assessor, not to have it.
+ *
+ * 2. **No seat limits at any tier.** Seat caps push laboratories into shared
+ *    logins, shared logins destroy attribution, and attribution is the product.
+ *    Pricing is per laboratory.
+ */
+export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
+  community: [],
+  professional: [
+    FEATURES.INTEGRITY,
+    FEATURES.ACCREDITATION,
+    FEATURES.EVIDENCE_PACKS,
+    FEATURES.QUALITY,
+    FEATURES.API,
+  ],
+  accredited: [
+    FEATURES.INTEGRITY,
+    FEATURES.ACCREDITATION,
+    FEATURES.EVIDENCE_PACKS,
+    FEATURES.QUALITY,
+    FEATURES.API,
+    FEATURES.VALIDATION_PACK,
+    FEATURES.PRIORITY_SUPPORT,
+  ],
+};
+
+export const TIER_LABELS: Record<Tier, string> = {
+  community: "Community",
+  professional: "Professional",
+  accredited: "Accredited",
+};
+
+export const TIER_ORDER: Record<Tier, number> = {
+  community: 0,
+  professional: 1,
+  accredited: 2,
+};
+
+/** Human-readable description of what each capability unlocks, used by the paywall. */
+export const FEATURE_DESCRIPTIONS: Record<Feature, { title: string; blurb: string }> = {
+  [FEATURES.INTEGRITY]: {
+    title: "Audit trail verification",
+    blurb:
+      "Re-verify the full hash chain on demand and export the chain head, so you can demonstrate to an assessor that no record has been altered.",
+  },
+  [FEATURES.ACCREDITATION]: {
+    title: "Accreditation readiness",
+    blurb:
+      "Continuous, clause-by-clause assessment against ISO/IEC 17025, 21 CFR Part 11, GLP, ALCOA+ and more — derived from your live data, not a questionnaire.",
+  },
+  [FEATURES.EVIDENCE_PACKS]: {
+    title: "Assessor evidence packs",
+    blurb:
+      "Generate a complete, dated, hash-sealed evidence document covering integrity, competency, calibration, controlled documents and nonconformities in one click.",
+  },
+  [FEATURES.QUALITY]: {
+    title: "Quality management",
+    blurb:
+      "Nonconformity and CAPA register with enforced effectiveness review, personnel competency matrix with automatic expiry, and equipment calibration scheduling.",
+  },
+  [FEATURES.API]: {
+    title: "API and webhooks",
+    blurb:
+      "Versioned REST API with scoped keys and HMAC-signed outbound webhooks, for integrating instruments and downstream systems.",
+  },
+  [FEATURES.VALIDATION_PACK]: {
+    title: "Validation pack (IQ/OQ/PQ)",
+    blurb:
+      "Installation, operational and performance qualification protocols for this deployment — the documentation a regulated buyer is required to hold.",
+  },
+  [FEATURES.PRIORITY_SUPPORT]: {
+    title: "Named support",
+    blurb: "A named support contact and direct assistance preparing for assessment.",
+  },
+};
+
+/**
+ * The signed payload. Field names are short because the token is pasted by hand
+ * by some customers; keeping it compact keeps it manageable.
+ */
+export interface LicencePayload {
+  /** Format version, so verification can reject anything it does not understand. */
+  v: 1;
+  /** Organization id this licence is bound to, or "*" for any org in the deployment. */
+  org: string;
+  /** Laboratory name, shown in the UI so a mis-issued licence is obvious. */
+  name: string;
+  tier: Tier;
+  /** Explicit capability grants. Normally derived from the tier, but overridable. */
+  features: Feature[];
+  /** Unix seconds. */
+  iat: number;
+  /** Unix seconds. Licences always expire — perpetual licences are a support trap. */
+  exp: number;
+  /** Invoice number, purchase order, or payment-provider subscription id. */
+  ref?: string;
+  /** Free-text note carried into the billing page, e.g. "Grant-funded pilot". */
+  note?: string;
+}
+
+export interface Entitlements {
+  tier: Tier;
+  features: readonly Feature[];
+  /** Null when running unlicensed on the Community tier. */
+  expiresAt: Date | null;
+  /** True once past expiry — capabilities have dropped back to Community. */
+  expired: boolean;
+  /** Set when the licence expires within 30 days, to drive a renewal prompt. */
+  expiringSoon: boolean;
+  organizationName: string | null;
+  reference: string | null;
+}
+
+/** What an unlicensed deployment gets. Never an error state — it is a real product. */
+export const COMMUNITY_ENTITLEMENTS: Entitlements = {
+  tier: "community",
+  features: TIER_FEATURES.community,
+  expiresAt: null,
+  expired: false,
+  expiringSoon: false,
+  organizationName: null,
+  reference: null,
+};
+
+export function hasFeature(entitlements: Entitlements, feature: Feature): boolean {
+  return entitlements.features.includes(feature);
+}

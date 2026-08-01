@@ -4,11 +4,11 @@ import { getProjectSamples } from "@/src/lib/db/queries/samples";
 import { getOrganizationWorkflows } from "@/src/lib/db/queries/workflows";
 import { getMembersByOrg } from "@/src/lib/db/queries/members";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { notFound, redirect } from "next/navigation";
-import { getSession } from "@/src/lib/auth/get-session";
+import { notFound } from "next/navigation";
 import { ProjectHubView } from "@/src/components/projects/project-hub-view";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { fetchGitHubRepoAction } from "@/src/lib/actions/integrations";
+import { guardResource } from "@/src/lib/auth/page-guard";
 
 export default async function ProjectPage({
   params,
@@ -16,11 +16,9 @@ export default async function ProjectPage({
   params: Promise<{ orgSlug: string; projectId: string }>;
 }) {
   const { orgSlug, projectId } = await params;
-  const session = await getSession();
 
-  if (!session) {
-    redirect("/login");
-  }
+  // Membership of `orgSlug` plus proof that this project belongs to it.
+  const ctx = await guardResource("project", projectId, orgSlug);
 
   const [project, organization] = await Promise.all([
     getProjectById(projectId),
@@ -34,6 +32,7 @@ export default async function ProjectPage({
     action: "VIEW",
     resourceType: "PROJECT",
     resourceId: projectId,
+    organizationId: ctx.organizationId,
     metadata: { name: project.name },
   });
 

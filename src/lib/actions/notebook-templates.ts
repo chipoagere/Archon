@@ -66,7 +66,7 @@ export async function saveAsTemplateAction(notebookId: string, orgSlug: string) 
   }
 }
 
-export async function useTemplateAction(templateId: string, orgSlug: string) {
+export async function applyTemplateAction(templateId: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 

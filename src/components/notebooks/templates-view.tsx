@@ -59,7 +59,7 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import {
   createTemplateAction,
-  useTemplateAction,
+  applyTemplateAction,
   deleteTemplateAction,
 } from "@/src/lib/actions/notebook-templates";
 import type { Notebook, Project, User } from "@/src/types";
@@ -219,7 +219,7 @@ export function TemplatesView({
   }, [templates, search]);
 
   const handleUse = async (id: string) => {
-    const result = await useTemplateAction(id, orgSlug);
+    const result = await applyTemplateAction(id, orgSlug);
     if (result.success) {
       toast.success("Notebook created from template");
     } else {

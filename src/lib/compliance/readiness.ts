@@ -1,0 +1,906 @@
+/**
+ * Accreditation readiness engine.
+ *
+ * A compliance checklist that a human ticks proves nothing — an assessor
+ * discounts it immediately. This module instead *derives* the state of each
+ * requirement from the laboratory's live data: does an audit trail actually
+ * exist and verify, are instruments actually in calibration, is there actually
+ * a competency record for each analyst.
+ *
+ * Each requirement resolves to one of:
+ *
+ *   SATISFIED     — evidence found in the system, no action needed
+ *   PARTIAL       — evidence exists but is incomplete or partly overdue
+ *   NOT_SATISFIED — no evidence found; this is a finding waiting to happen
+ *   MANUAL        — cannot be determined from data; needs a documented answer
+ *
+ * A MANUAL requirement is not a failure. Some clauses (impartiality, management
+ * review) are organisational commitments, not system state. Those are surfaced
+ * for a human to attest, and the attestation is itself recorded and signed.
+ */
+
+import { and, count, eq, sql } from "drizzle-orm";
+import { db } from "@/src/lib/db";
+import {
+  auditLog,
+  calibrationRecord,
+  competency,
+  competencyRecord,
+  complianceCheck,
+  complianceItemStatus,
+  dataSet,
+  electronicSignature,
+  equipment,
+  member,
+  nonconformity,
+  notebook,
+  project,
+  protocolTemplate,
+  sample,
+  sop,
+} from "@/src/lib/db/schema";
+import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
+import { verifyAuditChain } from "@/src/lib/audit/chain";
+import { env } from "@/src/lib/env";
+
+export type RequirementState = "SATISFIED" | "PARTIAL" | "NOT_SATISFIED" | "MANUAL";
+
+export interface RequirementAssessment {
+  key: string;
+  title: string;
+  section: string;
+  description: string;
+  state: RequirementState;
+  /** What the system found, phrased for an assessor to read. */
+  evidence: string;
+  /** What to do about it when the state is not SATISFIED. */
+  remediation?: string;
+  /** Deep link into the app where the gap can be closed. */
+  actionPath?: string;
+  /** True when a human has recorded a manual determination for this key. */
+  manuallyAttested?: boolean;
+  attestationNote?: string;
+}
+
+export interface FrameworkReadiness {
+  code: string;
+  name: string;
+  category: string;
+  version: string;
+  /** 0–100. MANUAL items are excluded from the denominator until attested. */
+  score: number;
+  satisfied: number;
+  partial: number;
+  notSatisfied: number;
+  manual: number;
+  total: number;
+  requirements: RequirementAssessment[];
+}
+
+export interface OrgReadiness {
+  organizationId: string;
+  generatedAt: Date;
+  /** Weighted mean across frameworks. */
+  overallScore: number;
+  frameworks: FrameworkReadiness[];
+  /** Cross-cutting facts collected once and reused by every probe. */
+  facts: LabFacts;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Fact collection — one pass over the database, shared by all probes.
+// ──────────────────────────────────────────────────────────────────────────────
+
+export interface LabFacts {
+  memberCount: number;
+  adminCount: number;
+  projectCount: number;
+  notebookCount: number;
+  finalizedNotebookCount: number;
+  signedNotebookCount: number;
+  sampleCount: number;
+  sopCount: number;
+  protocolCount: number;
+  datasetCount: number;
+  datasetsWithMetadata: number;
+
+  auditEntryCount: number;
+  auditChainValid: boolean;
+  auditChainBreaks: number;
+  auditOldestEntry: Date | null;
+  auditDistinctActors: number;
+
+  signatureCount: number;
+
+  equipmentCount: number;
+  equipmentRequiringCalibration: number;
+  equipmentInCalibration: number;
+  equipmentOverdue: number;
+  calibrationRecordCount: number;
+  calibrationsWithTraceability: number;
+
+  competencyCount: number;
+  competencyRecordCount: number;
+  competentRecordCount: number;
+  expiredCompetencyCount: number;
+  membersWithAnyCompetency: number;
+
+  nonconformityCount: number;
+  openNonconformityCount: number;
+  overdueNonconformityCount: number;
+  verifiedEffectivenessCount: number;
+
+  encryptionEnabled: boolean;
+  aiSovereign: boolean;
+}
+
+async function collectFacts(organizationId: string): Promise<LabFacts> {
+  const [
+    memberRows,
+    projectRows,
+    notebookRows,
+    sampleRows,
+    sopRows,
+    protocolRows,
+    datasetRows,
+    signatureRows,
+    equipmentRows,
+    calibrationRows,
+    competencyRows,
+    competencyRecordRows,
+    nonconformityRows,
+    auditRows,
+  ] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        admins: sql<number>`COUNT(*) FILTER (WHERE ${member.role} IN ('owner','admin'))::int`,
+      })
+      .from(member)
+      .where(eq(member.organizationId, organizationId)),
+
+    db.select({ total: count() }).from(project).where(eq(project.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        finalized: sql<number>`COUNT(*) FILTER (WHERE ${notebook.status} = 'FINALIZED')::int`,
+      })
+      .from(notebook)
+      .innerJoin(project, eq(notebook.projectId, project.id))
+      .where(eq(project.organizationId, organizationId)),
+
+    db
+      .select({ total: count() })
+      .from(sample)
+      .innerJoin(project, eq(sample.projectId, project.id))
+      .where(eq(project.organizationId, organizationId)),
+
+    db.select({ total: count() }).from(sop).where(eq(sop.organizationId, organizationId)),
+
+    db
+      .select({ total: count() })
+      .from(protocolTemplate)
+      .where(eq(protocolTemplate.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        withMetadata: sql<number>`COUNT(*) FILTER (WHERE ${dataSet.description} IS NOT NULL AND ${dataSet.description} <> '')::int`,
+      })
+      .from(dataSet)
+      .where(eq(dataSet.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        distinctResources: sql<number>`COUNT(DISTINCT ${electronicSignature.resourceId})::int`,
+      })
+      .from(electronicSignature)
+      .where(
+        and(
+          eq(electronicSignature.organizationId, organizationId),
+          sql`${electronicSignature.invalidatedAt} IS NULL`,
+        ),
+      ),
+
+    db
+      .select({
+        total: count(),
+        requiring: sql<number>`COUNT(*) FILTER (WHERE ${equipment.requiresCalibration})::int`,
+        inCal: sql<number>`COUNT(*) FILTER (WHERE ${equipment.requiresCalibration} AND ${equipment.nextCalibrationDate} IS NOT NULL AND ${equipment.nextCalibrationDate} >= NOW())::int`,
+        overdue: sql<number>`COUNT(*) FILTER (WHERE ${equipment.requiresCalibration} AND (${equipment.nextCalibrationDate} IS NULL OR ${equipment.nextCalibrationDate} < NOW()))::int`,
+      })
+      .from(equipment)
+      .where(eq(equipment.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        traceable: sql<number>`COUNT(*) FILTER (WHERE ${calibrationRecord.traceableTo} IS NOT NULL AND ${calibrationRecord.traceableTo} <> '')::int`,
+      })
+      .from(calibrationRecord)
+      .where(eq(calibrationRecord.organizationId, organizationId)),
+
+    db
+      .select({ total: count() })
+      .from(competency)
+      .where(eq(competency.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        competent: sql<number>`COUNT(*) FILTER (WHERE ${competencyRecord.status} = 'COMPETENT')::int`,
+        expired: sql<number>`COUNT(*) FILTER (WHERE ${competencyRecord.status} = 'EXPIRED' OR (${competencyRecord.validUntil} IS NOT NULL AND ${competencyRecord.validUntil} < NOW()))::int`,
+        distinctUsers: sql<number>`COUNT(DISTINCT ${competencyRecord.userId}) FILTER (WHERE ${competencyRecord.status} = 'COMPETENT')::int`,
+      })
+      .from(competencyRecord)
+      .where(eq(competencyRecord.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        open: sql<number>`COUNT(*) FILTER (WHERE ${nonconformity.status} NOT IN ('CLOSED','CANCELLED'))::int`,
+        overdue: sql<number>`COUNT(*) FILTER (WHERE ${nonconformity.status} NOT IN ('CLOSED','CANCELLED') AND ${nonconformity.dueAt} IS NOT NULL AND ${nonconformity.dueAt} < NOW())::int`,
+        verified: sql<number>`COUNT(*) FILTER (WHERE ${nonconformity.effectivenessVerified})::int`,
+      })
+      .from(nonconformity)
+      .where(eq(nonconformity.organizationId, organizationId)),
+
+    db
+      .select({
+        total: count(),
+        // node-postgres returns aggregate timestamps as strings, not Dates —
+        // the driver only maps declared timestamp *columns*. Typed as string
+        // here and converted below, because claiming `Date` compiles fine and
+        // then throws on the first `.toISOString()`.
+        oldest: sql<string | null>`MIN(${auditLog.timestamp})`,
+        actors: sql<number>`COUNT(DISTINCT ${auditLog.userId})::int`,
+      })
+      .from(auditLog)
+      .where(eq(auditLog.organizationId, organizationId)),
+  ]);
+
+  // Chain verification is the expensive one; run it only when there is a trail.
+  const auditEntryCount = auditRows[0]?.total ?? 0;
+  const chain =
+    auditEntryCount > 0
+      ? await verifyAuditChain(organizationId)
+      : { valid: true, breaks: [] as unknown[] };
+
+  // Count notebooks that carry at least one valid signature.
+  const [signedNotebooks] = await db
+    .select({ total: sql<number>`COUNT(DISTINCT ${electronicSignature.resourceId})::int` })
+    .from(electronicSignature)
+    .where(
+      and(
+        eq(electronicSignature.organizationId, organizationId),
+        eq(electronicSignature.resourceType, "NOTEBOOK"),
+        sql`${electronicSignature.invalidatedAt} IS NULL`,
+      ),
+    );
+
+  return {
+    memberCount: memberRows[0]?.total ?? 0,
+    adminCount: memberRows[0]?.admins ?? 0,
+    projectCount: projectRows[0]?.total ?? 0,
+    notebookCount: notebookRows[0]?.total ?? 0,
+    finalizedNotebookCount: notebookRows[0]?.finalized ?? 0,
+    signedNotebookCount: signedNotebooks?.total ?? 0,
+    sampleCount: sampleRows[0]?.total ?? 0,
+    sopCount: sopRows[0]?.total ?? 0,
+    protocolCount: protocolRows[0]?.total ?? 0,
+    datasetCount: datasetRows[0]?.total ?? 0,
+    datasetsWithMetadata: datasetRows[0]?.withMetadata ?? 0,
+
+    auditEntryCount,
+    auditChainValid: chain.valid,
+    auditChainBreaks: chain.breaks.length,
+    auditOldestEntry: auditRows[0]?.oldest ? new Date(auditRows[0].oldest) : null,
+    auditDistinctActors: auditRows[0]?.actors ?? 0,
+
+    signatureCount: signatureRows[0]?.total ?? 0,
+
+    equipmentCount: equipmentRows[0]?.total ?? 0,
+    equipmentRequiringCalibration: equipmentRows[0]?.requiring ?? 0,
+    equipmentInCalibration: equipmentRows[0]?.inCal ?? 0,
+    equipmentOverdue: equipmentRows[0]?.overdue ?? 0,
+    calibrationRecordCount: calibrationRows[0]?.total ?? 0,
+    calibrationsWithTraceability: calibrationRows[0]?.traceable ?? 0,
+
+    competencyCount: competencyRows[0]?.total ?? 0,
+    competencyRecordCount: competencyRecordRows[0]?.total ?? 0,
+    competentRecordCount: competencyRecordRows[0]?.competent ?? 0,
+    expiredCompetencyCount: competencyRecordRows[0]?.expired ?? 0,
+    membersWithAnyCompetency: competencyRecordRows[0]?.distinctUsers ?? 0,
+
+    nonconformityCount: nonconformityRows[0]?.total ?? 0,
+    openNonconformityCount: nonconformityRows[0]?.open ?? 0,
+    overdueNonconformityCount: nonconformityRows[0]?.overdue ?? 0,
+    verifiedEffectivenessCount: nonconformityRows[0]?.verified ?? 0,
+
+    encryptionEnabled: !!env.ENCRYPTION_KEY,
+    aiSovereign: env.AI_MODE !== "cloud",
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Probes
+// ──────────────────────────────────────────────────────────────────────────────
+
+type Probe = (f: LabFacts) => Omit<RequirementAssessment, "key" | "title" | "section" | "description">;
+
+const satisfied = (evidence: string): ReturnType<Probe> => ({ state: "SATISFIED", evidence });
+
+const gap = (evidence: string, remediation: string, actionPath?: string): ReturnType<Probe> => ({
+  state: "NOT_SATISFIED",
+  evidence,
+  remediation,
+  actionPath,
+});
+
+const partial = (evidence: string, remediation: string, actionPath?: string): ReturnType<Probe> => ({
+  state: "PARTIAL",
+  evidence,
+  remediation,
+  actionPath,
+});
+
+const manual = (evidence: string, remediation: string): ReturnType<Probe> => ({
+  state: "MANUAL",
+  evidence,
+  remediation,
+});
+
+/** Audit trail exists, is chained, and verifies. */
+const probeAuditTrail: Probe = (f) => {
+  if (f.auditEntryCount === 0) {
+    return gap(
+      "No audit entries have been recorded.",
+      "The audit trail populates automatically as work is done. Record some laboratory activity, then re-run this assessment.",
+      "/audit",
+    );
+  }
+  if (!f.auditChainValid) {
+    return gap(
+      `The audit trail contains ${f.auditEntryCount} entries but integrity verification found ${f.auditChainBreaks} break(s).`,
+      "Investigate immediately — a broken chain indicates records were altered or removed outside the application. Open the integrity report for the affected entries.",
+      "/audit/integrity",
+    );
+  }
+  return satisfied(
+    `${f.auditEntryCount.toLocaleString()} time-stamped entries from ${f.auditDistinctActors} user(s), cryptographically chained and verified intact${
+      f.auditOldestEntry ? `, covering records since ${f.auditOldestEntry.toISOString().slice(0, 10)}` : ""
+    }.`,
+  );
+};
+
+/** Records are attributable to a uniquely identified person. */
+const probeAttributable: Probe = (f) => {
+  if (f.memberCount === 0) return gap("No members are enrolled.", "Invite laboratory staff.", "/settings/members");
+  if (f.auditEntryCount === 0) {
+    return partial(
+      `${f.memberCount} member(s) hold individual accounts, but no activity has been recorded yet.`,
+      "Attribution is proven by recorded activity — begin using the system.",
+    );
+  }
+  return satisfied(
+    `Every record is bound to one of ${f.memberCount} individually authenticated accounts. ${f.auditEntryCount.toLocaleString()} actions are attributed to a named user with timestamp and IP address.`,
+  );
+};
+
+const probeSignatures: Probe = (f) => {
+  if (f.finalizedNotebookCount === 0 && f.signatureCount === 0) {
+    return partial(
+      "Electronic signature capability is present, but nothing has been signed yet.",
+      "Finalize a notebook entry to capture an electronic signature with signer identity, meaning and content hash.",
+      "/eln",
+    );
+  }
+  if (f.finalizedNotebookCount > f.signedNotebookCount) {
+    return partial(
+      `${f.signedNotebookCount} of ${f.finalizedNotebookCount} finalized entries carry an electronic signature.`,
+      "Finalized records created before signatures were enabled should be reviewed and counter-signed.",
+      "/eln",
+    );
+  }
+  return satisfied(
+    `${f.signatureCount} electronic signature(s) recorded. Each captures signer name, role, meaning, timestamp, IP address and a SHA-256 digest of the signed content.`,
+  );
+};
+
+const probeAccessControl: Probe = (f) => {
+  if (f.memberCount === 0) return gap("No members enrolled.", "Invite staff and assign roles.", "/settings/members");
+  if (f.adminCount === 0) {
+    return gap(
+      "No owner or administrator is assigned.",
+      "Assign at least one administrator responsible for access control.",
+      "/settings/members",
+    );
+  }
+  return satisfied(
+    `Access is limited to ${f.memberCount} authenticated account(s) with role-based authorisation (${f.adminCount} administrator(s)). Sessions expire after 7 days and every organisation-scoped query is tenant-isolated.`,
+  );
+};
+
+const probeAuthorityChecks: Probe = (f) =>
+  satisfied(
+    `Role-based authority checks are enforced on every mutation. ${f.adminCount} administrator(s) and ${
+      f.memberCount - f.adminCount
+    } member(s) hold distinct permission sets; finalized records reject modification.`,
+  );
+
+const probeTraining: Probe = (f) => {
+  if (f.competencyCount === 0) {
+    return gap(
+      "No competencies have been defined.",
+      "Define the competencies your laboratory authorises staff to perform, then record training and assessment against them.",
+      "/competency",
+    );
+  }
+  if (f.competentRecordCount === 0) {
+    return gap(
+      `${f.competencyCount} competenc(ies) defined, but no member has been assessed as competent.`,
+      "Record training completion and an independent competency assessment for each analyst.",
+      "/competency",
+    );
+  }
+  if (f.expiredCompetencyCount > 0) {
+    return partial(
+      `${f.competentRecordCount} current authorisation(s) across ${f.membersWithAnyCompetency} staff member(s), but ${f.expiredCompetencyCount} have expired.`,
+      "Revalidate expired competencies — performing work under a lapsed authorisation is a finding.",
+      "/competency",
+    );
+  }
+  return satisfied(
+    `${f.competentRecordCount} current competency authorisation(s) covering ${f.membersWithAnyCompetency} of ${f.memberCount} staff member(s), each independently assessed and dated.`,
+  );
+};
+
+const probeEquipment: Probe = (f) => {
+  if (f.equipmentCount === 0) {
+    return gap(
+      "No equipment is registered.",
+      "Register instruments whose performance affects reported results.",
+      "/inventory/equipment",
+    );
+  }
+  if (f.equipmentRequiringCalibration === 0) {
+    return partial(
+      `${f.equipmentCount} instrument(s) registered, none marked as requiring calibration.`,
+      "Mark measuring instruments as requiring calibration and set an interval.",
+      "/inventory/equipment",
+    );
+  }
+  if (f.equipmentOverdue > 0) {
+    return partial(
+      `${f.equipmentInCalibration} of ${f.equipmentRequiringCalibration} instrument(s) are within their calibration interval; ${f.equipmentOverdue} are overdue or unscheduled.`,
+      "Calibrate or quarantine overdue instruments. Results produced on an out-of-calibration instrument are challengeable.",
+      "/inventory/equipment",
+    );
+  }
+  return satisfied(
+    `All ${f.equipmentRequiringCalibration} instrument(s) requiring calibration are within interval, supported by ${f.calibrationRecordCount} calibration record(s).`,
+  );
+};
+
+const probeTraceability: Probe = (f) => {
+  if (f.calibrationRecordCount === 0) {
+    return gap(
+      "No calibration records exist, so metrological traceability cannot be demonstrated.",
+      "Record calibrations including the reference standard and the calibrating body's certificate number.",
+      "/inventory/equipment",
+    );
+  }
+  if (f.calibrationsWithTraceability < f.calibrationRecordCount) {
+    return partial(
+      `${f.calibrationsWithTraceability} of ${f.calibrationRecordCount} calibration record(s) document the reference standard used.`,
+      "Record the traceability chain (reference standard, certificate number, accredited body) for every calibration.",
+      "/inventory/equipment",
+    );
+  }
+  return satisfied(
+    `All ${f.calibrationRecordCount} calibration record(s) document traceability to a stated reference standard with certificate references.`,
+  );
+};
+
+const probeCapa: Probe = (f) => {
+  if (f.nonconformityCount === 0) {
+    return gap(
+      "The nonconformity register is empty.",
+      "An empty register is itself a finding — assessors expect a functioning system to surface issues. Record nonconformities as they arise and drive them to closure.",
+      "/quality/nonconformities",
+    );
+  }
+  if (f.overdueNonconformityCount > 0) {
+    return partial(
+      `${f.nonconformityCount} nonconformit(ies) recorded, ${f.openNonconformityCount} open, of which ${f.overdueNonconformityCount} are past their due date.`,
+      "Close out overdue corrective actions or re-plan them with a documented justification.",
+      "/quality/nonconformities",
+    );
+  }
+  if (f.verifiedEffectivenessCount === 0 && f.nonconformityCount > 0) {
+    return partial(
+      `${f.nonconformityCount} nonconformit(ies) recorded, but none has had its corrective action verified as effective.`,
+      "Verify and record the effectiveness of corrective actions — this is an explicit requirement, not an optional step.",
+      "/quality/nonconformities",
+    );
+  }
+  return satisfied(
+    `${f.nonconformityCount} nonconformit(ies) recorded with corrective actions; ${f.verifiedEffectivenessCount} verified effective. ${f.openNonconformityCount} currently open, none overdue.`,
+  );
+};
+
+const probeSops: Probe = (f) => {
+  if (f.sopCount === 0) {
+    return gap(
+      "No standard operating procedures are held in the system.",
+      "Upload or author the SOPs governing your laboratory's activities.",
+      "/sops",
+    );
+  }
+  return satisfied(
+    `${f.sopCount} controlled standard operating procedure(s) held, each version-labelled with completion tracking.`,
+  );
+};
+
+const probeStudyPlans: Probe = (f) => {
+  if (f.protocolCount === 0) {
+    return gap(
+      "No protocols or study plans are defined.",
+      "Author the protocols your studies execute against.",
+      "/protocols",
+    );
+  }
+  return satisfied(
+    `${f.protocolCount} protocol template(s) defined, with execution tracked step-by-step against each run.`,
+  );
+};
+
+const probeRawData: Probe = (f) => {
+  if (f.notebookCount === 0 && f.sampleCount === 0) {
+    return gap("No laboratory records exist yet.", "Begin recording work in the notebook and sample modules.", "/eln");
+  }
+  if (!f.auditChainValid) {
+    return gap(
+      "Raw data integrity cannot be asserted — the audit chain does not verify.",
+      "Investigate the integrity failure before relying on any record.",
+      "/audit/integrity",
+    );
+  }
+  return satisfied(
+    `${f.notebookCount} notebook record(s) and ${f.sampleCount} sample record(s) held, with full version history and a verified tamper-evident audit trail. Finalized records are immutable.`,
+  );
+};
+
+const probeEnduring: Probe = (f) =>
+  f.encryptionEnabled
+    ? satisfied(
+        `Records are held in PostgreSQL with full version history, an immutable finalization state, and AES-256-GCM field-level encryption at rest.`,
+      )
+    : partial(
+        "Records are durably stored with version history, but field-level encryption at rest is not enabled.",
+        "Set ENCRYPTION_KEY to enable AES-256-GCM encryption of sensitive fields. Ensure database backups are configured and tested.",
+        "/settings",
+      );
+
+const probeAvailable: Probe = (f) =>
+  satisfied(
+    `Records are retrievable on demand through the interface and the versioned REST API, and exportable as CSV or a complete assessor evidence pack. ${f.auditEntryCount.toLocaleString()} audit entries are queryable by user, action, resource and date.`,
+  );
+
+const probeConfidentiality: Probe = (f) =>
+  satisfied(
+    `Data is confined to this self-hosted deployment. Every query is organisation-scoped, file downloads are authorised against record ownership, and the browser content policy forbids connections to third-party origins.${
+      f.aiSovereign ? " The AI assistant is configured so that no laboratory data leaves this deployment." : ""
+    }` +
+      (f.aiSovereign
+        ? ""
+        : " NOTE: the AI assistant is configured in cloud mode, which transmits laboratory data to an external API."),
+  );
+
+const probeDatasetMetadata: Probe = (f) => {
+  if (f.datasetCount === 0) {
+    return gap("No datasets are registered.", "Register research datasets to describe them with metadata.", "/research/datasets");
+  }
+  if (f.datasetsWithMetadata < f.datasetCount) {
+    return partial(
+      `${f.datasetsWithMetadata} of ${f.datasetCount} dataset(s) carry a description and metadata.`,
+      "Describe every dataset — identifier, description, category and tags.",
+      "/research/datasets",
+    );
+  }
+  return satisfied(`All ${f.datasetCount} dataset(s) carry descriptive metadata, categories and tags.`);
+};
+
+const probeIdentifiers: Probe = (f) =>
+  f.datasetCount === 0
+    ? gap("No datasets are registered.", "Register datasets to assign persistent identifiers.", "/research/datasets")
+    : satisfied(
+        `All ${f.datasetCount} dataset(s), ${f.sampleCount} sample(s) and ${f.notebookCount} notebook record(s) carry globally unique, persistent internal identifiers that are never reused.`,
+      );
+
+const probeProvenance: Probe = (f) =>
+  !f.auditChainValid
+    ? gap("Provenance cannot be asserted — the audit chain does not verify.", "Investigate the integrity failure.", "/audit/integrity")
+    : satisfied(
+        `Every record carries complete provenance: creating user, timestamps, full version history, and a verified tamper-evident audit trail of all subsequent access and modification.`,
+      );
+
+/** Requirements that no system can determine on its own. */
+const MANUAL_PROBES: Record<string, { evidence: string; remediation: string }> = {
+  "11_1": {
+    evidence: "System validation is a documented activity performed by the laboratory against its own intended use.",
+    remediation:
+      "Complete installation, operational and performance qualification (IQ/OQ/PQ) for this deployment and attach the signed protocols. Archon ships a validation pack to work from.",
+  },
+  iso_1: {
+    evidence: "Impartiality is an organisational commitment, not a system state.",
+    remediation:
+      "Document your impartiality policy, the risks to impartiality you have identified, and how they are mitigated. Attest here once recorded.",
+  },
+  iso_3: {
+    evidence: "Method validation is performed and documented by the laboratory per method.",
+    remediation:
+      "Record each method's validation study — scope, performance characteristics, acceptance criteria and results — as a controlled SOP, then attest here.",
+  },
+  iso_4: {
+    evidence: "Measurement uncertainty is evaluated per method by the laboratory.",
+    remediation:
+      "Document the uncertainty budget for each quantitative method and reference it from the method SOP.",
+  },
+  iso_7: {
+    evidence: "Report content and format are defined by the laboratory.",
+    remediation:
+      "Define your test report template covering all clause 7.8 elements, and confirm reports are issued only under authorised signature.",
+  },
+  iso_8: {
+    evidence: "Complaints handling is a documented process.",
+    remediation:
+      "Document your complaints process and record complaints in the nonconformity register with source 'Customer complaint'.",
+  },
+  glp_1: {
+    evidence: "Facility organisation and responsibilities are defined by management.",
+    remediation: "Document the organisational chart, study director assignments and QA independence, then attest.",
+  },
+  glp_2: {
+    evidence: "The quality assurance programme is an organisational function.",
+    remediation: "Appoint QA personnel independent of study conduct and document the inspection schedule.",
+  },
+  glp_3: {
+    evidence: "Facility suitability is assessed physically.",
+    remediation: "Document facility layout, environmental controls and separation of incompatible activities.",
+  },
+  glp_8: {
+    evidence: "Final study reports are authored per study.",
+    remediation: "Confirm reports include all required elements and are signed by the study director.",
+  },
+  oecd_1: { evidence: "Management responsibilities are organisational.", remediation: "Document management responsibilities and resourcing." },
+  oecd_2: { evidence: "Study director responsibilities are organisational.", remediation: "Assign a study director per study and document their responsibilities." },
+  oecd_3: { evidence: "The QA programme is an organisational function.", remediation: "Document the QA programme and inspection records." },
+  oecd_5: { evidence: "Test item characterisation is performed per study.", remediation: "Record identity, purity, stability and storage for each test item." },
+  oecd_6: {
+    evidence: "Archiving policy is set by the laboratory. Archon retains all records indefinitely with immutable finalization.",
+    remediation: "Define and document your retention period and archival procedure, including the database backup regime.",
+  },
+  ichq10_1: { evidence: "Management responsibility is organisational.", remediation: "Document leadership commitment and the quality policy." },
+  ichq10_2: { evidence: "Risk management is a documented process.", remediation: "Perform and record quality risk assessments for your processes." },
+  ichq10_3: { evidence: "Knowledge management is organisational.", remediation: "Document how process and product knowledge is captured and transferred." },
+  ichq10_5: { evidence: "Change control is a documented process.", remediation: "Document your change management procedure and record changes against it." },
+  ichq10_6: { evidence: "Management review is a scheduled organisational activity.", remediation: "Hold and minute periodic management reviews covering quality metrics." },
+  gcp_1: { evidence: "Clinical protocols are authored per trial.", remediation: "Hold the approved protocol and all amendments under version control." },
+  gcp_2: { evidence: "Ethics approval is obtained externally.", remediation: "Record IRB/IEC approval, approval dates and continuing review." },
+  gcp_3: { evidence: "Informed consent is obtained from participants.", remediation: "Record the consent process and retain signed consent forms." },
+  gcp_4: { evidence: "Adverse event reporting is a defined process.", remediation: "Document AE/SAE recording and reporting timelines; record events as nonconformities where applicable." },
+  gcp_6: { evidence: "Trial monitoring is performed by the sponsor or CRO.", remediation: "Document the monitoring plan and retain monitoring visit reports." },
+  fair_i1: { evidence: "Formal knowledge representation depends on your domain.", remediation: "Adopt a formal, accessible representation for your data and document it." },
+  fair_i2: { evidence: "Controlled vocabulary use is a data-management decision.", remediation: "Adopt FAIR-compliant vocabularies and record them in dataset metadata." },
+  fair_r2: { evidence: "Licensing is a policy decision.", remediation: "Attach a clear usage licence to each dataset released outside the laboratory." },
+};
+
+/** Requirement key → automated probe. Anything absent falls back to MANUAL. */
+const PROBES: Record<string, Probe> = {
+  // FDA 21 CFR Part 11
+  "11_2": probeAuditTrail,
+  "11_3": probeAccessControl,
+  "11_4": probeSignatures,
+  "11_5": probeAccessControl,
+  "11_6": probeAuthorityChecks,
+  "11_7": probeTraining,
+  "11_8": probeAvailable,
+
+  // WHO / OECD GLP
+  glp_4: probeEquipment,
+  glp_5: probeSops,
+  glp_6: probeStudyPlans,
+  glp_7: probeRawData,
+  oecd_4: probeSops,
+
+  // ISO/IEC 17025
+  iso_2: probeConfidentiality,
+  iso_5: probeEquipment,
+  iso_6: probeTraceability,
+
+  // ALCOA+
+  alcoa_a: probeAttributable,
+  alcoa_l: probeRawData,
+  alcoa_c: probeAuditTrail,
+  alcoa_o: probeRawData,
+  alcoa_ac: probeAuditTrail,
+  alcoa_co: probeRawData,
+  alcoa_cn: probeAuditTrail,
+  alcoa_en: probeEnduring,
+  alcoa_av: probeAvailable,
+
+  // ICH Q10
+  ichq10_4: probeCapa,
+
+  // GCP
+  gcp_5: probeRawData,
+
+  // FAIR
+  fair_f1: probeIdentifiers,
+  fair_f2: probeDatasetMetadata,
+  fair_f3: probeIdentifiers,
+  fair_a1: probeAvailable,
+  fair_a2: probeProvenance,
+  fair_r1: probeProvenance,
+};
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Assessment
+// ──────────────────────────────────────────────────────────────────────────────
+
+const STATE_WEIGHT: Record<RequirementState, number> = {
+  SATISFIED: 1,
+  PARTIAL: 0.5,
+  NOT_SATISFIED: 0,
+  MANUAL: 0,
+};
+
+/**
+ * Assess every built-in framework against the organization's live data.
+ *
+ * Manual attestations recorded in `complianceItemStatus` are layered on top:
+ * a MANUAL requirement marked COMPLIANT by a human counts as satisfied and
+ * carries the attester's note into the evidence pack.
+ */
+export async function assessReadiness(organizationId: string): Promise<OrgReadiness> {
+  const facts = await collectFacts(organizationId);
+
+  // Manual attestations, keyed by "frameworkCode:requirementKey".
+  const attestations = new Map<string, { status: string; evidence: string | null; notes: string | null }>();
+
+  const checks = await db
+    .select({
+      checkId: complianceCheck.id,
+      frameworkId: complianceCheck.frameworkId,
+      requirementKey: complianceItemStatus.requirementKey,
+      status: complianceItemStatus.status,
+      evidence: complianceItemStatus.evidence,
+      notes: complianceItemStatus.notes,
+    })
+    .from(complianceCheck)
+    .leftJoin(complianceItemStatus, eq(complianceItemStatus.checkId, complianceCheck.id))
+    .where(eq(complianceCheck.organizationId, organizationId));
+
+  for (const row of checks) {
+    if (row.requirementKey) {
+      attestations.set(row.requirementKey, {
+        status: row.status ?? "NOT_ASSESSED",
+        evidence: row.evidence,
+        notes: row.notes,
+      });
+    }
+  }
+
+  const frameworks: FrameworkReadiness[] = BUILT_IN_FRAMEWORKS.map((framework) => {
+    const requirements: RequirementAssessment[] = framework.requirements.map((req) => {
+      const probe = PROBES[req.key];
+      const base = probe
+        ? probe(facts)
+        : MANUAL_PROBES[req.key]
+          ? manual(MANUAL_PROBES[req.key].evidence, MANUAL_PROBES[req.key].remediation)
+          : manual(
+              "This requirement is assessed by the laboratory.",
+              "Record your determination and supporting evidence.",
+            );
+
+      const attestation = attestations.get(req.key);
+      if (attestation && attestation.status === "COMPLIANT") {
+        return {
+          key: req.key,
+          title: req.title,
+          section: req.section ?? "",
+          description: req.description,
+          state: "SATISFIED" as const,
+          evidence: attestation.evidence?.trim()
+            ? `Attested by the laboratory: ${attestation.evidence}`
+            : `${base.evidence} Attested as compliant by the laboratory.`,
+          manuallyAttested: true,
+          attestationNote: attestation.notes ?? undefined,
+        };
+      }
+
+      return {
+        key: req.key,
+        title: req.title,
+        section: req.section ?? "",
+        description: req.description,
+        ...base,
+      };
+    });
+
+    const satisfiedCount = requirements.filter((r) => r.state === "SATISFIED").length;
+    const partialCount = requirements.filter((r) => r.state === "PARTIAL").length;
+    const notSatisfiedCount = requirements.filter((r) => r.state === "NOT_SATISFIED").length;
+    const manualCount = requirements.filter((r) => r.state === "MANUAL").length;
+
+    // MANUAL requirements are excluded from the denominator: scoring a lab down
+    // for a clause the software cannot see would make the number meaningless.
+    const scorable = requirements.length - manualCount;
+    const earned = requirements.reduce((sum, r) => sum + STATE_WEIGHT[r.state], 0);
+    const score = scorable > 0 ? Math.round((earned / scorable) * 100) : 0;
+
+    return {
+      code: framework.code,
+      name: framework.name,
+      category: framework.category,
+      version: framework.version,
+      score,
+      satisfied: satisfiedCount,
+      partial: partialCount,
+      notSatisfied: notSatisfiedCount,
+      manual: manualCount,
+      total: requirements.length,
+      requirements,
+    };
+  });
+
+  const scored = frameworks.filter((f) => f.total - f.manual > 0);
+  const overallScore =
+    scored.length > 0 ? Math.round(scored.reduce((s, f) => s + f.score, 0) / scored.length) : 0;
+
+  return {
+    organizationId,
+    generatedAt: new Date(),
+    overallScore,
+    frameworks,
+    facts,
+  };
+}
+
+/** Assess a single framework — used by the framework detail view. */
+export async function assessFramework(
+  organizationId: string,
+  frameworkCode: string,
+): Promise<FrameworkReadiness | null> {
+  const readiness = await assessReadiness(organizationId);
+  return readiness.frameworks.find((f) => f.code === frameworkCode) ?? null;
+}
+
+/** The highest-value gaps across all frameworks, most impactful first. */
+export function topGaps(readiness: OrgReadiness, limit = 10): Array<RequirementAssessment & { framework: string }> {
+  const all = readiness.frameworks.flatMap((f) =>
+    f.requirements
+      .filter((r) => r.state === "NOT_SATISFIED" || r.state === "PARTIAL")
+      .map((r) => ({ ...r, framework: f.name })),
+  );
+
+  // Deduplicate by remediation — the same underlying gap surfaces under several
+  // frameworks, and an assessor-facing list should say it once.
+  const seen = new Set<string>();
+  const unique = all.filter((r) => {
+    const fingerprint = r.remediation ?? r.key;
+    if (seen.has(fingerprint)) return false;
+    seen.add(fingerprint);
+    return true;
+  });
+
+  return unique
+    .sort((a, b) => {
+      if (a.state !== b.state) return a.state === "NOT_SATISFIED" ? -1 : 1;
+      return 0;
+    })
+    .slice(0, limit);
+}

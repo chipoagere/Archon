@@ -30,7 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { deleteSampleAction, seedDemoSamplesAction } from "@/src/lib/actions/samples";
+import { deleteSampleAction } from "@/src/lib/actions/samples";
 import { SampleStageBadge } from "./sample-stage-badge";
 import { CreateSampleDialog } from "./create-sample-dialog";
 import { SampleImportDialog } from "./sample-import-dialog";
@@ -50,40 +50,18 @@ function HeaderActions({
   workflows,
   orgSlug,
   orgMembers,
-  organizationId,
-  onSeedComplete,
 }: {
   projectId: string;
   workflows: Workflow[];
   orgSlug: string;
   orgMembers: OrgMember[];
-  organizationId: string;
-  onSeedComplete: (ids: string[]) => void;
 }) {
   const [mounted, setMounted] = React.useState(false);
-  const [isSeeding, setIsSeeding] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   if (!mounted) return null;
 
   const container = document.getElementById("header-actions");
   if (!container) return null;
-
-  const handleSeed = async () => {
-    setIsSeeding(true);
-    try {
-      const result = await seedDemoSamplesAction(orgSlug, organizationId);
-      if (result.success && result.data) {
-        toast.success(`Created ${result.data.created.length} demo samples`);
-        onSeedComplete(result.data.created);
-      } else {
-        toast.error((result as any).error || "Failed to seed samples");
-      }
-    } catch {
-      toast.error("Failed to seed samples");
-    } finally {
-      setIsSeeding(false);
-    }
-  };
 
   return createPortal(
     <div className="flex items-center gap-2">
@@ -93,10 +71,6 @@ function HeaderActions({
           Workflows
         </Button>
       </Link>
-      <Button variant="outline" size="sm" className="h-9 gap-2" onClick={handleSeed} disabled={isSeeding}>
-        <IconDatabase className="h-4 w-4" />
-        {isSeeding ? "Seeding..." : "Seed Demo"}
-      </Button>
       <SampleImportDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug}>
         <Button variant="outline" size="sm" className="h-9 gap-2">
           <IconUpload className="h-4 w-4" />
@@ -305,8 +279,6 @@ export function SampleListView({
         workflows={workflows}
         orgSlug={orgSlug}
         orgMembers={orgMembers}
-        organizationId={organizationId}
-        onSeedComplete={() => window.location.reload()}
       />
 
       <div className="space-y-1">

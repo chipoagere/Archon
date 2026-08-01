@@ -22,6 +22,8 @@
  */
 
 import { randomUUID } from "crypto";
+import nodemailer, { type Transporter } from "nodemailer";
+import { env } from "@/src/lib/env";
 
 interface SendEmailOptions {
   to: string;
@@ -30,34 +32,61 @@ interface SendEmailOptions {
   text?: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getTransporter(): Promise<any | null> {
-  if (!process.env.SMTP_HOST) return null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const nodemailer = require("nodemailer");
-    return nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: parseInt(process.env.SMTP_PORT || "587"),
-      secure: process.env.SMTP_SECURE === "true",
-      auth: process.env.SMTP_USER
-        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-        : undefined,
-      tls: { rejectUnauthorized: false },
-    });
-  } catch {
+/**
+ * Escape untrusted values before interpolating them into email HTML.
+ * Organisation names, user names and roles are all user-supplied.
+ */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+let _transporter: Transporter | null | undefined;
+
+function getTransporter(): Transporter | null {
+  if (_transporter !== undefined) return _transporter;
+
+  if (!env.SMTP_HOST) {
+    _transporter = null;
     return null;
   }
+
+  _transporter = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT,
+    secure: env.SMTP_SECURE,
+    auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
+    // Certificate validation stays on unless an operator explicitly opts out
+    // for an internal relay. Disabling it by default would expose every
+    // invitation and password-reset token to an on-path attacker.
+    tls: { rejectUnauthorized: !env.SMTP_ALLOW_SELF_SIGNED },
+  });
+
+  return _transporter;
 }
 
 export async function sendEmail(opts: SendEmailOptions): Promise<{ ok: boolean; error?: string }> {
-  const from = process.env.SMTP_FROM || `Archon <noreply@archon.lab>`;
-  const transporter = await getTransporter();
+  const from = env.SMTP_FROM;
+  const transporter = getTransporter();
 
   if (!transporter) {
-    console.log(`\n📧 [EMAIL - No SMTP configured] To: ${opts.to}`);
+    // In production a missing SMTP configuration is a real failure: invitations
+    // and password resets silently vanish. Report it rather than pretending.
+    if (env.isProduction) {
+      console.error(
+        `[Archon] Cannot send "${opts.subject}" to ${opts.to}: SMTP is not configured. ` +
+          `Set SMTP_HOST, SMTP_USER, SMTP_PASS and SMTP_FROM.`,
+      );
+      return { ok: false, error: "Email delivery is not configured on this server." };
+    }
+
+    console.log(`\n[EMAIL — no SMTP configured, development only] To: ${opts.to}`);
     console.log(`   Subject: ${opts.subject}`);
-    console.log(`   Preview: ${opts.text?.slice(0, 200) ?? "(html only)"}\n`);
+    console.log(`   ${opts.text?.replace(/\n/g, "\n   ") ?? "(html only)"}\n`);
     return { ok: true };
   }
 
@@ -74,7 +103,7 @@ export async function sendEmail(opts: SendEmailOptions): Promise<{ ok: boolean; 
       text: opts.text,
       messageId: `<${randomUUID()}@${fromDomain}>`,
       headers: {
-        "List-Unsubscribe": `<mailto:${process.env.SMTP_USER ?? "noreply@" + fromDomain}?subject=unsubscribe>`,
+        "List-Unsubscribe": `<mailto:${env.SMTP_USER ?? "noreply@" + fromDomain}?subject=unsubscribe>`,
         "X-Mailer": "Archon ELN",
         "X-Priority": "3",
         "Importance": "Normal",
@@ -94,7 +123,11 @@ export function invitationEmailHtml(opts: {
   inviteUrl: string;
   expiresAt: Date;
 }): { html: string; text: string } {
-  const { inviterName, orgName, role, inviteUrl, expiresAt } = opts;
+  const inviterName = escapeHtml(opts.inviterName);
+  const orgName = escapeHtml(opts.orgName);
+  const role = escapeHtml(opts.role);
+  const inviteUrl = encodeURI(opts.inviteUrl);
+  const { expiresAt } = opts;
   const expiry = expiresAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
   const html = `<!DOCTYPE html>
@@ -159,14 +192,104 @@ export function invitationEmailHtml(opts: {
 </html>`;
 
   const text = [
-    `You've been invited to join ${orgName}`,
+    `You've been invited to join ${opts.orgName}`,
     ``,
-    `${inviterName} has invited you as a ${role}.`,
+    `${opts.inviterName} has invited you as a ${opts.role}.`,
     ``,
-    `Accept here: ${inviteUrl}`,
+    `Accept here: ${opts.inviteUrl}`,
     ``,
     `This link expires on ${expiry}.`,
     `If you did not expect this email, you can ignore it.`,
+  ].join("\n");
+
+  return { html, text };
+}
+
+/**
+ * Password reset email.
+ *
+ * The reset URL carries a single-use token, so this message must never be
+ * logged in production and the link must be short-lived.
+ */
+export function passwordResetEmailHtml(opts: {
+  userName: string;
+  resetUrl: string;
+  expiresInMinutes?: number;
+}): { html: string; text: string } {
+  const userName = escapeHtml(opts.userName || "there");
+  const resetUrl = encodeURI(opts.resetUrl);
+  const minutes = opts.expiresInMinutes ?? 60;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Reset your Archon password</title>
+</head>
+<body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f8fafc;padding:40px 20px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:520px;">
+          <tr>
+            <td style="background:#080C14;padding:24px;border-radius:8px 8px 0 0;text-align:center;">
+              <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;letter-spacing:-0.5px;">Archon</h1>
+              <p style="color:#94a3b8;margin:4px 0 0;font-size:13px;">Electronic Lab Notebook</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;padding:36px 32px;border-radius:0 0 8px 8px;">
+              <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">Reset your password</h2>
+              <p style="color:#475569;margin:0 0 28px;font-size:15px;line-height:1.6;">
+                Hello ${userName}, we received a request to reset the password on your Archon account.
+              </p>
+              <table cellpadding="0" cellspacing="0" role="presentation">
+                <tr>
+                  <td style="border-radius:6px;background:#3b82f6;">
+                    <a href="${resetUrl}"
+                       style="display:inline-block;padding:13px 32px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:6px;">
+                      Choose a new password
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <p style="color:#94a3b8;font-size:12px;margin:28px 0 8px;">
+                This link can be used once and expires in ${minutes} minutes.
+              </p>
+              <p style="color:#94a3b8;font-size:12px;margin:0 0 8px;">
+                <strong>If you did not request this,</strong> no action is needed &mdash; your password has not changed.
+                If you receive these repeatedly, contact your laboratory administrator.
+              </p>
+              <p style="color:#94a3b8;font-size:12px;margin:0;">
+                Or copy this link:<br>
+                <a href="${resetUrl}" style="color:#3b82f6;word-break:break-all;">${resetUrl}</a>
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 0 0;text-align:center;">
+              <p style="color:#94a3b8;font-size:11px;margin:0;">
+                Sent by Archon ELN &bull; This is an automated message, please do not reply.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [
+    `Reset your Archon password`,
+    ``,
+    `Hello ${opts.userName || "there"}, we received a request to reset your password.`,
+    ``,
+    `Open this link to choose a new one: ${opts.resetUrl}`,
+    ``,
+    `The link can be used once and expires in ${minutes} minutes.`,
+    `If you did not request this, no action is needed — your password has not changed.`,
   ].join("\n");
 
   return { html, text };

@@ -1,0 +1,264 @@
+"use server";
+
+import { desc, eq, and } from "drizzle-orm";
+import { db } from "@/src/lib/db";
+import { evidencePack, complianceFramework } from "@/src/lib/db/schema";
+import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { FEATURES } from "@/src/lib/licence/types";
+import { assessReadiness, topGaps, type OrgReadiness } from "@/src/lib/compliance/readiness";
+import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
+import { getChainHead, verifyAuditChain } from "@/src/lib/audit/chain";
+import { getDeploymentReadiness } from "@/src/lib/env";
+import { checkRateLimit } from "@/src/lib/security/rate-limit";
+import { logAuditEvent } from "./audit";
+
+/**
+ * Accreditation readiness and evidence packs.
+ *
+ * These two operations are what a laboratory buys Archon for: knowing, at any
+ * moment, how ready it is for assessment; and being able to hand an assessor a
+ * complete, dated, verifiable body of evidence without spending a week
+ * assembling it.
+ */
+
+export async function getReadinessAction(
+  orgSlug: string,
+): Promise<
+  | { error: string; upgradeTo?: string }
+  | {
+      success: true;
+      readiness: OrgReadiness;
+      gaps: ReturnType<typeof topGaps>;
+      deployment: ReturnType<typeof getDeploymentReadiness>;
+    }
+> {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.ACCREDITATION);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+
+  const readiness = await assessReadiness(access.ctx.organizationId);
+
+  return {
+    success: true,
+    readiness,
+    gaps: topGaps(readiness, 12),
+    deployment: getDeploymentReadiness(),
+  };
+}
+
+/** Readiness for one framework, for the framework detail view. */
+export async function getFrameworkReadinessAction(orgSlug: string, frameworkCode: string) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.ACCREDITATION);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+
+  const readiness = await assessReadiness(access.ctx.organizationId);
+  const framework = readiness.frameworks.find((f) => f.code === frameworkCode);
+  if (!framework) return { error: "Framework not found." };
+
+  return { success: true, framework, facts: readiness.facts };
+}
+
+/**
+ * Generate an evidence pack and record its hash.
+ *
+ * The pack HTML is returned to the caller rather than stored: it is derived
+ * data, and regenerating it is cheap. What is persisted is the *proof* — the
+ * content hash, the readiness score, and the audit chain head at generation
+ * time — so a pack presented months later can be checked against the record.
+ */
+export async function generateEvidencePackAction(input: {
+  orgSlug: string;
+  frameworkCode: string;
+  periodStart?: string;
+  periodEnd?: string;
+  assessorName?: string;
+  scopeStatement?: string;
+}) {
+  const access = await tryOrgAccess(input.orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.EVIDENCE_PACKS);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+  const { ctx } = access;
+
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    return { error: "Only an owner or administrator may generate an evidence pack." };
+  }
+
+  // Generation walks the whole audit chain; it is deliberately not cheap.
+  const limit = await checkRateLimit(`evidence:${ctx.organizationId}`, {
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!limit.allowed) {
+    return { error: `Too many packs generated. Try again in ${limit.retryAfterSeconds} seconds.` };
+  }
+
+  try {
+    const periodEnd = input.periodEnd ? new Date(input.periodEnd) : new Date();
+    const periodStart = input.periodStart
+      ? new Date(input.periodStart)
+      : new Date(periodEnd.getTime() - 365 * 24 * 60 * 60 * 1000);
+
+    const pack = await generateEvidencePack({
+      organizationId: ctx.organizationId,
+      frameworkCode: input.frameworkCode,
+      periodStart,
+      periodEnd,
+      generatedByName: ctx.userName,
+      generatedByEmail: ctx.userEmail,
+      assessorName: input.assessorName,
+      scopeStatement: input.scopeStatement,
+    });
+
+    const head = await getChainHead(ctx.organizationId);
+
+    // Link to the stored framework row when one exists, so the pack survives a
+    // framework being renamed.
+    const [frameworkRow] = await db
+      .select({ id: complianceFramework.id })
+      .from(complianceFramework)
+      .where(eq(complianceFramework.code, input.frameworkCode))
+      .limit(1);
+
+    const [record] = await db
+      .insert(evidencePack)
+      .values({
+        id: crypto.randomUUID(),
+        organizationId: ctx.organizationId,
+        frameworkId: frameworkRow?.id ?? null,
+        frameworkName: pack.frameworkName,
+        title: pack.title,
+        periodStart,
+        periodEnd,
+        readinessScore: pack.readinessScore,
+        summary: pack.summary,
+        contentHash: pack.contentHash,
+        auditChainHead: head.head,
+        auditChainIndex: head.index,
+        generatedBy: ctx.userId,
+      })
+      .returning();
+
+    await logAuditEvent({
+      action: "GENERATE_EVIDENCE_PACK",
+      resourceType: "EVIDENCE_PACK",
+      resourceId: record.id,
+      organizationId: ctx.organizationId,
+      metadata: {
+        framework: pack.frameworkName,
+        readinessScore: pack.readinessScore,
+        contentHash: pack.contentHash,
+        auditChainValid: pack.chain.valid,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+      },
+    });
+
+    return {
+      success: true as const,
+      packId: record.id,
+      html: pack.html,
+      contentHash: pack.contentHash,
+      readinessScore: pack.readinessScore,
+      chainValid: pack.chain.valid,
+    };
+  } catch (error) {
+    console.error("generateEvidencePackAction failed:", error);
+    return { error: "Could not generate the evidence pack." };
+  }
+}
+
+/** Previously generated packs, for the register shown on the accreditation page. */
+export async function getEvidencePacksAction(orgSlug: string) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.EVIDENCE_PACKS);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+
+  const packs = await db.query.evidencePack.findMany({
+    where: eq(evidencePack.organizationId, access.ctx.organizationId),
+    with: { generator: true },
+    orderBy: desc(evidencePack.generatedAt),
+    limit: 50,
+  });
+
+  return { success: true, packs };
+}
+
+/**
+ * Check a pack's recorded hash against a document supplied by the holder.
+ * Lets a laboratory prove to an assessor that a PDF in their possession is the
+ * pack Archon generated, unaltered.
+ */
+export async function verifyEvidencePackAction(
+  orgSlug: string,
+  packId: string,
+  suppliedHash: string,
+) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.EVIDENCE_PACKS);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+
+  const [pack] = await db
+    .select()
+    .from(evidencePack)
+    .where(
+      and(eq(evidencePack.id, packId), eq(evidencePack.organizationId, access.ctx.organizationId)),
+    )
+    .limit(1);
+
+  if (!pack) return { error: "Evidence pack not found." };
+
+  return {
+    success: true,
+    matches: pack.contentHash === suppliedHash.trim().toLowerCase(),
+    recordedHash: pack.contentHash,
+    generatedAt: pack.generatedAt,
+    auditChainHead: pack.auditChainHead,
+  };
+}
+
+/**
+ * Full audit-chain verification, exposed for the integrity page.
+ * Distinct from the readiness assessment so an administrator can run it on
+ * demand and show the result to an assessor live.
+ */
+export async function runIntegrityCheckAction(orgSlug: string) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.INTEGRITY);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+  const { ctx } = access;
+
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    return { error: "Only an owner or administrator may run an integrity check." };
+  }
+
+  const verification = await verifyAuditChain(ctx.organizationId);
+
+  await logAuditEvent({
+    action: "VERIFY_AUDIT_CHAIN",
+    resourceType: "ORGANIZATION",
+    resourceId: ctx.organizationId,
+    organizationId: ctx.organizationId,
+    metadata: {
+      valid: verification.valid,
+      totalEntries: verification.totalEntries,
+      verifiedEntries: verification.verifiedEntries,
+      breaks: verification.breaks.length,
+      head: verification.head,
+    },
+  });
+
+  return { success: true, verification };
+}

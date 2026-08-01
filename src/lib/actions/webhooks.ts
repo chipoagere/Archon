@@ -4,6 +4,7 @@ import { db } from "@/src/lib/db";
 import { apiWebhook, apiWebhookDelivery } from "@/src/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { createHmac } from "crypto";
+import { assertSafeOutboundUrl } from "@/src/lib/security/ssrf";
 
 export type WebhookEvent =
   | "sample.created"
@@ -50,18 +51,28 @@ export async function fireWebhookEvent(
         let responseBody: string | null = null;
         let success = false;
 
-        try {
-          const res = await fetch(hook.url, {
-            method: "POST",
-            headers,
-            body,
-            signal: AbortSignal.timeout(10_000),
-          });
-          statusCode = res.status;
-          responseBody = await res.text().catch(() => null);
-          success = res.ok;
-        } catch (err) {
-          responseBody = err instanceof Error ? err.message : "Network error";
+        // Re-validate on every delivery, not only at registration time: DNS for
+        // an already-approved hostname can be repointed at an internal address
+        // after the fact (DNS rebinding).
+        const urlCheck = await assertSafeOutboundUrl(hook.url);
+        if (!urlCheck.ok) {
+          responseBody = `Blocked by outbound policy: ${urlCheck.reason}`;
+        } else {
+          try {
+            const res = await fetch(hook.url, {
+              method: "POST",
+              headers,
+              body,
+              redirect: "manual", // A redirect could otherwise land on an internal host.
+              signal: AbortSignal.timeout(10_000),
+            });
+            statusCode = res.status;
+            // Cap the stored response so a hostile endpoint cannot fill the database.
+            responseBody = (await res.text().catch(() => null))?.slice(0, 2000) ?? null;
+            success = res.ok;
+          } catch (err) {
+            responseBody = err instanceof Error ? err.message : "Network error";
+          }
         }
 
         await db.insert(apiWebhookDelivery).values({
