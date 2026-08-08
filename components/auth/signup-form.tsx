@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SignupInput, signupSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
+import { describeAuthError } from "@/src/lib/auth/auth-errors";
 
 export function SignupForm() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -47,9 +48,8 @@ export function SignupForm() {
       });
 
       if (error) {
-        toast.error("Signup failed", {
-          description: error.message,
-        });
+        const { title, description } = describeAuthError(error, "signup");
+        toast.error(title, { description, duration: 10_000 });
       } else {
         toast.success("Account created successfully", {
           description: "Redirecting...",

@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { LoginInput, loginSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
+import { describeAuthError } from "@/src/lib/auth/auth-errors";
 
 export function LoginForm({ callbackURL }: { callbackURL?: string }) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -41,9 +42,8 @@ export function LoginForm({ callbackURL }: { callbackURL?: string }) {
       });
 
       if (error) {
-        toast.error("Login failed", {
-          description: error.message,
-        });
+        const { title, description } = describeAuthError(error, "signin");
+        toast.error(title, { description, duration: 10_000 });
       } else {
         toast.success("Login successful", {
           description: "Redirecting...",
