@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import {
   IconLayoutDashboard,
   IconBook,
-  IconBookmarks,
   IconArchive,
   IconFlask,
   IconClipboardList,
@@ -14,17 +13,9 @@ import {
   IconDatabase,
   IconPackage,
   IconTool,
-  IconTruckDelivery,
-  IconFolder,
   IconShieldCheck,
   IconHistory,
   IconSettings,
-  IconPlus,
-  IconDots,
-  IconShare,
-  IconTrash,
-  IconExternalLink,
-  IconPencil,
   IconThermometer,
   IconKey,
   IconCertificate,
@@ -37,24 +28,10 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from "@/components/ui/sidebar";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useOrg } from "@/src/components/providers/org-provider";
-import { Project } from "@/src/types";
-import { deleteProjectAction } from "@/src/lib/actions/projects";
-import { toast } from "sonner";
-import { CreateProjectDialog } from "@/src/components/projects/create-project-dialog";
-import { EditProjectDialog } from "@/src/components/projects/edit-project-dialog";
 
 function NavItem({
   href,
@@ -79,23 +56,12 @@ function NavItem({
   );
 }
 
-export function NavMain({ projects }: { projects: Project[] }) {
+export function NavMain() {
   const pathname = usePathname();
   const { organization, role } = useOrg();
-  const { isMobile } = useSidebar();
   const slug = organization?.slug ?? "";
 
   const isAdmin = role === "owner" || role === "admin";
-
-  const handleDeleteProject = async (projectId: string) => {
-    if (!organization) return;
-    const result = await deleteProjectAction(projectId, organization.slug);
-    if (result.success) {
-      toast.success("Project deleted");
-    } else {
-      toast.error("Failed to delete project");
-    }
-  };
 
   return (
     <>
@@ -118,14 +84,8 @@ export function NavMain({ projects }: { projects: Project[] }) {
           <NavItem
             href={`/${slug}/eln`}
             icon={IconBook}
-            label="All Entries"
+            label="Notebook"
             isActive={pathname === `/${slug}/eln`}
-          />
-          <NavItem
-            href={`/${slug}/eln/templates`}
-            icon={IconBookmarks}
-            label="Templates"
-            isActive={!!pathname?.includes("/eln/templates")}
           />
           <NavItem
             href={`/${slug}/eln/archives`}
@@ -196,12 +156,9 @@ export function NavMain({ projects }: { projects: Project[] }) {
             label="Equipment"
             isActive={!!pathname?.includes("/inventory/equipment")}
           />
-          <NavItem
-            href={`/${slug}/inventory/suppliers`}
-            icon={IconTruckDelivery}
-            label="Suppliers"
-            isActive={!!pathname?.includes("/inventory/suppliers")}
-          />
+          {/* Suppliers are no longer a destination of their own — they are
+              captured while receiving stock, which is when the delivery note is
+              actually in the operator's hand. */}
           <NavItem
             href={`/${slug}/inventory/specimen-archive`}
             icon={IconArchive}
@@ -211,104 +168,9 @@ export function NavMain({ projects }: { projects: Project[] }) {
         </SidebarMenu>
       </SidebarGroup>
 
-      {/* Projects */}
-      <SidebarGroup>
-        <SidebarGroupLabel className="flex items-center justify-between pr-1">
-          <span>Projects</span>
-          <CreateProjectDialog>
-            <button
-              className="text-muted-foreground hover:text-foreground transition-colors rounded-sm p-0.5"
-              title="New Project"
-            >
-              <IconPlus className="size-3.5" />
-            </button>
-          </CreateProjectDialog>
-        </SidebarGroupLabel>
-        <SidebarMenu>
-          {projects && projects.length > 0 ? (
-            <>
-              {projects.slice(0, 5).map((item) => (
-                <SidebarMenuItem key={item.id}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={!!pathname?.includes(`/projects/${item.id}`)}
-                  >
-                    <Link href={`/${slug}/projects/${item.id}`}>
-                      <IconFolder className="shrink-0 text-muted-foreground" />
-                      <span className="truncate">{item.name}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <SidebarMenuAction showOnHover>
-                        <IconDots />
-                        <span className="sr-only">More</span>
-                      </SidebarMenuAction>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      className="w-48 rounded-lg"
-                      side={isMobile ? "bottom" : "right"}
-                      align={isMobile ? "end" : "start"}
-                    >
-                      <DropdownMenuItem asChild>
-                        <Link href={`/${slug}/projects/${item.id}`}>
-                          <IconExternalLink className="text-muted-foreground size-4 mr-2" />
-                          <span>View Hub</span>
-                        </Link>
-                      </DropdownMenuItem>
-                      <EditProjectDialog
-                        project={item}
-                        orgSlug={slug}
-                        trigger={
-                          <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                            <IconPencil className="text-muted-foreground size-4 mr-2" />
-                            <span>Edit Project</span>
-                          </DropdownMenuItem>
-                        }
-                      />
-                      <DropdownMenuItem>
-                        <IconShare className="text-muted-foreground size-4 mr-2" />
-                        <span>Share Project</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onClick={() => handleDeleteProject(item.id)}
-                      >
-                        <IconTrash className="size-4 mr-2" />
-                        <span>Delete Project</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </SidebarMenuItem>
-              ))}
-              {projects.length > 5 && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    className="text-muted-foreground"
-                    isActive={pathname === `/${slug}/projects`}
-                  >
-                    <Link href={`/${slug}/projects`}>
-                      <IconDots className="shrink-0" />
-                      <span>View all ({projects.length})</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-            </>
-          ) : (
-            <SidebarMenuItem>
-              <CreateProjectDialog>
-                <SidebarMenuButton className="text-muted-foreground">
-                  <IconPlus className="shrink-0" />
-                  <span>New Project</span>
-                </SidebarMenuButton>
-              </CreateProjectDialog>
-            </SidebarMenuItem>
-          )}
-        </SidebarMenu>
-      </SidebarGroup>
+      {/* Research is no longer listed here — it is the switcher at the top of
+          the sidebar, so a person picks the research they are working in the
+          same way they used to pick an organization. */}
 
       {/* Quality & accreditation */}
       <SidebarGroup>

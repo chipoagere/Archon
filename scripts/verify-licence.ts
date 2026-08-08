@@ -47,7 +47,7 @@ const ORG = "org_selfcheck_123";
 const payload = buildLicencePayload({
   organizationId: ORG,
   organizationName: "Self Check Laboratory",
-  tier: "professional",
+  tier: "pro",
   months: 12,
   reference: "INV-SELFCHECK",
 });
@@ -56,7 +56,7 @@ const verified = verifyLicence(token);
 
 check("a valid licence verifies", verified.valid);
 if (verified.valid) {
-  check("tier survives the round trip", verified.payload.tier === "professional");
+  check("tier survives the round trip", verified.payload.tier === "pro");
   check("professional grants evidence packs", verified.payload.features.includes("evidence_packs"));
   check("professional does NOT grant the validation pack", !verified.payload.features.includes("validation_pack"));
   check("licence is bound to its organization", licenceMatchesOrg(verified.payload, ORG));
@@ -66,7 +66,7 @@ if (verified.valid) {
 // ── Forgery: the test that matters ───────────────────────────────────────────
 const [body, sig] = token.split(".");
 const tampered = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-tampered.tier = "accredited";
+tampered.tier = "max";
 tampered.features = ["evidence_packs", "validation_pack", "priority_support"];
 const forgedBody = Buffer.from(JSON.stringify(tampered), "utf8").toString("base64url");
 
@@ -98,7 +98,7 @@ check("too many segments are rejected", !verifyLicence("a.b.c").valid);
 const expiredPayload = buildLicencePayload({
   organizationId: ORG,
   organizationName: "Expired Lab",
-  tier: "professional",
+  tier: "pro",
   months: -1,
 });
 const expiredVerified = verifyLicence(signLicence(expiredPayload));
@@ -113,7 +113,7 @@ const wildcard = verifyLicence(
     buildLicencePayload({
       organizationId: "*",
       organizationName: "Any Lab",
-      tier: "accredited",
+      tier: "max",
       months: 1,
     }),
   ),
@@ -128,7 +128,7 @@ check(
   buildLicencePayload({
     organizationId: ORG,
     organizationName: "Free Lab",
-    tier: "community",
+    tier: "free",
     months: 12,
   }).features.length === 0,
 );

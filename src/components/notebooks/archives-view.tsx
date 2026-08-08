@@ -5,8 +5,9 @@ import {
   IconSearch,
   IconBook,
   IconArchive,
-  IconRestore,
   IconTrash,
+  IconLock,
+  IconEye,
 } from "@tabler/icons-react";
 import {
   AlertDialog,
@@ -31,7 +32,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { restoreNotebookAction, deleteArchivedNotebookAction } from "@/src/lib/actions/notebook-archives";
+import { deleteArchivedNotebookAction } from "@/src/lib/actions/notebook-archives";
+import { ArchiveReader } from "@/src/components/notebooks/archive-reader";
 import type { Notebook, Project, User } from "@/src/types";
 
 type ArchivedNotebook = Notebook & { creator: User | null; project: Project };
@@ -47,6 +49,7 @@ export function ArchivesView({
 }) {
   const [notebooks, setNotebooks] = React.useState(initialNotebooks);
   const [search, setSearch] = React.useState("");
+  const [readingId, setReadingId] = React.useState<string | null>(null);
 
   const grouped = React.useMemo(() => {
     const lower = search.toLowerCase();
@@ -65,16 +68,6 @@ export function ArchivesView({
       return acc;
     }, {});
   }, [notebooks, search]);
-
-  const handleRestore = async (id: string) => {
-    const result = await restoreNotebookAction(id, orgSlug);
-    if (result.success) {
-      setNotebooks((prev) => prev.filter((n) => n.id !== id));
-      toast.success("Notebook restored");
-    } else {
-      toast.error(result.error ?? "Failed to restore");
-    }
-  };
 
   const handleDelete = async (id: string) => {
     const result = await deleteArchivedNotebookAction(id, orgSlug);
@@ -97,7 +90,8 @@ export function ArchivesView({
         <div className="space-y-1">
           <h1 className="text-3xl font-bold tracking-tight">Archives</h1>
           <p className="text-sm text-muted-foreground">
-            Finalized notebook entries archived for long-term storage.
+            Finalized entries, held read-only for long-term retention. Open a record to
+            read it and the signature bound to it.
           </p>
         </div>
       </div>
@@ -129,7 +123,16 @@ export function ArchivesView({
                 {entries.map((n) => (
                   <Card
                     key={n.id}
-                    className="shadow-none border-muted/60 hover:bg-muted/30 transition-colors"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setReadingId(n.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setReadingId(n.id);
+                      }
+                    }}
+                    className="shadow-none border-muted/60 hover:bg-muted/30 hover:border-primary/40 transition-colors cursor-pointer"
                   >
                     <CardHeader className="pb-3">
                       <div className="flex items-start justify-between">
@@ -147,15 +150,18 @@ export function ArchivesView({
                             </CardDescription>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div
+                          className="flex items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <Button
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
-                            title="Restore"
-                            onClick={() => handleRestore(n.id)}
+                            title="Open (read-only)"
+                            onClick={() => setReadingId(n.id)}
                           >
-                            <IconRestore className="h-4 w-4" />
+                            <IconEye className="h-4 w-4" />
                           </Button>
                           {isAdmin && (
                             <AlertDialog>
@@ -164,7 +170,7 @@ export function ArchivesView({
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8 text-destructive hover:text-destructive"
-                                  title="Permanently delete"
+                                  title="Permanently delete (retention disposal)"
                                 >
                                   <IconTrash className="h-4 w-4" />
                                 </Button>
@@ -194,8 +200,9 @@ export function ArchivesView({
                     <CardContent>
                       <div className="flex items-center justify-between">
                         <div className="flex gap-2 flex-wrap">
-                          <Badge variant="outline" className="text-xs">
-                            FINALIZED
+                          <Badge variant="outline" className="text-xs gap-1">
+                            <IconLock className="h-3 w-3" />
+                            READ-ONLY
                           </Badge>
                           {(n.tags as string[])?.slice(0, 2).map((tag) => (
                             <Badge
@@ -221,6 +228,13 @@ export function ArchivesView({
           ))}
         </div>
       )}
+
+      <ArchiveReader
+        notebookId={readingId}
+        orgSlug={orgSlug}
+        open={!!readingId}
+        onOpenChange={(open) => !open && setReadingId(null)}
+      />
     </div>
   );
 }

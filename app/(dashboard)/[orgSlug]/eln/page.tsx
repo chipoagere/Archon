@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { decryptField } from "@/src/lib/crypto/field-encryption";
+import { listOrgTemplatesAction } from "@/src/lib/actions/notebook-templates";
 
 export default async function ELNPage({
   params,
@@ -28,12 +29,25 @@ export default async function ELNPage({
   }
 
   const projects = await getProjects(organization.id);
-  
+
   const activeProjectId = projectId || (projects.length > 0 ? projects[0].id : null);
-  
+
   const rawNotebooks = activeProjectId
     ? await getProjectNotebooks(activeProjectId)
     : [];
+
+  // Templates the organization itself has saved. The built-in library is a
+  // static import in the client, so only these need fetching.
+  const orgTemplatesResult = await listOrgTemplatesAction(orgSlug);
+  const orgTemplates =
+    "data" in orgTemplatesResult && orgTemplatesResult.data
+      ? orgTemplatesResult.data.map((t) => ({
+          id: t.id,
+          title: t.title,
+          projectName: t.project?.name ?? null,
+          creatorName: t.creator?.name ?? null,
+        }))
+      : [];
 
   // Decrypt content fields — graceful: unencrypted legacy data passes through unchanged
   const initialNotebooks = rawNotebooks.map((nb) => ({
@@ -62,6 +76,7 @@ export default async function ELNPage({
       initialProjectId={activeProjectId}
       initialEntryId={entryId}
       initialFolderId={folderId}
+      orgTemplates={orgTemplates}
     />
   );
 }

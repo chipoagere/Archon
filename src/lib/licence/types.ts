@@ -18,7 +18,29 @@
  *     locking anyone out of their own records.
  */
 
-export type Tier = "community" | "professional" | "accredited";
+export type Tier = "free" | "pro" | "max";
+
+/**
+ * Tier names as they were issued before the rename.
+ *
+ * Licences already in the field name the old tiers, and they are signed — the
+ * name is inside the signature, so it cannot be rewritten without reissuing
+ * every licence and asking customers to paste a new key. Accepting the old
+ * spellings costs one lookup and avoids breaking a running deployment on a
+ * renaming exercise.
+ */
+const LEGACY_TIER_NAMES: Record<string, Tier> = {
+  community: "free",
+  professional: "pro",
+  accredited: "max",
+};
+
+/** Resolve any tier spelling, current or legacy, to the current one. */
+export function normaliseTier(value: string | null | undefined): Tier | null {
+  if (!value) return null;
+  if (value === "free" || value === "pro" || value === "max") return value;
+  return LEGACY_TIER_NAMES[value] ?? null;
+}
 
 /**
  * Capability flags. Gate on these, never on the tier name — it keeps
@@ -61,15 +83,15 @@ export type Feature = (typeof FEATURES)[keyof typeof FEATURES];
  *    Pricing is per laboratory.
  */
 export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
-  community: [],
-  professional: [
+  free: [],
+  pro: [
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
     FEATURES.EVIDENCE_PACKS,
     FEATURES.QUALITY,
     FEATURES.API,
   ],
-  accredited: [
+  max: [
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
     FEATURES.EVIDENCE_PACKS,
@@ -81,15 +103,39 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
 };
 
 export const TIER_LABELS: Record<Tier, string> = {
-  community: "Community",
-  professional: "Professional",
-  accredited: "Accredited",
+  free: "Free",
+  pro: "Pro",
+  max: "Max",
 };
 
 export const TIER_ORDER: Record<Tier, number> = {
-  community: 0,
-  professional: 1,
-  accredited: 2,
+  free: 0,
+  pro: 1,
+  max: 2,
+};
+
+/**
+ * How many researches a laboratory may run *at the same time*.
+ *
+ * This is the one metered dimension in the product, and it is deliberately not
+ * a seat limit. Capping people pushes a laboratory into shared logins, shared
+ * logins destroy attribution, and attribution is the thing being sold — so the
+ * number of people is never restricted at any tier.
+ *
+ * Concurrent researches are a fair thing to meter because they track the size
+ * of the operation rather than the number of hands, and because the limit can
+ * always be resolved by finishing work rather than by paying: archiving a
+ * completed study releases its slot immediately.
+ *
+ * Archived researches are unlimited on every tier. A laboratory's history is
+ * not a thing to be rationed, and a product that charged for keeping old
+ * records reachable would be selling against the accreditation case it is
+ * built on.
+ */
+export const TIER_ACTIVE_RESEARCH_LIMIT: Record<Tier, number | null> = {
+  free: 1,
+  pro: 15,
+  max: null, // unlimited
 };
 
 /** Human-readable description of what each capability unlocks, used by the paywall. */
@@ -169,8 +215,8 @@ export interface Entitlements {
 
 /** What an unlicensed deployment gets. Never an error state — it is a real product. */
 export const COMMUNITY_ENTITLEMENTS: Entitlements = {
-  tier: "community",
-  features: TIER_FEATURES.community,
+  tier: "free",
+  features: TIER_FEATURES.free,
   expiresAt: null,
   expired: false,
   expiringSoon: false,

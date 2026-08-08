@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { db } from "@/src/lib/db";
@@ -9,8 +9,35 @@ import { getOrgContext } from "@/src/lib/auth/access";
 import { checkRateLimit, LIMITS } from "@/src/lib/security/rate-limit";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { env, isAiEnabled } from "@/src/lib/env";
+import { getAiClient, modelFor, describeAiError } from "@/src/lib/ai/openrouter";
 
-const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+/**
+ * Tool declaration, kept in a provider-neutral shape.
+ *
+ * The definitions below outlive any one provider, so they are declared once
+ * here and adapted at the call site rather than being written in whichever
+ * vendor's schema happens to be in use.
+ */
+interface LabTool {
+  name: string;
+  description: string;
+  input_schema: {
+    type: "object";
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+}
+
+function toChatCompletionTools(defs: LabTool[]): OpenAI.Chat.Completions.ChatCompletionTool[] {
+  return defs.map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.input_schema as Record<string, unknown>,
+    },
+  }));
+}
 
 const BASE_SYSTEM_PROMPT = `You are Archon Lab Assistant, an intelligent AI assistant for a research laboratory management platform called Archon.
 
@@ -40,7 +67,7 @@ function buildSystemPrompt(documentContext?: { text: string; fileName: string })
   );
 }
 
-const tools: Anthropic.Tool[] = [
+const tools: LabTool[] = [
   {
     name: "get_lab_overview",
     description: "Get a high-level overview of the lab: total samples, notebooks, protocols, and members.",
@@ -433,13 +460,18 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Build Anthropic messages — inject orgSlug into user messages as context
-  const anthropicMessages: Anthropic.MessageParam[] = messages.map((m, i) => ({
-    role: m.role,
-    content: i === messages.length - 1 && m.role === "user"
-      ? `[orgSlug: ${orgSlug}]\n${m.content}`
-      : m.content,
-  }));
+  // The system prompt is the first message in chat-completions format, rather
+  // than a separate parameter as it was under the Anthropic API.
+  const initialMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+    { role: "system", content: buildSystemPrompt(documentContext) },
+    ...messages.map((m, i) => ({
+      role: m.role,
+      content:
+        i === messages.length - 1 && m.role === "user"
+          ? `[orgSlug: ${orgSlug}]\n${m.content}`
+          : m.content,
+    })),
+  ];
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -449,79 +481,91 @@ export async function POST(req: NextRequest) {
       };
 
       try {
-        let currentMessages = [...anthropicMessages];
+        const client = getAiClient();
+        const chatTools = toChatCompletionTools(tools);
+
+        const currentMessages = [...initialMessages];
         let iterations = 0;
         const MAX_ITERATIONS = 5;
 
         while (iterations < MAX_ITERATIONS) {
           iterations++;
-          const response = await anthropic.messages.create({
-            model: "claude-opus-4-6",
+
+          const response = await client.chat.completions.create({
+            model: modelFor("assistant"),
             max_tokens: 4096,
-            system: buildSystemPrompt(documentContext),
-            tools,
             messages: currentMessages,
+            tools: chatTools,
           });
 
-          // Collect text content and tool calls
-          let textOutput = "";
-          const toolCalls: Array<{ id: string; name: string; input: Record<string, any> }> = [];
+          const choice = response.choices[0];
+          if (!choice) break;
 
-          for (const block of response.content) {
-            if (block.type === "text") {
-              textOutput += block.text;
-            } else if (block.type === "tool_use") {
-              toolCalls.push({ id: block.id, name: block.name, input: block.input as Record<string, any> });
-            }
-          }
+          const message = choice.message;
+          const textOutput = message.content ?? "";
+          const toolCalls = message.tool_calls ?? [];
 
           if (textOutput) send(textOutput);
 
-          if (response.stop_reason === "end_turn" || toolCalls.length === 0) break;
+          if (toolCalls.length === 0) break;
 
-          // Execute tools
-          const toolResults: Anthropic.ToolResultBlockParam[] = [];
-          for (const tc of toolCalls) {
-            const result = await executeTool(tc.name, tc.input, session.user.id);
+          // The assistant turn must be replayed verbatim before its tool
+          // results, or the provider cannot match a result to its call.
+          currentMessages.push(message);
 
-            // For document generation tools, stream the actionable result to the client
+          for (const call of toolCalls) {
+            // Only function calls carry a name and arguments; other tool-call
+            // kinds (custom tools) are not used here.
+            if (call.type !== "function") continue;
+
+            let args: Record<string, any> = {};
+            try {
+              args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+            } catch {
+              // A model occasionally emits malformed JSON arguments. Report it
+              // back as the tool result so it can correct itself, rather than
+              // failing the whole turn.
+              currentMessages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: "Error: the arguments for this tool call were not valid JSON.",
+              });
+              continue;
+            }
+
+            const result = await executeTool(call.function.name, args, session.user.id);
+
+            // Document-generation tools produce something the UI can act on, so
+            // their result is streamed to the client as well as to the model.
             if (
-              tc.name === "generate_protocol_from_document" ||
-              tc.name === "generate_sop_from_document"
+              call.function.name === "generate_protocol_from_document" ||
+              call.function.name === "generate_sop_from_document"
             ) {
               try {
                 const parsed = JSON.parse(result);
                 if (parsed.actionable) {
                   controller.enqueue(
-                    encoder.encode(
-                      `data: ${JSON.stringify({ toolResult: parsed })}\n\n`
-                    )
+                    encoder.encode(`data: ${JSON.stringify({ toolResult: parsed })}\n\n`),
                   );
                 }
               } catch {
-                // ignore parse errors
+                // Not actionable JSON — the model still receives the raw result.
               }
             }
 
-            toolResults.push({
-              type: "tool_result",
-              tool_use_id: tc.id,
+            currentMessages.push({
+              role: "tool",
+              tool_call_id: call.id,
               content: result,
             });
           }
-
-          // Continue conversation with tool results
-          currentMessages = [
-            ...currentMessages,
-            { role: "assistant", content: response.content },
-            { role: "user", content: toolResults },
-          ];
         }
 
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       } catch (err) {
         console.error("Chat error:", err);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: "AI error" })}\n\n`));
+        const { message } = describeAiError(err);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: message })}\n\n`));
       } finally {
         controller.close();
       }

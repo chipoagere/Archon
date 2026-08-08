@@ -32,13 +32,19 @@ by a single environment variable.
 |---|---|---|
 | `off` *(default)* | The assistant is hidden entirely and its API returns 503. | Yes |
 | `local` | Runs against a model you host yourself (Ollama, vLLM, or any OpenAI-compatible endpoint). Data reaches only that endpoint. | Yes, if the endpoint is inside your boundary |
-| `cloud` | Sends the conversation, and whatever sample, notebook and protocol data the assistant retrieves, to the Anthropic API over TLS. | **No** |
+| `cloud` | Sends the conversation, and whatever sample, notebook and protocol data the assistant retrieves, to OpenRouter over TLS — and on to whichever model provider OpenRouter routes the request to. | **No** |
 
 ### If you enable `cloud` mode, understand what is transmitted
 
 The assistant has tools that query your database. When a user asks "which samples are on hold?",
 the sample records that answer the question are sent to the external API as part of the
 conversation. The same applies to notebook content, protocol definitions and member names.
+
+Cloud mode routes through **OpenRouter**, which is a gateway rather than the model host. Your
+data therefore reaches two parties: OpenRouter itself, and the upstream provider serving the
+model named in `OPENROUTER_MODEL_*`. Both are outside your boundary, and the upstream provider
+changes if you change the model. Review OpenRouter's data-retention settings and the upstream
+provider's terms before enabling this in a regulated deployment.
 
 Archon does not hide this:
 

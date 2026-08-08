@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { toast } from "sonner";
+import { Separator } from "@/components/ui/separator";
+import { DeviceManager } from "./device-manager";
 import { CreateEnvironmentDialog } from "./create-environment-dialog";
 import { EnvironmentDetailSheet } from "./environment-detail";
 import { acknowledgeAlertAction } from "@/src/lib/actions/monitoring";
@@ -289,7 +291,8 @@ export function MonitoringView({
         <div className="space-y-1">
           <h1 className="text-3xl font-bold tracking-tight">Environmental Monitoring</h1>
           <p className="text-sm text-muted-foreground">
-            Track temperature, humidity, and other environmental parameters.
+            Temperature, humidity and other parameters — entered by hand, or reported
+            automatically by connected sensors.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -301,12 +304,18 @@ export function MonitoringView({
             <IconDownload className="h-4 w-4 mr-1.5" />
             Export CSV
           </Button>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          {/* Kept for a lab that logs readings by hand, but no longer the way
+              in: a sensor creates its own environment when it first reports. */}
+          <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
             <IconPlus className="h-4 w-4 mr-1" />
-            Add Environment
+            Manual environment
           </Button>
         </div>
       </div>
+
+      <DeviceManager orgSlug={orgSlug} />
+
+      <Separator />
 
       {/* Summary stats */}
       <div className="grid grid-cols-3 gap-4">

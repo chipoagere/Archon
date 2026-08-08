@@ -51,10 +51,14 @@ import {
   createCustomFrameworkAction,
   deleteCustomFrameworkAction,
 } from "@/src/lib/actions/compliance";
+import Link from "next/link";
+import { IconPlugConnected, IconLibrary } from "@tabler/icons-react";
+import { SweepPanel } from "./sweep-panel";
 import type {
   ComplianceFramework,
   ComplianceCheck,
   ComplianceItemStatus,
+  ComplianceScan,
   FrameworkRequirement,
 } from "@/src/types";
 
@@ -956,11 +960,15 @@ export function ComplianceView({
   orgSlug,
   organizationId,
   frameworksWithChecks: initialFrameworks,
+  scans,
+  estate,
   isAdmin,
 }: {
   orgSlug: string;
   organizationId: string;
   frameworksWithChecks: FrameworkWithCheck[];
+  scans: ComplianceScan[];
+  estate: { connectedSystemCount: number; affectedRequirementCount: number };
   isAdmin: boolean;
 }) {
   const [frameworks, setFrameworks] =
@@ -971,30 +979,6 @@ export function ComplianceView({
   );
   const [showCreateDialog, setShowCreateDialog] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
-  const [isScanning, setIsScanning] = React.useState(false);
-
-  const handleAutoScan = async () => {
-    setIsScanning(true);
-    try {
-      const res = await fetch("/api/compliance/scan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgSlug }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success(`AI scan complete — ${data.scanned} framework(s) assessed. Reloading results...`);
-        // Reload page to get fresh compliance data from DB
-        window.location.reload();
-      } else {
-        toast.error(data.error ?? "Scan failed");
-      }
-    } catch {
-      toast.error("AI scan failed");
-    } finally {
-      setIsScanning(false);
-    }
-  };
 
   const filtered = React.useMemo(() => {
     if (activeFilter === "all") return frameworks;
@@ -1101,17 +1085,22 @@ export function ComplianceView({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleAutoScan}
-            disabled={isScanning}
-          >
-            {isScanning ? (
-              <><IconLoader2 className="h-4 w-4 mr-1 animate-spin" />Scanning...</>
-            ) : (
-              <><IconShieldCheck className="h-4 w-4 mr-1" />AI Auto-Scan</>
-            )}
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/${orgSlug}/compliance/library`}>
+              <IconLibrary className="h-4 w-4 mr-1" />
+              Library
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/${orgSlug}/compliance/systems`}>
+              <IconPlugConnected className="h-4 w-4 mr-1" />
+              Connected systems
+              {estate.connectedSystemCount > 0 && (
+                <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                  {estate.connectedSystemCount}
+                </Badge>
+              )}
+            </Link>
           </Button>
           {isAdmin && (
             <Button size="sm" onClick={() => setShowCreateDialog(true)}>
@@ -1121,6 +1110,36 @@ export function ComplianceView({
           )}
         </div>
       </div>
+
+      {/*
+        The estate note. Shown only when systems are connected — an empty
+        prompt on every load would be nagging, and a laboratory that has not
+        connected anything is not doing anything wrong.
+      */}
+      {estate.connectedSystemCount > 0 && estate.affectedRequirementCount > 0 && (
+        <div className="rounded-md border border-[var(--accent-amber)] bg-[var(--accent-amber)]/5 px-4 py-3 flex items-start gap-3">
+          <IconAlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-[var(--accent-amber)]" />
+          <div className="text-sm">
+            <p>
+              <span className="font-medium">
+                {estate.affectedRequirementCount} requirement
+                {estate.affectedRequirementCount === 1 ? " is" : "s are"} reduced
+              </span>{" "}
+              by findings in your connected systems. The scores below already account for this — a
+              requirement met in Archon but not in the LIMS is not met in the laboratory.
+            </p>
+            <Link
+              href={`/${orgSlug}/compliance/systems`}
+              className="text-xs text-[var(--accent-blue)] hover:underline mt-1 inline-block"
+            >
+              See which systems and why
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Continuous monitoring — the live measurement, above the static cards */}
+      <SweepPanel orgSlug={orgSlug} scans={scans} />
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -1196,7 +1215,25 @@ export function ComplianceView({
       </div>
 
       {/* Grid */}
-      {filtered.length === 0 ? (
+      {frameworks.length === 0 ? (
+        <div className="text-center py-16 space-y-4">
+          <IconLibrary className="h-12 w-12 mx-auto text-muted-foreground opacity-40" />
+          <div className="space-y-1 max-w-md mx-auto">
+            <p className="text-sm font-medium">No standards adopted yet</p>
+            <p className="text-xs text-muted-foreground">
+              Archon assesses this laboratory only against the standards you choose. Pick the ones
+              you are actually held to — usually one accreditation standard, plus whatever a funder
+              requires.
+            </p>
+          </div>
+          <Button size="sm" asChild>
+            <Link href={`/${orgSlug}/compliance/library`}>
+              <IconLibrary className="h-4 w-4 mr-1" />
+              Open the library
+            </Link>
+          </Button>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
           <IconShield className="h-12 w-12 mx-auto mb-3 opacity-30" />
           <p className="text-sm">No frameworks match this filter.</p>

@@ -16,7 +16,8 @@ npm run db:push      # Push schema directly to DB (preferred for dev)
 npm run db:generate  # Generate migration files
 npm run db:migrate   # Apply migration files
 npm run db:studio    # Open Drizzle Studio GUI
-npm run db:seed      # Seed research sample data
+npm run demo:seed    # Create a self-contained "Demo Reference Laboratory" org
+                     #   -- --remove  deletes it again. Never writes to a real org.
 ```
 
 There is no test suite configured. `.env` must define `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` before running.

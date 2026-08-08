@@ -9,6 +9,7 @@ import {
   IconPlayerPlay,
   IconPlus,
   IconUpload,
+  IconPencil,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,7 +54,7 @@ function HeaderActions({ orgSlug, organizationId }: { orgSlug: string; organizat
         Import from Document
       </Button>
       <Button size="sm" className="h-9 gap-2" asChild>
-        <Link href={`/${orgSlug}/protocols/new`}>
+        <Link href={`/${orgSlug}/protocols/new/edit`}>
           <IconPlus className="h-4 w-4" />
           New Template
         </Link>
@@ -125,7 +126,12 @@ export function TemplateList({
                       </div>
                       <div className="space-y-1">
                         <CardTitle className="text-sm">
-                          {template.name}
+                          <Link
+                            href={`/${orgSlug}/protocols/${template.id}`}
+                            className="hover:underline underline-offset-2"
+                          >
+                            {template.name}
+                          </Link>
                         </CardTitle>
                         <CardDescription className="text-xs">
                           {template.description}
@@ -144,11 +150,15 @@ export function TemplateList({
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem asChild>
-                          <Link
-                            href={`/${orgSlug}/protocols/${template.id}`}
-                          >
+                          <Link href={`/${orgSlug}/protocols/${template.id}`}>
                             <IconPlayerPlay className="h-4 w-4 mr-2" />
-                            View / Execute
+                            Open
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                          <Link href={`/${orgSlug}/protocols/${template.id}/edit`}>
+                            <IconPencil className="h-4 w-4 mr-2" />
+                            Edit
                           </Link>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

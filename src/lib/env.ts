@@ -156,20 +156,53 @@ export const env = {
   /** Allow self-signed SMTP certs — opt-in only, for internal mail relays. */
   SMTP_ALLOW_SELF_SIGNED: process.env.SMTP_ALLOW_SELF_SIGNED === "true",
 
-  // OAuth (optional)
-  GOOGLE_CLIENT_ID: optional("GOOGLE_CLIENT_ID"),
-  GOOGLE_CLIENT_SECRET: optional("GOOGLE_CLIENT_SECRET"),
-  GITHUB_CLIENT_ID: optional("GITHUB_CLIENT_ID"),
-  GITHUB_CLIENT_SECRET: optional("GITHUB_CLIENT_SECRET"),
-
   // AI assistant. Disabled by default — see docs/DATA-SOVEREIGNTY.md.
-  // "cloud"  → Anthropic API (data leaves the building)
-  // "local"  → OpenAI-compatible local endpoint (Ollama, vLLM)
+  // "cloud"  → OpenRouter (data leaves the building)
+  // "local"  → OpenAI-compatible local endpoint (Ollama, vLLM, LM Studio)
   // "off"    → assistant hidden entirely
   AI_MODE: (process.env.AI_MODE || "off") as "cloud" | "local" | "off",
-  ANTHROPIC_API_KEY: optional("ANTHROPIC_API_KEY"),
+
+  // Cloud mode routes every model call through OpenRouter, so the model behind
+  // each feature is configuration rather than a code dependency.
+  OPENROUTER_API_KEY: optional("OPENROUTER_API_KEY"),
+  /** Conversational assistant with tool use — needs strong instruction following. */
+  OPENROUTER_MODEL_ASSISTANT:
+    process.env.OPENROUTER_MODEL_ASSISTANT || "anthropic/claude-opus-4.6",
+  /** Document and protocol extraction — needs PDF and image input. */
+  OPENROUTER_MODEL_EXTRACTION:
+    process.env.OPENROUTER_MODEL_EXTRACTION || "anthropic/claude-opus-4.6",
+  /** Bulk classification, e.g. the compliance scan — cheap and fast. */
+  OPENROUTER_MODEL_CLASSIFICATION:
+    process.env.OPENROUTER_MODEL_CLASSIFICATION || "anthropic/claude-haiku-4.5",
+
+  /**
+   * Shared secret for the sensor offline watchdog endpoint. When unset the
+   * endpoint is open — acceptable on a private network, not on the internet.
+   */
+  WATCHDOG_SECRET: optional("WATCHDOG_SECRET"),
+
+  /**
+   * The in-process compliance sweep schedule.
+   *
+   * "on" by default, because monitoring that depends on an operator wiring up
+   * a cron line is monitoring that is missing wherever nobody read the guide.
+   * Set to "off" to drive POST /api/compliance/monitor from an external
+   * scheduler instead.
+   */
+  SCHEDULER_MODE: (process.env.ARCHON_SCHEDULER || "on").toLowerCase() === "off" ? "off" : "on",
+  /** Minutes between sweeps. Floored at 5 to keep probes off the far systems. */
+  SWEEP_INTERVAL_MINUTES: process.env.ARCHON_SWEEP_INTERVAL_MINUTES
+    ? Number(process.env.ARCHON_SWEEP_INTERVAL_MINUTES)
+    : null,
+  /** Delay before the first sweep. Shortened in testing; defaults to 60s. */
+  SWEEP_STARTUP_DELAY_SECONDS: process.env.ARCHON_SWEEP_STARTUP_DELAY_SECONDS
+    ? Number(process.env.ARCHON_SWEEP_STARTUP_DELAY_SECONDS)
+    : null,
+
   LOCAL_AI_BASE_URL: optional("LOCAL_AI_BASE_URL"),
   LOCAL_AI_MODEL: process.env.LOCAL_AI_MODEL || "llama3.1",
+  /** Some local runtimes are put behind an auth proxy; most need nothing. */
+  LOCAL_AI_API_KEY: optional("LOCAL_AI_API_KEY"),
 
   // Outbound webhooks may be restricted to an allowlist of hosts.
   WEBHOOK_ALLOWED_HOSTS: (process.env.WEBHOOK_ALLOWED_HOSTS || "")
@@ -189,7 +222,7 @@ export const env = {
  */
 export function isAiEnabled(): boolean {
   if (env.AI_MODE === "off") return false;
-  if (env.AI_MODE === "cloud") return !!env.ANTHROPIC_API_KEY;
+  if (env.AI_MODE === "cloud") return !!env.OPENROUTER_API_KEY;
   if (env.AI_MODE === "local") return !!env.LOCAL_AI_BASE_URL;
   return false;
 }
@@ -244,8 +277,9 @@ export function getDeploymentReadiness() {
           ? "AI assistant disabled — no lab data leaves this deployment."
           : "AI assistant runs against a local model — no lab data leaves this deployment.",
       remediation:
-        "AI_MODE=cloud sends sample, notebook and protocol data to the Anthropic API. " +
-        "Set AI_MODE=local (with LOCAL_AI_BASE_URL) or AI_MODE=off for full sovereignty.",
+        "AI_MODE=cloud sends sample, notebook and protocol data to OpenRouter, and on " +
+        "to whichever model provider it routes to. Set AI_MODE=local (with " +
+        "LOCAL_AI_BASE_URL) or AI_MODE=off for full sovereignty.",
     },
   ];
 }

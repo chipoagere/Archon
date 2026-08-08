@@ -57,14 +57,14 @@ async function main() {
 
   // 1. No licence → Community.
   const none = await getEntitlements(ORG);
-  check("unlicensed org is Community", none.tier === "community");
+  check("unlicensed org is Community", none.tier === "free");
   check("unlicensed org has no paid features", none.features.length === 0);
 
   // 2. Valid Professional licence.
   const payload = buildLicencePayload({
     organizationId: ORG,
     organizationName: "Entitlement Test Lab",
-    tier: "professional",
+    tier: "pro",
     months: 12,
     reference: "INV-TEST",
   });
@@ -83,7 +83,7 @@ async function main() {
   });
 
   const pro = await freshEntitlements(ORG);
-  check("licensed org is Professional", pro?.tier === "professional");
+  check("licensed org is Professional", pro?.tier === "pro");
   check("evidence packs granted", !!pro?.features.includes(FEATURES.EVIDENCE_PACKS));
   check("quality module granted", !!pro?.features.includes(FEATURES.QUALITY));
   check("validation pack NOT granted", !pro?.features.includes(FEATURES.VALIDATION_PACK));
@@ -93,7 +93,7 @@ async function main() {
   await db
     .update(licence)
     .set({
-      tier: "accredited",
+      tier: "max",
       features: [FEATURES.EVIDENCE_PACKS, FEATURES.VALIDATION_PACK, FEATURES.PRIORITY_SUPPORT],
     })
     .where(eq(licence.organizationId, ORG));
@@ -101,7 +101,7 @@ async function main() {
   const tampered = await freshEntitlements(ORG);
   check(
     "a database-edited tier is corrected from the signed token",
-    tampered?.tier === "professional",
+    tampered?.tier === "pro",
     "-- SELF-UPGRADE VIA DATABASE POSSIBLE",
   );
   check(
@@ -114,7 +114,7 @@ async function main() {
   const expiredPayload = buildLicencePayload({
     organizationId: ORG,
     organizationName: "Entitlement Test Lab",
-    tier: "professional",
+    tier: "pro",
     months: -2,
   });
   await db.delete(licence).where(eq(licence.organizationId, ORG));
@@ -130,7 +130,7 @@ async function main() {
   });
 
   const expired = await freshEntitlements(ORG);
-  check("expired licence drops to Community", expired?.tier === "community");
+  check("expired licence drops to Community", expired?.tier === "free");
   check("expired licence grants nothing", expired?.features.length === 0);
   check("expired licence is flagged as expired", expired?.expired === true);
 
@@ -138,7 +138,7 @@ async function main() {
   const foreign = buildLicencePayload({
     organizationId: crypto.randomUUID(),
     organizationName: "Someone Else",
-    tier: "accredited",
+    tier: "max",
     months: 12,
   });
   await db.delete(licence).where(eq(licence.organizationId, ORG));

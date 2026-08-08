@@ -74,7 +74,7 @@ function HeaderActions({
       <SampleImportDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug}>
         <Button variant="outline" size="sm" className="h-9 gap-2">
           <IconUpload className="h-4 w-4" />
-          Import CSV
+          Import
         </Button>
       </SampleImportDialog>
       <CreateSampleDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug} orgMembers={orgMembers}>

@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { getSession } from "@/src/lib/auth/get-session";
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+import { isAiEnabled } from "@/src/lib/env";
+import {
+  getAiClient,
+  modelFor,
+  stripCodeFence,
+  describeAiError,
+} from "@/src/lib/ai/openrouter";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -10,8 +15,11 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return NextResponse.json({ error: "AI features require ANTHROPIC_API_KEY" }, { status: 503 });
+  if (!isAiEnabled()) {
+    return NextResponse.json(
+      { error: "AI features are not configured. Set AI_MODE and OPENROUTER_API_KEY." },
+      { status: 503 },
+    );
   }
 
   try {
@@ -52,28 +60,38 @@ Return ONLY valid JSON in this exact format with no markdown:
   "steps": [...]
 }`;
 
-    let messageContent: Anthropic.MessageParam["content"];
+    let userContent: OpenAI.Chat.Completions.ChatCompletionContentPart[];
 
     if (mimeType === "application/pdf") {
-      const base64Data = buffer.toString("base64");
-      messageContent = [
+      // OpenRouter accepts a PDF as a `file` part carrying a data URL, and
+      // handles extraction for models that cannot read PDFs natively.
+      userContent = [
         {
-          type: "document",
-          source: {
-            type: "base64",
-            media_type: "application/pdf",
-            data: base64Data,
+          type: "file",
+          file: {
+            filename: file.name || "document.pdf",
+            file_data: `data:application/pdf;base64,${buffer.toString("base64")}`,
           },
-        } as any,
+        } as OpenAI.Chat.Completions.ChatCompletionContentPart,
         {
           type: "text",
           text: "Extract the protocol steps from this document and return them as structured JSON.",
         },
       ];
+    } else if (mimeType.startsWith("image/")) {
+      userContent = [
+        {
+          type: "image_url",
+          image_url: { url: `data:${mimeType};base64,${buffer.toString("base64")}` },
+        },
+        {
+          type: "text",
+          text: "Extract the protocol steps from this image and return them as structured JSON.",
+        },
+      ];
     } else {
-      // Plain text / docx text extraction
       const text = buffer.toString("utf-8");
-      messageContent = [
+      userContent = [
         {
           type: "text",
           text: `Document content:\n\n${text}\n\nExtract the protocol steps and return them as structured JSON.`,
@@ -81,33 +99,35 @@ Return ONLY valid JSON in this exact format with no markdown:
       ];
     }
 
-    const response = await anthropic.messages.create({
-      model: "claude-opus-4-6",
+    const client = getAiClient();
+    const response = await client.chat.completions.create({
+      model: modelFor("extraction"),
       max_tokens: 4096,
-      system: systemPrompt,
-      messages: [{ role: "user", content: messageContent }],
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userContent },
+      ],
     });
 
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      return NextResponse.json({ error: "No response from AI" }, { status: 500 });
+    const raw = response.choices[0]?.message?.content;
+    if (!raw) {
+      return NextResponse.json({ error: "No response from the model" }, { status: 502 });
     }
 
     let parsed: { name: string; description: string; category: string; steps: any[] };
     try {
-      // Strip any markdown code fences if present
-      let raw = textBlock.text.trim();
-      if (raw.startsWith("```")) {
-        raw = raw.replace(/^```[a-z]*\n?/, "").replace(/\n?```$/, "");
-      }
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(stripCodeFence(raw));
     } catch {
-      return NextResponse.json({ error: "Failed to parse AI response as JSON" }, { status: 500 });
+      return NextResponse.json(
+        { error: "The model's response was not valid JSON. Try again." },
+        { status: 502 },
+      );
     }
 
     return NextResponse.json({ success: true, data: parsed });
   } catch (err) {
     console.error("Parse document error:", err);
-    return NextResponse.json({ error: "Failed to process document" }, { status: 500 });
+    const { status, message } = describeAiError(err);
+    return NextResponse.json({ error: message }, { status });
   }
 }

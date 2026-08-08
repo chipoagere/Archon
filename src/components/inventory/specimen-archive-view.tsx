@@ -19,6 +19,7 @@ import {
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { SpecimenFinder } from "./specimen-finder";
 import {
   Table,
   TableBody,
@@ -284,9 +285,15 @@ export function SpecimenArchiveView({
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">Specimen Archive</h1>
         <p className="text-sm text-muted-foreground">
-          Physical storage hierarchy for biological specimens and samples.
+          Where every specimen physically is. Search for one to get the full path and
+          see its box drawn out.
         </p>
       </div>
+
+      {/* Search sits above the hierarchy because "where is this vial" is the
+          question people actually arrive with; browsing the tree is the
+          fallback, not the primary route. */}
+      <SpecimenFinder orgSlug={orgSlug} />
 
       <div className="flex gap-4 flex-1 min-h-0">
         {/* Left: Tree */}

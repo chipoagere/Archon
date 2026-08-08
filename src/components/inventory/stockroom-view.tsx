@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   IconSearch,
   IconPackage,
@@ -12,7 +13,13 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconAdjustments,
+  IconPackageImport,
+  IconQrcode,
+  IconTruckDelivery,
 } from "@tabler/icons-react";
+import { StockScanStation } from "./stock-scan-station";
+import { ItemLabelsPanel } from "./item-labels-panel";
+import { PurchaseOrdersPanel } from "./purchase-orders-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -242,7 +249,15 @@ function AdjustDialog({
   );
 }
 
-function HeaderActions(props: { organizationId: string; orgSlug: string; suppliers: Supplier[]; onAdded: (i: StockItemWithDetails) => void }) {
+function HeaderActions(props: {
+  organizationId: string;
+  orgSlug: string;
+  suppliers: Supplier[];
+  onAdded: (i: StockItemWithDetails) => void;
+  onReceive: () => void;
+  onLabels: () => void;
+  onOrders: () => void;
+}) {
   const [mounted, setMounted] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -251,7 +266,34 @@ function HeaderActions(props: { organizationId: string; orgSlug: string; supplie
   if (!container) return null;
   return createPortal(
     <>
-      <Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4 mr-1" />Add Item</Button>
+      {/* Receiving is the only thing done at this screen. Taking stock out
+          happens at the shelf, on a phone, so it is recorded by the person who
+          actually took it. */}
+      <Button size="sm" className="gap-1.5" onClick={props.onReceive}>
+        <IconPackageImport className="h-4 w-4" />
+        Receive stock
+      </Button>
+      <Button size="sm" variant="outline" className="gap-1.5" onClick={props.onLabels}>
+        <IconQrcode className="h-4 w-4" />
+        Shelf labels
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="ghost" className="h-9 w-9 p-0">
+            <IconDots className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => setOpen(true)}>
+            <IconPlus className="h-4 w-4 mr-2" />
+            Add item manually
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={props.onOrders}>
+            <IconTruckDelivery className="h-4 w-4 mr-2" />
+            Purchase orders
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <StockItemFormDialog open={open} onOpenChange={setOpen} organizationId={props.organizationId}
         orgSlug={props.orgSlug} suppliers={props.suppliers} onSave={props.onAdded} />
     </>,
@@ -264,12 +306,15 @@ export function StockRoomView({
   suppliers,
   organizationId,
   orgSlug,
+  members = [],
 }: {
   items: StockItemWithDetails[];
   suppliers: Supplier[];
   organizationId: string;
   orgSlug: string;
+  members?: { userId: string; name: string; email: string }[];
 }) {
+  const router = useRouter();
   const [items, setItems] = React.useState(initialItems);
   const [search, setSearch] = React.useState("");
   const [catFilter, setCatFilter] = React.useState("all");
@@ -280,6 +325,15 @@ export function StockRoomView({
   const [adjustTarget, setAdjustTarget] = React.useState<StockItemWithDetails | null>(null);
   const [adjustOpen, setAdjustOpen] = React.useState(false);
   const [deleteId, setDeleteId] = React.useState<string | null>(null);
+
+  const [receiveOpen, setReceiveOpen] = React.useState(false);
+  const [labelsOpen, setLabelsOpen] = React.useState(false);
+  const [ordersOpen, setOrdersOpen] = React.useState(false);
+
+  // Scanning changes quantities server-side; refresh rather than guess locally.
+  const refresh = React.useCallback(() => router.refresh(), [router]);
+
+  React.useEffect(() => setItems(initialItems), [initialItems]);
 
   const categories = React.useMemo(() => {
     const s = new Set<string>();
@@ -305,7 +359,27 @@ export function StockRoomView({
 
   return (
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5">
-      <HeaderActions organizationId={organizationId} orgSlug={orgSlug} suppliers={suppliers} onAdded={i => setItems(p => [i, ...p])} />
+      <HeaderActions
+        organizationId={organizationId}
+        orgSlug={orgSlug}
+        suppliers={suppliers}
+        onAdded={i => setItems(p => [i, ...p])}
+        onReceive={() => setReceiveOpen(true)}
+        onLabels={() => setLabelsOpen(true)}
+        onOrders={() => setOrdersOpen(true)}
+      />
+
+      <StockScanStation
+        open={receiveOpen}
+        onOpenChange={setReceiveOpen}
+        orgSlug={orgSlug}
+        suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))}
+        onChanged={refresh}
+      />
+
+      <ItemLabelsPanel open={labelsOpen} onOpenChange={setLabelsOpen} orgSlug={orgSlug} />
+
+      <PurchaseOrdersPanel open={ordersOpen} onOpenChange={setOrdersOpen} orgSlug={orgSlug} />
 
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">Stock Room</h1>

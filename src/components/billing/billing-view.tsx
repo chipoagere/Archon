@@ -56,17 +56,17 @@ interface Props {
 }
 
 const PRICING: Record<Tier, { price: string; cadence: string; pitch: string }> = {
-  community: {
+  free: {
     price: "Free",
     cadence: "self-hosted, unlimited users",
     pitch: "The full electronic lab notebook, sample pipeline and inventory. Yours permanently.",
   },
-  professional: {
+  pro: {
     price: "$600",
     cadence: "per laboratory / month",
     pitch: "Everything needed to assess and demonstrate compliance to an assessor.",
   },
-  accredited: {
+  max: {
     price: "$2,200",
     cadence: "per laboratory / month",
     pitch: "Adds the validation documentation regulated buyers are required to hold.",
@@ -194,7 +194,7 @@ export function BillingView({
               variant="outline"
               className={cn(
                 "text-xs",
-                currentTier === "community"
+                currentTier === "free"
                   ? "bg-slate-500/10 text-slate-500 border-slate-500/25"
                   : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
               )}
@@ -235,7 +235,7 @@ export function BillingView({
       <div>
         <h2 className="text-lg font-semibold tracking-tight mb-3">Plans</h2>
         <div className="grid gap-4 md:grid-cols-3">
-          {(["community", "professional", "accredited"] as Tier[]).map((tier) => {
+          {(["free", "pro", "max"] as Tier[]).map((tier) => {
             const isCurrent = tier === currentTier;
             return (
               <Card
@@ -243,7 +243,7 @@ export function BillingView({
                 className={cn(
                   "flex flex-col",
                   isCurrent && "border-2 border-primary/40",
-                  tier === "professional" && !isCurrent && "border-primary/20",
+                  tier === "pro" && !isCurrent && "border-primary/20",
                 )}
               >
                 <CardHeader className="pb-3">
@@ -268,9 +268,9 @@ export function BillingView({
                     <li className="flex items-start gap-2 text-sm">
                       <IconCheck className="size-4 mt-0.5 shrink-0 text-emerald-500" />
                       <span>
-                        {tier === "community"
+                        {tier === "free"
                           ? "ELN, samples, protocols, SOPs, inventory"
-                          : "Everything in " + TIER_LABELS[tier === "professional" ? "community" : "professional"]}
+                          : "Everything in " + TIER_LABELS[tier === "pro" ? "free" : "pro"]}
                       </span>
                     </li>
                     <li className="flex items-start gap-2 text-sm">
@@ -278,7 +278,7 @@ export function BillingView({
                       <span>Tamper-evident audit trail &amp; e-signatures</span>
                     </li>
                     {TIER_FEATURES[tier]
-                      .filter((f) => !TIER_FEATURES[tier === "accredited" ? "professional" : "community"].includes(f))
+                      .filter((f) => !TIER_FEATURES[tier === "max" ? "pro" : "free"].includes(f))
                       .map((f) => (
                         <li key={f} className="flex items-start gap-2 text-sm">
                           <IconCheck className="size-4 mt-0.5 shrink-0 text-emerald-500" />
@@ -287,8 +287,8 @@ export function BillingView({
                       ))}
                   </ul>
 
-                  {tier !== "community" && !isCurrent && isAdmin && (
-                    <Button asChild variant={tier === "professional" ? "default" : "outline"} className="w-full gap-1.5">
+                  {tier !== "free" && !isCurrent && isAdmin && (
+                    <Button asChild variant={tier === "pro" ? "default" : "outline"} className="w-full gap-1.5">
                       <Link href={`/pricing?tier=${tier}&org=${encodeURIComponent(organizationId)}`} target="_blank">
                         Get {TIER_LABELS[tier]} <IconExternalLink className="size-3.5" />
                       </Link>

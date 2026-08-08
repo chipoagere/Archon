@@ -18,7 +18,6 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { SocialButtons } from "@/components/auth/social-buttons";
 import { SignupInput, signupSchema } from "@/src/lib/validations/auth";
 import { authClient } from "@/src/lib/auth/auth-client";
 
@@ -177,17 +176,6 @@ export function SignupForm() {
           </Button>
         </form>
       </Form>
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground">
-            Or continue with
-          </span>
-        </div>
-      </div>
-      <SocialButtons />
       <p className="px-8 text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link

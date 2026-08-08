@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   IconSearch,
   IconDatabase,
@@ -12,7 +13,11 @@ import {
   IconFile,
   IconFileSpreadsheet,
   IconBraces,
+  IconSparkles,
+  IconTable,
 } from "@tabler/icons-react";
+import { DatasetBuilder } from "@/src/components/research/dataset-builder";
+import { DatasetViewer } from "@/src/components/research/dataset-viewer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -241,13 +246,34 @@ function UploadDialog({
   );
 }
 
-function HeaderActions(props: { organizationId: string; projects: Project[]; orgSlug: string; onUploaded: (d: DataSetItem) => void }) {
+function HeaderActions(
+  props: {
+    organizationId: string;
+    projects: Project[];
+    orgSlug: string;
+    onUploaded: (d: DataSetItem) => void;
+  } & { onGenerate: () => void },
+) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   if (!mounted) return null;
   const container = document.getElementById("header-actions");
   if (!container) return null;
-  return createPortal(<UploadDialog {...props} />, container);
+
+  const { onGenerate, ...uploadProps } = props;
+
+  return createPortal(
+    <div className="flex items-center gap-2">
+      {/* Generation is the primary action: Archon holds the data, so building
+          an extract from it should be easier than finding a file to upload. */}
+      <Button size="sm" className="h-9 gap-2" onClick={onGenerate}>
+        <IconSparkles className="h-4 w-4" />
+        Generate dataset
+      </Button>
+      <UploadDialog {...uploadProps} />
+    </div>,
+    container,
+  );
 }
 
 export function DatasetsView({
@@ -266,6 +292,9 @@ export function DatasetsView({
   const [projectFilter, setProjectFilter] = React.useState("all");
   const [typeFilter, setTypeFilter] = React.useState("all");
   const [deleteId, setDeleteId] = React.useState<string | null>(null);
+  const [builderOpen, setBuilderOpen] = React.useState(false);
+  const [viewingId, setViewingId] = React.useState<string | null>(null);
+  const router = useRouter();
 
   const fileTypes = React.useMemo(() => {
     const types = new Set<string>();
@@ -298,11 +327,36 @@ export function DatasetsView({
 
   return (
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5">
-      <HeaderActions organizationId={organizationId} projects={projects} orgSlug={orgSlug} onUploaded={(d) => setDatasets((prev) => [d, ...prev])} />
+      <HeaderActions
+        organizationId={organizationId}
+        projects={projects}
+        orgSlug={orgSlug}
+        onUploaded={(d) => setDatasets((prev) => [d, ...prev])}
+        onGenerate={() => setBuilderOpen(true)}
+      />
+
+      <DatasetBuilder
+        open={builderOpen}
+        onOpenChange={setBuilderOpen}
+        orgSlug={orgSlug}
+        // The new row comes from the server so its generated metadata — row
+        // count, provenance — is the stored truth rather than a local guess.
+        onGenerated={() => router.refresh()}
+      />
+
+      <DatasetViewer
+        datasetId={viewingId}
+        orgSlug={orgSlug}
+        open={!!viewingId}
+        onOpenChange={(o) => !o && setViewingId(null)}
+      />
 
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">Data Sets</h1>
-        <p className="text-sm text-muted-foreground">Research datasets linked to your projects.</p>
+        <p className="text-sm text-muted-foreground">
+          Extracts built from your samples, notebooks, quality records and audit trail —
+          filtered to what you need, openable here and downloadable as CSV, Excel or JSON.
+        </p>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
@@ -329,10 +383,20 @@ export function DatasetsView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground">
-          {datasets.length === 0
-            ? "No datasets yet. Upload your first dataset to get started."
-            : "No datasets match your filters."}
+        <div className="text-center py-16">
+          {datasets.length === 0 ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                No datasets yet. Build one from the records already in Archon.
+              </p>
+              <Button onClick={() => setBuilderOpen(true)} className="gap-2">
+                <IconSparkles className="h-4 w-4" />
+                Generate your first dataset
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No datasets match your filters.</p>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -345,7 +409,15 @@ export function DatasetsView({
                       {fileIcon(d.mimeType)}
                     </div>
                     <div className="space-y-1">
-                      <CardTitle className="text-sm">{d.name}</CardTitle>
+                      <CardTitle className="text-sm">
+                        <button
+                          type="button"
+                          onClick={() => setViewingId(d.id)}
+                          className="text-left hover:underline underline-offset-2"
+                        >
+                          {d.name}
+                        </button>
+                      </CardTitle>
                       <CardDescription className="text-xs">{d.description}</CardDescription>
                     </div>
                   </div>
@@ -356,9 +428,19 @@ export function DatasetsView({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => logDataSetDownloadAction(d.id)}>
-                        <IconDownload className="h-4 w-4 mr-2" />
-                        Download
+                      <DropdownMenuItem onClick={() => setViewingId(d.id)}>
+                        <IconTable className="h-4 w-4 mr-2" />
+                        Open
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <a
+                          href={`/api/files/${d.storagePath}`}
+                          download={d.originalName}
+                          onClick={() => void logDataSetDownloadAction(d.id)}
+                        >
+                          <IconDownload className="h-4 w-4 mr-2" />
+                          Download
+                        </a>
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem className="text-destructive" onClick={() => setDeleteId(d.id)}>

@@ -3,7 +3,6 @@
 import {
   ChevronsUpDown,
   LogOut,
-  Sparkles,
   Sun,
   Moon,
   Laptop,
@@ -34,8 +33,9 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { authClient } from "@/src/lib/auth/auth-client";
-import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
+import { useState } from "react";
+import { toast } from "sonner";
 
 export function NavUser({
   user,
@@ -47,8 +47,35 @@ export function NavUser({
   };
 }) {
   const { isMobile } = useSidebar();
-  const router = useRouter();
   const { setTheme } = useTheme();
+  const [signingOut, setSigningOut] = useState(false);
+
+  /**
+   * Sign-out must be a *hard* navigation.
+   *
+   * `router.push` is a soft navigation: the App Router keeps the already
+   * fetched RSC payload for the dashboard in its client cache, so the user is
+   * still shown their org shell — and their name and email — after the session
+   * cookie is gone. A full document load is the only way to guarantee every
+   * cached server-rendered fragment is discarded on logout.
+   */
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+
+    const { error } = await authClient.signOut();
+
+    if (error) {
+      // Previously the redirect lived in `onSuccess`, so a failed request left
+      // the menu closed and nothing else happening — indistinguishable from a
+      // click that never registered.
+      toast.error(error.message ?? "Could not sign out. Please try again.");
+      setSigningOut(false);
+      return;
+    }
+
+    window.location.href = "/login";
+  }
 
   return (
     <SidebarMenu>
@@ -117,15 +144,17 @@ export function NavUser({
                   </DropdownMenuSub>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => authClient.signOut({
-                    fetchOptions: {
-                        onSuccess: () => {
-                            router.push("/login"); // redirect to login page
-                        },
-                    },
-                })}>
+            <DropdownMenuItem
+              disabled={signingOut}
+              onSelect={(event) => {
+                // Keep the item mounted while the request is in flight so the
+                // pending state is visible and a second click can't fire.
+                event.preventDefault();
+                void handleSignOut();
+              }}
+            >
               <LogOut className="mr-2 size-4" />
-              Log out
+              {signingOut ? "Signing out…" : "Log out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

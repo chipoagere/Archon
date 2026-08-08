@@ -1,8 +1,12 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getProtocolTemplate } from "@/src/lib/db/queries/protocol-templates";
-import { TemplateEditor } from "@/src/components/protocols/template-editor";
-import { guardOrg, guardResource } from "@/src/lib/auth/page-guard";
+import { ProtocolReader } from "@/src/components/protocols/protocol-reader";
+import { guardResource } from "@/src/lib/auth/page-guard";
+import { logAuditEvent } from "@/src/lib/actions/audit";
 
+/**
+ * Read view for a protocol. Editing lives at `/protocols/[templateId]/edit`.
+ */
 export default async function ProtocolTemplatePage({
   params,
 }: {
@@ -10,22 +14,21 @@ export default async function ProtocolTemplatePage({
 }) {
   const { orgSlug, templateId } = await params;
 
-  // "new" is the create route — only organization membership is required.
-  if (templateId === "new") {
-    const ctx = await guardOrg(orgSlug);
-    return <TemplateEditor organizationId={ctx.organizationId} orgSlug={orgSlug} />;
-  }
+  // "new" was previously handled here; it is now the editor's own route.
+  if (templateId === "new") redirect(`/${orgSlug}/protocols/new/edit`);
 
   const ctx = await guardResource("protocolTemplate", templateId, orgSlug);
 
   const template = await getProtocolTemplate(templateId);
   if (!template) notFound();
 
-  return (
-    <TemplateEditor
-      template={template}
-      organizationId={ctx.organizationId}
-      orgSlug={orgSlug}
-    />
-  );
+  await logAuditEvent({
+    action: "VIEW",
+    resourceType: "PROTOCOL_TEMPLATE",
+    resourceId: templateId,
+    organizationId: ctx.organizationId,
+    metadata: { name: template.name },
+  });
+
+  return <ProtocolReader template={template} orgSlug={orgSlug} />;
 }

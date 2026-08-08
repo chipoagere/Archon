@@ -16,7 +16,23 @@ import {
   createSyncLog,
   getSyncLogs,
 } from "@/src/lib/db/queries/connectors";
+import { openAuth, sealAuth, summariseAuth } from "@/src/lib/connectors/credentials";
+import { logAuditEvent } from "./audit";
+import { connectorFetch } from "@/src/lib/connectors/http";
 import type { ConnectorAuth, ConnectorDirection, ConnectorResourceType } from "@/src/lib/db/schema";
+
+/**
+ * Strip the credential from a connector before it crosses to the browser.
+ *
+ * `getConnectorsAction` used to return rows straight from the database, which
+ * put the auth blob into the page payload of every administrator who opened the
+ * integrations screen. Encrypting the column fixed the database dump; this
+ * fixes the other half.
+ */
+function publicConnector<T extends { auth: unknown }>(connector: T) {
+  const { auth, ...rest } = connector;
+  return { ...rest, auth: summariseAuth(auth) };
+}
 
 // ── Auth helper ───────────────────────────────────────────────────────────────
 
@@ -31,23 +47,8 @@ async function requireAdmin(orgSlug: string) {
   return { ok: true as const, session, org };
 }
 
-// ── Build request headers from connector auth ────────────────────────────────
-
-function buildAuthHeaders(auth: ConnectorAuth): Record<string, string> {
-  switch (auth.type) {
-    case "bearer":
-      return { Authorization: `Bearer ${auth.token}` };
-    case "api_key":
-      return { [auth.headerName]: auth.value };
-    case "basic": {
-      const encoded = Buffer.from(`${auth.username}:${auth.password}`).toString("base64");
-      return { Authorization: `Basic ${encoded}` };
-    }
-    case "none":
-    default:
-      return {};
-  }
-}
+// Auth headers are built inside `connectorFetch` — the one place a decrypted
+// credential is allowed to touch a request.
 
 // ── Template interpolation: replace {{field}} with values ────────────────────
 
@@ -76,6 +77,9 @@ export async function createConnectorAction(
     baseUrl: string;
     auth: ConnectorAuth;
     defaultHeaders?: Record<string, string>;
+    catalogueId?: string | null;
+    complianceEnabled?: boolean;
+    allowPrivateNetwork?: boolean;
   }
 ) {
   const auth = await requireAdmin(orgSlug);
@@ -89,13 +93,17 @@ export async function createConnectorAction(
       name: data.name,
       description: data.description ?? null,
       baseUrl: data.baseUrl.replace(/\/$/, ""),
-      auth: data.auth,
+      // Encrypted before it reaches Postgres.
+      auth: sealAuth(data.auth) as ConnectorAuth,
       defaultHeaders: data.defaultHeaders ?? {},
       status: "active",
+      catalogueId: data.catalogueId ?? null,
+      complianceEnabled: data.complianceEnabled ?? true,
+      allowPrivateNetwork: data.allowPrivateNetwork ?? false,
       createdBy: session.user.id,
     });
     revalidatePath(`/${orgSlug}/settings/integrations`);
-    return { success: true, connector };
+    return { success: true, connector: publicConnector(connector) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Failed to create connector" };
   }
@@ -111,6 +119,8 @@ export async function updateConnectorAction(
     auth?: ConnectorAuth;
     defaultHeaders?: Record<string, string>;
     status?: string;
+    complianceEnabled?: boolean;
+    allowPrivateNetwork?: boolean;
   }
 ) {
   const auth = await requireAdmin(orgSlug);
@@ -124,9 +134,12 @@ export async function updateConnectorAction(
     const updated = await updateConnector(connectorId, {
       ...data,
       baseUrl: data.baseUrl ? data.baseUrl.replace(/\/$/, "") : undefined,
+      // Only re-seal when a new credential was actually supplied; an update
+      // that leaves auth alone must not overwrite the stored one.
+      auth: data.auth ? (sealAuth(data.auth) as ConnectorAuth) : undefined,
     });
     revalidatePath(`/${orgSlug}/settings/integrations`);
-    return { success: true, connector: updated };
+    return { success: true, connector: publicConnector(updated) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Failed to update connector" };
   }
@@ -154,7 +167,7 @@ export async function getConnectorsAction(orgSlug: string) {
   if (!auth.ok) return { error: auth.error };
   const { org } = auth;
   const connectors = await getConnectors(org.id);
-  return { success: true, connectors };
+  return { success: true, connectors: connectors.map(publicConnector) };
 }
 
 // ── Test connector (ping the base URL) ───────────────────────────────────────
@@ -167,32 +180,22 @@ export async function testConnectorAction(orgSlug: string, connectorId: string) 
   const connector = await getConnector(connectorId);
   if (!connector || connector.organizationId !== org.id) return { error: "Not found" };
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "User-Agent": "Archon-Connector/1.0",
-    ...connector.defaultHeaders,
-    ...buildAuthHeaders(connector.auth as ConnectorAuth),
-  };
+  // Through the guarded chokepoint: SSRF-checked, timed out and size-capped.
+  // This used to be a bare `fetch` on an administrator-supplied URL, which made
+  // Archon's server a willing proxy into whatever network it sits in.
+  const res = await connectorFetch({
+    baseUrl: connector.baseUrl,
+    method: "GET",
+    auth: openAuth(connector.auth),
+    headers: connector.defaultHeaders as Record<string, string>,
+    allowPrivateNetwork: connector.allowPrivateNetwork,
+    timeoutMs: 10_000,
+  });
 
-  let statusCode: number | null = null;
-  let responseSnippet: string | null = null;
-  let ok = false;
-  let errorMessage: string | null = null;
-
-  try {
-    const res = await fetch(connector.baseUrl, {
-      method: "GET",
-      headers,
-      signal: AbortSignal.timeout(10_000),
-    });
-    statusCode = res.status;
-    const text = await res.text().catch(() => "");
-    responseSnippet = text.slice(0, 500);
-    ok = res.ok;
-    if (!ok) errorMessage = `HTTP ${res.status}`;
-  } catch (err) {
-    errorMessage = err instanceof Error ? err.message : "Network error";
-  }
+  const statusCode = res.status;
+  const responseSnippet = res.text.slice(0, 500);
+  const ok = res.ok;
+  const errorMessage = res.error;
 
   await createSyncLog({
     id: crypto.randomUUID(),
@@ -323,45 +326,55 @@ export async function executeEndpointAction(
   const endpoint = connector.endpoints?.find((e) => e.id === endpointId);
   if (!endpoint) return { error: "Endpoint not found" };
 
+  /**
+   * Anything that is not a GET can change the far system, so it needs the
+   * connection to have been deliberately granted write access.
+   *
+   * The gate is here, at the single point where an endpoint is executed,
+   * rather than at the point endpoints are created — a connector whose write
+   * permission is revoked must immediately stop being able to write through
+   * endpoints that already exist.
+   */
+  const isWrite = endpoint.method !== "GET";
+
+  if (isWrite && !connector.writeEnabled) {
+    return {
+      error:
+        `"${connector.name}" is connected read-only, so this ${endpoint.method} was refused. ` +
+        "Enable writing for this connection if Archon should be able to change that system.",
+    };
+  }
+
   const pathWithVars = interpolate(endpoint.path, vars);
-  const queryString = Object.entries(endpoint.queryParams as Record<string, string>)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(interpolate(v, vars))}`)
-    .join("&");
+  const query = Object.fromEntries(
+    Object.entries(endpoint.queryParams as Record<string, string>).map(([k, v]) => [
+      k,
+      interpolate(v, vars),
+    ]),
+  );
 
-  const url = `${connector.baseUrl}${pathWithVars}${queryString ? `?${queryString}` : ""}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "User-Agent": "Archon-Connector/1.0",
-    ...(connector.defaultHeaders as Record<string, string>),
-    ...buildAuthHeaders(connector.auth as ConnectorAuth),
-  };
-
-  const body =
+  const bodyObject =
     endpoint.bodyTemplate && ["POST", "PUT", "PATCH"].includes(endpoint.method)
-      ? JSON.stringify(interpolateObj(endpoint.bodyTemplate, vars))
+      ? (interpolateObj(endpoint.bodyTemplate, vars) as Record<string, unknown>)
       : undefined;
 
-  let statusCode: number | null = null;
-  let responseData: unknown = null;
-  let ok = false;
-  let errorMessage: string | null = null;
+  const res = await connectorFetch({
+    baseUrl: connector.baseUrl,
+    path: pathWithVars,
+    method: endpoint.method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    auth: openAuth(connector.auth),
+    headers: connector.defaultHeaders as Record<string, string>,
+    query,
+    body: bodyObject,
+    allowPrivateNetwork: connector.allowPrivateNetwork,
+    timeoutMs: 30_000,
+  });
 
-  try {
-    const res = await fetch(url, {
-      method: endpoint.method,
-      headers,
-      body,
-      signal: AbortSignal.timeout(30_000),
-    });
-    statusCode = res.status;
-    const text = await res.text().catch(() => "");
-    try { responseData = JSON.parse(text); } catch { responseData = { raw: text.slice(0, 1000) }; }
-    ok = res.ok;
-    if (!ok) errorMessage = `HTTP ${res.status}`;
-  } catch (err) {
-    errorMessage = err instanceof Error ? err.message : "Network error";
-  }
+  const statusCode = res.status;
+  const ok = res.ok;
+  const errorMessage = res.error;
+  const responseData: unknown = res.json ?? { raw: res.text.slice(0, 1000) };
+  const url = `${connector.baseUrl}${pathWithVars}`;
 
   const recordCount = Array.isArray(responseData)
     ? responseData.length
@@ -379,17 +392,85 @@ export async function executeEndpointAction(
     status: ok ? "success" : "error",
     statusCode,
     requestUrl: url,
-    requestBody: body ? JSON.parse(body) : null,
+    requestBody: bodyObject ?? null,
     responseBody: responseData as Record<string, unknown>,
     errorMessage,
     recordsAffected: recordCount,
     triggeredBy: session.user.id,
   });
 
+  /**
+   * A write to another laboratory system belongs in the audit chain, not only
+   * in the connector's own sync log.
+   *
+   * The sync log is operational — it exists to debug an integration and can be
+   * pruned. The audit chain is the tamper-evident record an assessor reads, and
+   * "Archon changed a record in the LIMS" is exactly the sort of event they are
+   * looking for. Reads are not chained: they change nothing, and one row per
+   * poll would bury the events that matter.
+   */
+  if (isWrite) {
+    await logAuditEvent({
+      action: "CONNECTOR_WRITE",
+      resourceType: "CONNECTOR",
+      resourceId: connector.id,
+      organizationId: org.id,
+      metadata: {
+        system: connector.name,
+        endpoint: endpoint.name,
+        method: endpoint.method,
+        url,
+        resourceType: endpoint.resourceType,
+        succeeded: ok,
+        statusCode,
+        recordsAffected: recordCount,
+        error: errorMessage,
+      },
+    });
+  }
+
   await updateConnector(connectorId, { lastSyncAt: new Date() });
   revalidatePath(`/${orgSlug}/settings/integrations`);
 
   return { ok, statusCode, responseData, errorMessage, recordsAffected: recordCount };
+}
+
+/**
+ * Grant or revoke this connection's ability to change the far system.
+ *
+ * Separate from the general update action so it cannot be flipped as a side
+ * effect of editing a name or a URL, and so the grant carries its own audit
+ * entry naming who made the decision.
+ */
+export async function setWriteEnabledAction(
+  orgSlug: string,
+  connectorId: string,
+  enabled: boolean,
+) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return { error: auth.error };
+  const { org, session } = auth;
+
+  const connector = await getConnector(connectorId);
+  if (!connector || connector.organizationId !== org.id) return { error: "Not found" };
+
+  await updateConnector(connectorId, { writeEnabled: enabled });
+
+  await logAuditEvent({
+    action: "UPDATE_CONNECTOR",
+    resourceType: "CONNECTOR",
+    resourceId: connectorId,
+    organizationId: org.id,
+    metadata: {
+      system: connector.name,
+      change: enabled ? "write access granted" : "write access revoked",
+      grantedBy: session.user.id,
+    },
+  });
+
+  revalidatePath(`/${orgSlug}/settings/integrations`);
+  revalidatePath(`/${orgSlug}/compliance/systems`);
+  return { success: true };
 }
 
 // ── Get sync logs for a connector ────────────────────────────────────────────

@@ -25,7 +25,7 @@ export default async function IntegrityPage({
       <FeaturePaywall
         orgSlug={orgSlug}
         feature={FEATURES.INTEGRITY}
-        requiredTier="professional"
+        requiredTier="pro"
         isAdmin={ctx.role === "owner" || ctx.role === "admin"}
       />
     );

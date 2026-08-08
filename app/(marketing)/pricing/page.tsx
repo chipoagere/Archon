@@ -19,7 +19,7 @@ const TIERS: {
   featured?: boolean;
 }[] = [
   {
-    tier: "community",
+    tier: "free",
     name: "Community",
     price: "Free",
     cadence: "self-hosted · unlimited users · permanent",
@@ -38,25 +38,25 @@ const TIERS: {
     cta: { label: "Start free", href: "/signup" },
   },
   {
-    tier: "professional",
+    tier: "pro",
     name: "Professional",
     price: "$600",
     cadence: "per laboratory / month · billed annually",
     pitch:
       "Everything you need to walk into an assessment knowing where you stand and what you can prove.",
     base: ["Everything in Community"],
-    cta: { label: "Request a quotation", href: "/signup?intent=professional" },
+    cta: { label: "Request a quotation", href: "/signup?intent=pro" },
     featured: true,
   },
   {
-    tier: "accredited",
+    tier: "max",
     name: "Accredited",
     price: "$2,200",
     cadence: "per laboratory / month · billed annually",
     pitch:
       "For laboratories under formal accreditation, where the software itself has to be qualified.",
     base: ["Everything in Professional"],
-    cta: { label: "Talk to us", href: "/signup?intent=accredited" },
+    cta: { label: "Talk to us", href: "/signup?intent=max" },
   },
 ];
 
@@ -77,10 +77,10 @@ export default function PricingPage() {
             {TIERS.map((t) => {
               // Show only what this tier adds over the one below it.
               const inherited =
-                t.tier === "accredited"
-                  ? TIER_FEATURES.professional
-                  : t.tier === "professional"
-                    ? TIER_FEATURES.community
+                t.tier === "max"
+                  ? TIER_FEATURES.pro
+                  : t.tier === "pro"
+                    ? TIER_FEATURES.free
                     : [];
               const added = TIER_FEATURES[t.tier].filter((f) => !inherited.includes(f));
 

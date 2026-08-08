@@ -37,6 +37,7 @@ import {
   monitorEnvironment,
   workflow,
   memberPermissions,
+  researchMember,
   type MemberPermissionSet,
 } from "@/src/lib/db/schema";
 import { hasPermission } from "@/src/lib/permissions/check";
@@ -173,6 +174,127 @@ export function can(ctx: OrgContext, key: keyof MemberPermissionSet): boolean {
 export function requirePermission(ctx: OrgContext, key: keyof MemberPermissionSet): void {
   if (!can(ctx, key)) {
     throw new AccessError(`Missing permission: ${String(key)}`, "FORBIDDEN");
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Layer 1.5 — research membership
+//
+// Belonging to a laboratory does not mean belonging to every study inside it.
+// A laboratory running a TB surveillance programme and a malaria vector study
+// at the same time has people on one and not the other, and an assessor
+// examining either expects the access list to say so.
+//
+// The lab's owners and admins retain sight of every research in their lab —
+// they are accountable for all of it, and a lead who locks the owner out of
+// their own laboratory's work would be a governance failure, not a feature.
+// ──────────────────────────────────────────────────────────────────────────────
+
+export type ResearchRole = "lead" | "contributor" | "viewer";
+
+export interface ResearchContext extends OrgContext {
+  researchId: string;
+  researchName: string;
+  /** The caller's role on this research. Null when they reach it as lab admin. */
+  researchRole: ResearchRole | null;
+  /** True when they may change this research's membership or archive it. */
+  canManageResearch: boolean;
+  /** True when they may record work here. */
+  canContribute: boolean;
+  isArchived: boolean;
+}
+
+/**
+ * Resolve the caller's standing on one research.
+ *
+ * Verifies, in order: that the research exists, that it belongs to the
+ * organization in the URL, and that the caller is either a member of the
+ * research or an administrator of the laboratory that owns it. The middle step
+ * is what stops a research id from another laboratory being read by pasting it
+ * into this lab's URL.
+ */
+export async function requireResearchAccess(
+  orgSlug: string,
+  researchId: string,
+): Promise<ResearchContext> {
+  const ctx = await requireOrgAccess(orgSlug);
+
+  const research = await db.query.project.findFirst({
+    where: eq(project.id, researchId),
+    columns: {
+      id: true,
+      name: true,
+      organizationId: true,
+      archivedAt: true,
+    },
+  });
+
+  // Deliberately the same error for "does not exist" and "belongs to another
+  // laboratory". Distinguishing them would confirm the existence of a record
+  // in a tenant the caller cannot see.
+  if (!research || research.organizationId !== ctx.organizationId) {
+    throw new AccessError("Research not found", "NOT_FOUND");
+  }
+
+  const membership = await db.query.researchMember.findFirst({
+    where: and(
+      eq(researchMember.projectId, researchId),
+      eq(researchMember.userId, ctx.userId),
+    ),
+    columns: { role: true },
+  });
+
+  const labAdmin = isAdmin(ctx);
+
+  if (!membership && !labAdmin) {
+    throw new AccessError(
+      "You are not a member of this research. Its lead can add you.",
+      "FORBIDDEN",
+    );
+  }
+
+  const researchRole = (membership?.role as ResearchRole | undefined) ?? null;
+  const isArchived = research.archivedAt !== null;
+
+  return {
+    ...ctx,
+    researchId: research.id,
+    researchName: research.name,
+    researchRole,
+    canManageResearch: labAdmin || researchRole === "lead",
+    // An archived research is readable by design and writable by nobody. That
+    // is the whole point of closing one: the record stops moving.
+    canContribute:
+      !isArchived && (labAdmin || researchRole === "lead" || researchRole === "contributor"),
+    isArchived,
+  };
+}
+
+/** Non-throwing variant for server actions. */
+export async function tryResearchAccess(
+  orgSlug: string,
+  researchId: string,
+): Promise<{ ok: true; ctx: ResearchContext } | { ok: false; error: string }> {
+  try {
+    return { ok: true, ctx: await requireResearchAccess(orgSlug, researchId) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof AccessError ? error.message : "Research not found",
+    };
+  }
+}
+
+/** Refuse a write to a research the caller may not contribute to. */
+export function requireContribution(ctx: ResearchContext): void {
+  if (ctx.isArchived) {
+    throw new AccessError(
+      `"${ctx.researchName}" is archived. Reopen it to record new work.`,
+      "FORBIDDEN",
+    );
+  }
+  if (!ctx.canContribute) {
+    throw new AccessError("You have read-only access to this research.", "FORBIDDEN");
   }
 }
 

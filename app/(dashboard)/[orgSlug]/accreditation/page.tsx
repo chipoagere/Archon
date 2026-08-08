@@ -26,7 +26,7 @@ export default async function AccreditationPage({
       <FeaturePaywall
         orgSlug={orgSlug}
         feature={FEATURES.ACCREDITATION}
-        requiredTier="professional"
+        requiredTier="pro"
         isAdmin={ctx.role === "owner" || ctx.role === "admin"}
       />
     );

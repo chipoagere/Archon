@@ -626,7 +626,7 @@ async function seed() {
     const payload = buildLicencePayload({
       organizationId: orgId,
       organizationName: ORG_NAME,
-      tier: "professional",
+      tier: "pro",
       months: 12,
       reference: "DEMO-LICENCE",
       note: "Demonstration licence — not for production use.",

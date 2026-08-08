@@ -19,6 +19,7 @@ import { db } from "@/src/lib/db";
 import { project as projectTable } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
+import { recordNotebookVersion } from "./notebook-versions";
 
 /**
  * Verify the caller may write to this notebook.
@@ -147,6 +148,23 @@ export async function updateNotebookAction(
 
     const updated = await updateNotebookQuery(id, updatePayload as any);
 
+    // Snapshot the saved text so the entry has a recoverable history. Identical
+    // consecutive saves are discarded inside recordNotebookVersion, and a
+    // failure here must not lose the user's work — the save already succeeded.
+    if (data.content !== undefined) {
+      try {
+        await recordNotebookVersion({
+          notebookId: id,
+          userId: ctx.userId,
+          content: data.content,
+          title: data.title ?? updated.title,
+          label: guard.adminOverride ? "Saved (admin override)" : "Saved",
+        });
+      } catch (versionError) {
+        console.error("Failed to record notebook version:", versionError);
+      }
+    }
+
     await logAuditEvent({
       action: guard.adminOverride ? "ADMIN_OVERRIDE_IMMUTABLE" : "UPDATE",
       resourceType: "NOTEBOOK",
@@ -221,6 +239,20 @@ export async function finalizeNotebookAction(data: {
   if ("error" in signature) {
     // Signature refused — the record stays in draft.
     return { error: signature.error };
+  }
+
+  // The signed text becomes a permanent point in the history, marked as the
+  // version the signature was taken against.
+  try {
+    await recordNotebookVersion({
+      notebookId: data.id,
+      userId: ctx.userId,
+      content: contentToSign,
+      title: nb.title,
+      label: "Finalized",
+    });
+  } catch (versionError) {
+    console.error("Failed to record finalized version:", versionError);
   }
 
   const now = new Date();

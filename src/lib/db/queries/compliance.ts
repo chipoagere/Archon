@@ -1,6 +1,12 @@
 import { db } from "..";
-import { complianceFramework, complianceCheck, complianceItemStatus } from "../schema";
-import { eq, or, isNull, and } from "drizzle-orm";
+import {
+  complianceFramework,
+  complianceCheck,
+  complianceItemStatus,
+  complianceScan,
+  organizationFramework,
+} from "../schema";
+import { eq, or, isNull, and, desc } from "drizzle-orm";
 
 export async function getFrameworksForOrg(organizationId: string) {
   return db.query.complianceFramework.findMany({
@@ -99,6 +105,74 @@ export async function updateCheckOverallStatus(checkId: string, overallStatus: s
     .where(eq(complianceCheck.id, checkId))
     .returning();
   return updated;
+}
+
+/** The framework codes this organization has adopted. */
+export async function getAdoptedFrameworks(organizationId: string) {
+  return db.query.organizationFramework.findMany({
+    where: eq(organizationFramework.organizationId, organizationId),
+    with: { adopter: { columns: { id: true, name: true } } },
+    orderBy: [desc(organizationFramework.adoptedAt)],
+  });
+}
+
+export async function adoptFramework(data: {
+  organizationId: string;
+  frameworkCode: string;
+  rationale?: string | null;
+  adoptedBy: string;
+}) {
+  const [row] = await db
+    .insert(organizationFramework)
+    .values({
+      id: crypto.randomUUID(),
+      organizationId: data.organizationId,
+      frameworkCode: data.frameworkCode,
+      rationale: data.rationale ?? null,
+      adoptedBy: data.adoptedBy,
+      adoptedAt: new Date(),
+    })
+    // Adopting something already adopted is a no-op, not an error.
+    .onConflictDoNothing({
+      target: [organizationFramework.organizationId, organizationFramework.frameworkCode],
+    })
+    .returning();
+  return row ?? null;
+}
+
+export async function dropFramework(organizationId: string, frameworkCode: string) {
+  const [row] = await db
+    .delete(organizationFramework)
+    .where(
+      and(
+        eq(organizationFramework.organizationId, organizationId),
+        eq(organizationFramework.frameworkCode, frameworkCode),
+      ),
+    )
+    .returning();
+  return row ?? null;
+}
+
+/**
+ * Recent automated sweeps, newest first.
+ *
+ * The history is the point: an assessor asks whether the laboratory was
+ * compliant throughout and noticed when it was not, which a single current
+ * score cannot answer.
+ */
+export async function getRecentComplianceScans(organizationId: string, limit = 20) {
+  return db.query.complianceScan.findMany({
+    where: eq(complianceScan.organizationId, organizationId),
+    orderBy: [desc(complianceScan.createdAt)],
+    limit,
+  });
+}
+
+export async function getLatestComplianceScan(organizationId: string) {
+  return db.query.complianceScan.findFirst({
+    where: eq(complianceScan.organizationId, organizationId),
+    orderBy: [desc(complianceScan.createdAt)],
+  });
 }
 
 export async function createCustomFramework(data: {

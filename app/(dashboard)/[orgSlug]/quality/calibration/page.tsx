@@ -26,7 +26,7 @@ export default async function CalibrationPage({
       <FeaturePaywall
         orgSlug={orgSlug}
         feature={FEATURES.QUALITY}
-        requiredTier="professional"
+        requiredTier="pro"
         isAdmin={ctx.role === "owner" || ctx.role === "admin"}
       />
     );

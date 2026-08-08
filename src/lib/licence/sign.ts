@@ -21,7 +21,7 @@ import {
   timingSafeEqual,
 } from "crypto";
 import type { LicencePayload, Tier, Feature } from "./types";
-import { TIER_FEATURES } from "./types";
+import { TIER_FEATURES, normaliseTier } from "./types";
 
 /**
  * Public key used to verify licences.
@@ -174,11 +174,15 @@ export function verifyLicence(token: string, publicKeyB64?: string): VerifyResul
     };
   }
 
-  if (!payload.tier || !(payload.tier in TIER_FEATURES)) {
+  // Licences issued before the tiers were renamed carry the old spellings, and
+  // the name is inside the signature so it cannot be rewritten. Normalising
+  // here keeps a deployment running on a licence it already paid for.
+  const tier = normaliseTier(payload.tier);
+  if (!tier) {
     return { valid: false, reason: "The licence names an unknown tier." };
   }
 
-  return { valid: true, payload };
+  return { valid: true, payload: { ...payload, tier } };
 }
 
 /**

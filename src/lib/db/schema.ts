@@ -37,6 +37,21 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
+  /**
+   * Authority over the whole deployment rather than one laboratory.
+   *
+   * Null for everybody normally — a laboratory's own owner is powerful inside
+   * their lab and invisible outside it. "super_admin" is the operator of the
+   * installation: the ministry or university IT function that runs Archon for
+   * many laboratories and needs to see across them.
+   *
+   * This is the only field in the schema that grants anything across tenant
+   * boundaries, so it is deliberately a single column in one place rather than
+   * a role encoded in a membership row. Everything it unlocks goes through
+   * `src/lib/auth/platform.ts`, is read-only, and is written to the audit
+   * trail of the laboratory being looked at — see the note there.
+   */
+  platformRole: text("platform_role").$type<"super_admin" | null>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
     .defaultNow()
@@ -161,6 +176,19 @@ export const invitation = pgTable(
 );
 
 // ELN Tables
+/**
+ * A research — a body of work with its own people, its own lead, and an end.
+ *
+ * Called `project` in the database because that is what the table has always
+ * been and renaming it would rewrite every foreign key in the schema for no
+ * behavioural gain. Everywhere a person can see it, it is a *research*: "the
+ * malaria vector study", not "project 4".
+ *
+ * The distinction that matters is that a research is not a folder. It has a
+ * named lead who is accountable for it, a membership that is narrower than the
+ * laboratory's, and a life that ends — at which point it is archived, keeping
+ * its records readable forever while releasing the capacity it occupied.
+ */
 export const project = pgTable("project", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -171,10 +199,66 @@ export const project = pgTable("project", {
   organizationId: text("organization_id")
     .references(() => organization.id)
     .notNull(),
+
+  /**
+   * When the work finished and the research was closed.
+   *
+   * Archiving is not deletion and not a lesser state: the records stay whole,
+   * readable and citable, because a study whose data becomes harder to reach
+   * the moment it concludes is useless to the assessor who arrives two years
+   * later. What archiving releases is *capacity* — an archived research no
+   * longer counts against the number a plan may run at once.
+   */
+  archivedAt: timestamp("archived_at"),
+  archivedBy: text("archived_by").references(() => user.id),
+  /** Why it closed: "Published", "Funding ended", "Superseded by X". */
+  archiveNote: text("archive_note"),
+
   createdBy: text("created_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/**
+ * Who may work on one research, and what they may do there.
+ *
+ * Laboratory membership says a person belongs to the institution. It does not
+ * say they belong to a particular study — and in a laboratory running several
+ * at once, those are genuinely different questions. A technician on the TB
+ * surveillance work has no business in the malaria study's raw data, and an
+ * assessor looking at either one expects the access list to reflect that.
+ *
+ * So a research carries its own list. The laboratory's owner assigns a lead;
+ * that lead admits the people who need to be there. Both facts are recorded
+ * with who decided and when.
+ */
+export const researchRoleEnum = pgEnum("research_role", ["lead", "contributor", "viewer"]);
+
+export const researchMember = pgTable(
+  "research_member",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /**
+     * lead        — accountable for the research; manages its membership
+     * contributor — records work: notebooks, samples, protocol runs
+     * viewer      — reads, and signs nothing
+     */
+    role: researchRoleEnum("role").default("contributor").notNull(),
+    addedBy: text("added_by").references(() => user.id),
+    addedAt: timestamp("added_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("researchMember_projectId_idx").on(table.projectId),
+    index("researchMember_userId_idx").on(table.userId),
+    unique("researchMember_project_user_unique").on(table.projectId, table.userId),
+  ],
+);
 
 export const notebook = pgTable("notebook", {
   id: text("id").primaryKey(),
@@ -212,11 +296,17 @@ export const notebookVersion = pgTable("notebook_version", {
     .notNull(),
   content: text("content").notNull(),
   versionNumber: integer("version_number").notNull(),
+  /** Title as it stood at this version — a rename is part of the history. */
+  title: text("title"),
+  /** Why this snapshot exists: "Saved", "Finalized", "Restored from v3". */
+  label: text("label"),
   createdBy: text("created_by")
     .references(() => user.id)
     .notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("notebook_version_notebookId_idx").on(table.notebookId),
+]);
 
 export const attachment = pgTable("attachment", {
   id: text("id").primaryKey(),
@@ -630,15 +720,98 @@ export const externalConnector = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     baseUrl: text("base_url").notNull(),
+    /**
+     * The credential for the far system, encrypted at rest.
+     *
+     * Stored as `{ "__enc": "<blob>" }` — see `src/lib/connectors/credentials.ts`.
+     * Never read this column directly; go through `openAuth`, which handles both
+     * the encrypted shape and legacy plaintext rows.
+     */
     auth: jsonb("auth").$type<ConnectorAuth>().notNull(),
     defaultHeaders: jsonb("default_headers").$type<Record<string, string>>().default({}).notNull(),
     status: text("status").default("active").notNull(), // active | paused | error
+
+    /**
+     * Which catalogue entry this system was created from, e.g. "redcap".
+     * Null for a hand-configured connector, which can still sync but has no
+     * compliance checks — Archon does not know what to ask a system it has
+     * never been told about.
+     */
+    catalogueId: text("catalogue_id"),
+    /** Whether this system is interrogated during a compliance sweep. */
+    complianceEnabled: boolean("compliance_enabled").default(true).notNull(),
+    /**
+     * Whether Archon may change anything in this system.
+     *
+     * Off by default and granted per connection, because the blast radius is
+     * somebody else's laboratory data. Compliance probing never needs it — every
+     * check is a read — so a connection added purely to be monitored stays
+     * incapable of writing, and only a connection deliberately built to move
+     * records is given the power to do so. Every write that does happen is
+     * recorded in the audit chain.
+     */
+    writeEnabled: boolean("write_enabled").default(false).notNull(),
+    /**
+     * Permit private / loopback addresses for this connector only.
+     *
+     * The bench-network LIMS at 192.168.1.40 is the normal case for a
+     * self-hosted laboratory, so this cannot be globally forbidden — but it
+     * widens what Archon's server can reach, so it is granted one system at a
+     * time and recorded here where an assessor can see who granted it.
+     */
+    allowPrivateNetwork: boolean("allow_private_network").default(false).notNull(),
+
     lastSyncAt: timestamp("last_sync_at"),
+    /** When the compliance checks last ran against this system. */
+    lastProbedAt: timestamp("last_probed_at"),
     createdBy: text("created_by").references(() => user.id),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
   },
   (table) => [index("externalConnector_organizationId_idx").on(table.organizationId)],
+);
+
+/**
+ * The result of one compliance check against one connected system.
+ *
+ * Kept as its own table rather than folded into `compliance_item_status`
+ * because these are findings *about somebody else's system*. They inform
+ * Archon's requirement states but they are not the same kind of fact, and an
+ * assessor asking "where did this come from" deserves a row that names the
+ * system, the endpoint, and the moment it was measured.
+ *
+ * One row per system per check, overwritten each sweep; the sweep history in
+ * `compliance_scan` carries the record of what changed over time.
+ */
+export const connectorProbeResult = pgTable(
+  "connector_probe_result",
+  {
+    id: text("id").primaryKey(),
+    connectorId: text("connector_id")
+      .notNull()
+      .references(() => externalConnector.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** Catalogue check key, e.g. "keycloak_mfa". */
+    checkKey: text("check_key").notNull(),
+    /** The compliance property this speaks to, e.g. "access_control". */
+    capability: text("capability").notNull(),
+    /** PASS | PARTIAL | FAIL | UNKNOWN | ERROR */
+    status: text("status").notNull(),
+    /** One sentence naming what was actually found. */
+    detail: text("detail").notNull(),
+
+    statusCode: integer("status_code"),
+    durationMs: integer("duration_ms"),
+    measuredAt: timestamp("measured_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("connectorProbeResult_connectorId_idx").on(table.connectorId),
+    index("connectorProbeResult_organizationId_idx").on(table.organizationId),
+    unique("connectorProbeResult_connector_check_unique").on(table.connectorId, table.checkKey),
+  ],
 );
 
 export const connectorEndpoint = pgTable(
@@ -709,6 +882,46 @@ export const complianceFramework = pgTable(
   (table) => [index("complianceFramework_organizationId_idx").on(table.organizationId)],
 );
 
+/**
+ * A framework this laboratory has chosen to be held to.
+ *
+ * Nothing is assessed until it is adopted. Previously every built-in framework
+ * was inserted into every organization, so a water-testing laboratory seeking
+ * ISO/IEC 17025 was also scored against Good Clinical Practice and FAIR data
+ * principles — standards it has no obligation to and no intention of meeting.
+ * That made the overall score meaningless: it averaged real obligations
+ * together with irrelevant ones, and the fastest way to raise it was to satisfy
+ * a standard nobody had asked for.
+ *
+ * Adoption is therefore an explicit act, and a recorded one. Which standards a
+ * laboratory holds itself to is exactly the kind of scope decision an assessor
+ * asks about, so it carries who decided and when.
+ */
+export const organizationFramework = pgTable(
+  "organization_framework",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Framework code, e.g. "ISO-17025". Matches a built-in or a custom row. */
+    frameworkCode: text("framework_code").notNull(),
+
+    /** Why this laboratory is subject to it — useful at assessment. */
+    rationale: text("rationale"),
+
+    adoptedBy: text("adopted_by").references(() => user.id),
+    adoptedAt: timestamp("adopted_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("organizationFramework_organizationId_idx").on(table.organizationId),
+    unique("organizationFramework_org_code_unique").on(
+      table.organizationId,
+      table.frameworkCode,
+    ),
+  ],
+);
+
 export const complianceCheck = pgTable(
   "compliance_check",
   {
@@ -744,6 +957,65 @@ export const complianceItemStatus = pgTable(
   (table) => [
     index("complianceItemStatus_checkId_idx").on(table.checkId),
     unique("complianceItemStatus_check_req_unique").on(table.checkId, table.requirementKey),
+  ],
+);
+
+/**
+ * One automated compliance sweep.
+ *
+ * Kept as history rather than only a current score, because the question an
+ * assessor asks is not "are you compliant now" but "were you compliant
+ * throughout, and did you notice when you were not". A row per sweep answers
+ * the second half.
+ */
+export const complianceScan = pgTable(
+  "compliance_scan",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** Weighted mean across every adopted framework, 0–100. */
+    overallScore: integer("overall_score").notNull(),
+    frameworkCount: integer("framework_count").notNull(),
+    requirementCount: integer("requirement_count").notNull(),
+    satisfiedCount: integer("satisfied_count").notNull(),
+    partialCount: integer("partial_count").notNull(),
+    notSatisfiedCount: integer("not_satisfied_count").notNull(),
+    manualCount: integer("manual_count").notNull(),
+
+    /**
+     * Requirements whose state changed since the previous sweep. This is the
+     * part worth reading — a score that has not moved needs no attention.
+     */
+    drift: jsonb("drift")
+      .$type<
+        {
+          framework: string;
+          key: string;
+          title: string;
+          from: string;
+          to: string;
+          evidence: string;
+        }[]
+      >()
+      .default([])
+      .notNull(),
+
+    /** "scheduled" for the periodic sweep, "manual" when someone asked. */
+    trigger: text("trigger").default("scheduled").notNull(),
+    /** Connected systems interrogated during this sweep, and what they said. */
+    systemsProbed: integer("systems_probed").default(0).notNull(),
+    systemsUnreachable: integer("systems_unreachable").default(0).notNull(),
+    externalFailures: integer("external_failures").default(0).notNull(),
+    durationMs: integer("duration_ms"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("complianceScan_organizationId_idx").on(table.organizationId),
+    index("complianceScan_createdAt_idx").on(table.createdAt),
   ],
 );
 
@@ -880,6 +1152,14 @@ export const storageUnit = pgTable(
     location: text("location"), // Human-readable location description
     description: text("description"),
     capacity: integer("capacity"), // Max slots/positions
+    /**
+     * Physical layout of a box, so the archive can be drawn rather than
+     * described. A 9×9 box renders as a grid whose A1 is the same A1 the
+     * person is looking at, which is the difference between finding a vial in
+     * seconds and opening every box on the rack.
+     */
+    gridRows: integer("grid_rows"),
+    gridColumns: integer("grid_columns"),
     temperature: text("temperature"), // e.g. "-80°C", "4°C", "room temp"
     createdBy: text("created_by").references(() => user.id),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -948,6 +1228,77 @@ export const monitorEnvironment = pgTable(
   (table) => [index("monitorEnvironment_organizationId_idx").on(table.organizationId)],
 );
 
+/**
+ * A physical sensor reporting into an environment.
+ *
+ * Devices authenticate with their own bearer token rather than a user session
+ * or a shared API key: a sensor bolted inside a freezer cannot hold a person's
+ * credentials, and a compromised device must be revocable on its own without
+ * disturbing any other integration. Only the SHA-256 of the token is stored —
+ * the token itself is shown once, at registration, and is unrecoverable after.
+ */
+export const monitorDevice = pgTable(
+  "monitor_device",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /**
+     * The environment this device reports into.
+     *
+     * Nullable on purpose. A sensor is registered before it has anything to
+     * say, and requiring somebody to describe an environment by hand first
+     * gets the order backwards — you plug the thing in, it tells you what it
+     * measures, and the environment is built from that. Archon fills this in
+     * automatically the first time the device reports.
+     */
+    environmentId: text("environment_id").references(() => monitorEnvironment.id, {
+      onDelete: "set null",
+    }),
+
+    name: text("name").notNull(),
+    /** Free text: "ESP32 + DHT22", "Raspberry Pi", a logger model number. */
+    hardware: text("hardware"),
+    location: text("location"),
+
+    tokenHash: text("token_hash").notNull().unique(),
+    /** First characters, so a device is identifiable in the UI and in logs. */
+    tokenPrefix: text("token_prefix").notNull(),
+    status: text("status").default("active").notNull(), // "active" | "revoked"
+
+    // ── Configuration the device polls for ──────────────────────────────────
+    /** How often the device should sample and report. */
+    sampleIntervalSeconds: integer("sample_interval_seconds").default(300).notNull(),
+    /**
+     * Silence after which the device counts as offline. Generous by default
+     * relative to the sample interval, so one dropped reading over flaky WiFi
+     * does not page somebody at 3am.
+     */
+    offlineAfterSeconds: integer("offline_after_seconds").default(1800).notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+
+    // ── Health, reported by the device ──────────────────────────────────────
+    lastSeenAt: timestamp("last_seen_at"),
+    lastReadingAt: timestamp("last_reading_at"),
+    firmwareVersion: text("firmware_version"),
+    ipAddress: text("ip_address"),
+    /** WiFi signal strength in dBm, for diagnosing dropouts. */
+    signalStrength: integer("signal_strength"),
+    batteryPercent: integer("battery_percent"),
+    /** Set when an offline alert has been raised, so it is raised only once. */
+    offlineAlertedAt: timestamp("offline_alerted_at"),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("monitorDevice_organizationId_idx").on(table.organizationId),
+    index("monitorDevice_environmentId_idx").on(table.environmentId),
+  ],
+);
+
 export const monitorReading = pgTable(
   "monitor_reading",
   {
@@ -959,12 +1310,15 @@ export const monitorReading = pgTable(
     value: text("value").notNull(), // stored as text to handle decimals precisely
     unit: text("unit").notNull(),
     isAlert: boolean("is_alert").default(false).notNull(), // True if value exceeded threshold at time of reading
+    /** Set when a sensor produced the reading; null for a manual entry. */
+    deviceId: text("device_id").references(() => monitorDevice.id, { onDelete: "set null" }),
     recordedBy: text("recorded_by").references(() => user.id),
     recordedAt: timestamp("recorded_at").defaultNow().notNull(),
   },
   (table) => [
     index("monitorReading_environmentId_idx").on(table.environmentId),
     index("monitorReading_recordedAt_idx").on(table.recordedAt),
+    index("monitorReading_deviceId_idx").on(table.deviceId),
   ],
 );
 
@@ -979,7 +1333,14 @@ export const monitorAlert = pgTable(
     readingId: text("reading_id").references(() => monitorReading.id),
     value: text("value").notNull(),
     threshold: text("threshold").notNull(),
-    direction: text("direction").notNull(), // "above" | "below"
+    direction: text("direction").notNull(), // "above" | "below" | "offline"
+    /**
+     * "threshold" for an out-of-range reading, "offline" for a device that
+     * stopped reporting. A freezer whose sensor has gone silent is at least as
+     * urgent as one reading too warm, and the two need telling apart.
+     */
+    kind: text("kind").default("threshold").notNull(),
+    deviceId: text("device_id").references(() => monitorDevice.id, { onDelete: "set null" }),
     acknowledged: boolean("acknowledged").default(false).notNull(),
     acknowledgedBy: text("acknowledged_by").references(() => user.id),
     acknowledgedAt: timestamp("acknowledged_at"),
@@ -1103,6 +1464,18 @@ export const externalConnectorRelations = relations(externalConnector, ({ one, m
   }),
   endpoints: many(connectorEndpoint),
   syncLogs: many(connectorSyncLog),
+  probeResults: many(connectorProbeResult),
+}));
+
+export const connectorProbeResultRelations = relations(connectorProbeResult, ({ one }) => ({
+  connector: one(externalConnector, {
+    fields: [connectorProbeResult.connectorId],
+    references: [externalConnector.id],
+  }),
+  organization: one(organization, {
+    fields: [connectorProbeResult.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const connectorEndpointRelations = relations(connectorEndpoint, ({ one }) => ({
@@ -1173,6 +1546,22 @@ export const projectRelations = relations(project, ({ one, many }) => ({
   samples: many(sample),
   protocolExecutions: many(protocolExecution),
   dataSets: many(dataSet),
+  members: many(researchMember),
+}));
+
+export const researchMemberRelations = relations(researchMember, ({ one }) => ({
+  research: one(project, {
+    fields: [researchMember.projectId],
+    references: [project.id],
+  }),
+  user: one(user, {
+    fields: [researchMember.userId],
+    references: [user.id],
+  }),
+  addedByUser: one(user, {
+    fields: [researchMember.addedBy],
+    references: [user.id],
+  }),
 }));
 
 export const notebookRelations = relations(notebook, ({ one, many }) => ({
@@ -1407,11 +1796,106 @@ export const stockItem = pgTable("stock_item", {
   status: stockItemStatusEnum("status").default("IN_STOCK").notNull(),
   location: text("location"),
   supplierId: text("supplier_id").references(() => supplier.id),
+
+  /**
+   * The barcode printed on the manufacturer's packaging, read on arrival.
+   * Not globally unique — two organizations stock the same catalogue item —
+   * so uniqueness is enforced per organization by the index below.
+   */
+  barcode: text("barcode"),
+
+  /**
+   * Token behind the item's printed QR label.
+   *
+   * Distinct from the barcode: the barcode is the manufacturer's, shared by
+   * every laboratory that buys the product, and is read on arrival. This is
+   * ours, unique to this item in this organization, and is what somebody scans
+   * with their phone when taking stock off the shelf.
+   */
+  qrToken: text("qr_token").unique(),
+
+  // ── Automatic reordering ────────────────────────────────────────────────
+  /**
+   * Off by default, deliberately. Crossing a threshold sends a purchase order
+   * to a supplier, which commits money without a person in the loop; that is
+   * something a laboratory opts into per item, not something that starts
+   * happening to existing stock the day the feature ships.
+   */
+  autoReorder: boolean("auto_reorder").default(false).notNull(),
+  /** How much to order when the reorder point is reached. */
+  reorderQuantity: integer("reorder_quantity"),
+  /** Guards against re-ordering the same item repeatedly while stock is low. */
+  lastReorderedAt: timestamp("last_reordered_at"),
+
   organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
   createdBy: text("created_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("stockItem_organizationId_idx").on(table.organizationId),
+  uniqueIndex("stockItem_org_barcode_idx").on(table.organizationId, table.barcode),
+]);
+
+export const purchaseOrderStatusEnum = pgEnum("purchase_order_status", [
+  "DRAFT",
+  "SENT",
+  "ACKNOWLEDGED",
+  "RECEIVED",
+  "CANCELLED",
+]);
+
+/**
+ * A reorder raised against a supplier.
+ *
+ * Kept as a record even when it was generated automatically: an order placed
+ * by a threshold rather than by a person still has to be answerable for at
+ * audit, and "who ordered this" must have an answer other than silence.
+ */
+export const purchaseOrder = pgTable(
+  "purchase_order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Human-readable register number, e.g. "PO-2026-0007". */
+    reference: text("reference").notNull(),
+    stockItemId: text("stock_item_id")
+      .notNull()
+      .references(() => stockItem.id, { onDelete: "cascade" }),
+    supplierId: text("supplier_id").references(() => supplier.id),
+
+    quantity: integer("quantity").notNull(),
+    unit: text("unit").notNull(),
+    status: purchaseOrderStatusEnum("status").default("DRAFT").notNull(),
+
+    /** True when a threshold raised this rather than a person. */
+    automatic: boolean("automatic").default(false).notNull(),
+    /** Stock level that triggered it, for the audit trail. */
+    triggeredAtQuantity: integer("triggered_at_quantity"),
+
+    sentTo: text("sent_to"),
+    sentAt: timestamp("sent_at"),
+    /** Set when sending failed, so a silent failure is visible in the UI. */
+    sendError: text("send_error"),
+
+    receivedAt: timestamp("received_at"),
+    receivedBy: text("received_by").references(() => user.id),
+    notes: text("notes"),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("purchaseOrder_organizationId_idx").on(table.organizationId),
+    index("purchaseOrder_stockItemId_idx").on(table.stockItemId),
+  ],
+);
+
+// Stockroom badges were removed: identity now comes from the signed-in session
+// on the phone that scans an item's shelf label, so there is nothing to print,
+// issue, lose or revoke.
 
 export const stockTransaction = pgTable("stock_transaction", {
   id: text("id").primaryKey(),
@@ -1472,6 +1956,13 @@ export const maintenanceRecord = pgTable("maintenance_record", {
 // Research Tables
 // =========================================
 
+/**
+ * A dataset generated from Archon's own records, or uploaded from outside.
+ *
+ * Generated datasets keep the query that produced them — source, filters and
+ * selected columns — so a result quoted in a paper can be regenerated and shown
+ * to be the same extraction, which a bare CSV on disk can never demonstrate.
+ */
 export const dataSet = pgTable("data_set", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -1486,6 +1977,20 @@ export const dataSet = pgTable("data_set", {
   projectId: text("project_id").references(() => project.id),
   organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
   uploadedBy: text("uploaded_by").notNull().references(() => user.id),
+
+  /** "upload" for an imported file, "generated" for an extraction. */
+  origin: text("origin").default("upload").notNull(),
+  /** Source registry key the rows were extracted from. */
+  source: text("source"),
+  /** Filters applied at generation time, for reproducibility. */
+  filters: jsonb("filters").$type<Record<string, unknown>>(),
+  /** Column keys included, in order. */
+  columns: jsonb("columns").$type<string[]>(),
+  /** Rows written, so the size is known without reading the file. */
+  rowCount: integer("row_count"),
+  format: text("format"),
+  generatedAt: timestamp("generated_at"),
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -1504,6 +2009,25 @@ export const supplierRelations = relations(supplier, ({ one, many }) => ({
     references: [user.id],
   }),
   stockItems: many(stockItem),
+}));
+
+export const purchaseOrderRelations = relations(purchaseOrder, ({ one }) => ({
+  organization: one(organization, {
+    fields: [purchaseOrder.organizationId],
+    references: [organization.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [purchaseOrder.stockItemId],
+    references: [stockItem.id],
+  }),
+  supplier: one(supplier, {
+    fields: [purchaseOrder.supplierId],
+    references: [supplier.id],
+  }),
+  creator: one(user, {
+    fields: [purchaseOrder.createdBy],
+    references: [user.id],
+  }),
 }));
 
 export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
@@ -1581,6 +2105,17 @@ export const complianceFrameworkRelations = relations(complianceFramework, ({ on
     references: [user.id],
   }),
   checks: many(complianceCheck),
+}));
+
+export const organizationFrameworkRelations = relations(organizationFramework, ({ one }) => ({
+  organization: one(organization, {
+    fields: [organizationFramework.organizationId],
+    references: [organization.id],
+  }),
+  adopter: one(user, {
+    fields: [organizationFramework.adoptedBy],
+    references: [user.id],
+  }),
 }));
 
 export const complianceCheckRelations = relations(complianceCheck, ({ one, many }) => ({
@@ -1706,12 +2241,33 @@ export const monitorEnvironmentRelations = relations(monitorEnvironment, ({ one,
   }),
   readings: many(monitorReading),
   alerts: many(monitorAlert),
+  devices: many(monitorDevice),
+}));
+
+export const monitorDeviceRelations = relations(monitorDevice, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [monitorDevice.organizationId],
+    references: [organization.id],
+  }),
+  environment: one(monitorEnvironment, {
+    fields: [monitorDevice.environmentId],
+    references: [monitorEnvironment.id],
+  }),
+  creator: one(user, {
+    fields: [monitorDevice.createdBy],
+    references: [user.id],
+  }),
+  readings: many(monitorReading),
 }));
 
 export const monitorReadingRelations = relations(monitorReading, ({ one }) => ({
   environment: one(monitorEnvironment, {
     fields: [monitorReading.environmentId],
     references: [monitorEnvironment.id],
+  }),
+  device: one(monitorDevice, {
+    fields: [monitorReading.deviceId],
+    references: [monitorDevice.id],
   }),
   recorder: one(user, {
     fields: [monitorReading.recordedBy],
@@ -1727,6 +2283,10 @@ export const monitorAlertRelations = relations(monitorAlert, ({ one }) => ({
   reading: one(monitorReading, {
     fields: [monitorAlert.readingId],
     references: [monitorReading.id],
+  }),
+  device: one(monitorDevice, {
+    fields: [monitorAlert.deviceId],
+    references: [monitorDevice.id],
   }),
   acknowledger: one(user, {
     fields: [monitorAlert.acknowledgedBy],

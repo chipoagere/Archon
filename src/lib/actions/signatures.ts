@@ -26,38 +26,13 @@ import { checkRateLimit } from "@/src/lib/security/rate-limit";
  *      stored, so any later alteration of the record is detectable against it.
  */
 
-export type SignatureMeaning =
-  | "AUTHORSHIP"
-  | "REVIEW"
-  | "APPROVAL"
-  | "VERIFICATION"
-  | "RESPONSIBILITY"
-  | "WITNESS";
-
-/** The statement a signer affirms, shown verbatim and stored with the signature. */
-export const MEANING_STATEMENTS: Record<SignatureMeaning, string> = {
-  AUTHORSHIP:
-    "I certify that I am the author of this record and that it is a complete and accurate account of the work performed.",
-  REVIEW:
-    "I certify that I have reviewed this record and that it is complete, accurate and consistent with the supporting data.",
-  APPROVAL:
-    "I approve this record and authorise its use for its intended purpose.",
-  VERIFICATION:
-    "I certify that I have independently verified the contents of this record against the source data.",
-  RESPONSIBILITY:
-    "I accept responsibility for the contents of this record.",
-  WITNESS:
-    "I witnessed the work described in this record being performed as recorded.",
-};
-
-export const MEANING_LABELS: Record<SignatureMeaning, string> = {
-  AUTHORSHIP: "Authorship",
-  REVIEW: "Review",
-  APPROVAL: "Approval",
-  VERIFICATION: "Verification",
-  RESPONSIBILITY: "Responsibility",
-  WITNESS: "Witness",
-};
+// Meanings and their statements live in a plain module: a "use server" file
+// may export only async functions, and the signing dialog is a client
+// component that needs these values to render.
+import {
+  MEANING_STATEMENTS,
+  type SignatureMeaning,
+} from "@/src/lib/signatures/meanings";
 
 /** Canonical digest of the content being signed. */
 export async function hashContent(content: string): Promise<string> {

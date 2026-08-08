@@ -34,6 +34,7 @@ import {
   member,
   nonconformity,
   notebook,
+  organizationFramework,
   project,
   protocolTemplate,
   sample,
@@ -41,6 +42,7 @@ import {
 } from "@/src/lib/db/schema";
 import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
 import { verifyAuditChain } from "@/src/lib/audit/chain";
+import { applyEstateFindings, loadEstateFindings } from "./estate";
 import { env } from "@/src/lib/env";
 
 export type RequirementState = "SATISFIED" | "PARTIAL" | "NOT_SATISFIED" | "MANUAL";
@@ -85,6 +87,14 @@ export interface OrgReadiness {
   frameworks: FrameworkReadiness[];
   /** Cross-cutting facts collected once and reused by every probe. */
   facts: LabFacts;
+  /** What the last sweep found in the connected systems, if any. */
+  estate: {
+    connectedSystemCount: number;
+    unreachableSystemCount: number;
+    systemNames: string[];
+    /** Requirements downgraded because of a finding outside Archon. */
+    affectedRequirementKeys: string[];
+  };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -768,6 +778,11 @@ const STATE_WEIGHT: Record<RequirementState, number> = {
 export async function assessReadiness(organizationId: string): Promise<OrgReadiness> {
   const facts = await collectFacts(organizationId);
 
+  // What the last sweep found in the connected systems. Read-only — the sweep
+  // is what refreshes these, so rendering a page never depends on somebody
+  // else's LIMS being reachable at that moment.
+  const estate = await loadEstateFindings(organizationId);
+
   // Manual attestations, keyed by "frameworkCode:requirementKey".
   const attestations = new Map<string, { status: string; evidence: string | null; notes: string | null }>();
 
@@ -794,7 +809,19 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
     }
   }
 
-  const frameworks: FrameworkReadiness[] = BUILT_IN_FRAMEWORKS.map((framework) => {
+  // Only what this laboratory has adopted. A framework nobody chose is not a
+  // gap — it is a standard that does not apply, and averaging it into the score
+  // would make the number describe an obligation the laboratory does not have.
+  const adopted = await db
+    .select({ code: organizationFramework.frameworkCode })
+    .from(organizationFramework)
+    .where(eq(organizationFramework.organizationId, organizationId));
+
+  const adoptedCodes = new Set(adopted.map((row) => row.code));
+
+  const frameworks: FrameworkReadiness[] = BUILT_IN_FRAMEWORKS.filter((f) =>
+    adoptedCodes.has(f.code),
+  ).map((framework) => {
     const requirements: RequirementAssessment[] = framework.requirements.map((req) => {
       const probe = PROBES[req.key];
       const base = probe
@@ -808,19 +835,32 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
 
       const attestation = attestations.get(req.key);
       if (attestation && attestation.status === "COMPLIANT") {
+        // Even an attestation is subject to the estate. A laboratory may
+        // sincerely attest to a clause on the strength of how Archon is run and
+        // still be undone by a connected system that does not meet it — the
+        // attestation was about the part of the estate they were looking at.
+        const attested = applyEstateFindings(
+          req.key,
+          "SATISFIED",
+          attestation.evidence?.trim()
+            ? `Attested by the laboratory: ${attestation.evidence}`
+            : `${base.evidence} Attested as compliant by the laboratory.`,
+          estate,
+        );
+
         return {
           key: req.key,
           title: req.title,
           section: req.section ?? "",
           description: req.description,
-          state: "SATISFIED" as const,
-          evidence: attestation.evidence?.trim()
-            ? `Attested by the laboratory: ${attestation.evidence}`
-            : `${base.evidence} Attested as compliant by the laboratory.`,
+          state: attested.state,
+          evidence: attested.evidence,
           manuallyAttested: true,
           attestationNote: attestation.notes ?? undefined,
         };
       }
+
+      const adjusted = applyEstateFindings(req.key, base.state, base.evidence, estate);
 
       return {
         key: req.key,
@@ -828,6 +868,8 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
         section: req.section ?? "",
         description: req.description,
         ...base,
+        state: adjusted.state,
+        evidence: adjusted.evidence,
       };
     });
 
@@ -867,6 +909,12 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
     overallScore,
     frameworks,
     facts,
+    estate: {
+      connectedSystemCount: estate.connectedSystemCount,
+      unreachableSystemCount: estate.unreachableSystemCount,
+      systemNames: estate.systemNames,
+      affectedRequirementKeys: [...estate.byRequirement.keys()],
+    },
   };
 }
 

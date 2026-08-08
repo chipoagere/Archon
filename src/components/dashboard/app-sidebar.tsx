@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/sidebar";
 import { NavMain } from "@/src/components/dashboard/nav-main";
 import { NavUser } from "@/src/components/dashboard/nav-user";
-import { TeamSwitcher } from "@/src/components/dashboard/team-switcher";
+import { ResearchSwitcher } from "@/src/components/dashboard/research-switcher";
 import { authClient } from "@/src/lib/auth/auth-client";
 import { Project } from "@/src/types";
 
@@ -20,10 +20,10 @@ export function AppSidebar({ projects, ...props }: React.ComponentProps<typeof S
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
-        <TeamSwitcher />
+        <ResearchSwitcher researches={projects} />
       </SidebarHeader>
       <SidebarContent>
-        <NavMain projects={projects} />
+        <NavMain />
       </SidebarContent>
       <SidebarFooter>
         {user && (

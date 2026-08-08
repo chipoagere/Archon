@@ -1,8 +1,10 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import {
+  IconBook2,
   IconSearch,
   IconFileText,
   IconDots,
@@ -181,7 +183,14 @@ export function SopLibrary({
                       <IconFileText className="h-5 w-5" />
                     </div>
                     <div className="space-y-1">
-                      <CardTitle className="text-sm">{s.title}</CardTitle>
+                      <CardTitle className="text-sm">
+                        <Link
+                          href={`/${orgSlug}/sops/${s.id}`}
+                          className="hover:underline underline-offset-2"
+                        >
+                          {s.title}
+                        </Link>
+                      </CardTitle>
                       <CardDescription className="text-xs">
                         {s.description}
                       </CardDescription>
@@ -194,11 +203,17 @@ export function SopLibrary({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem asChild>
+                        <Link href={`/${orgSlug}/sops/${s.id}`}>
+                          <IconBook2 className="h-4 w-4 mr-2" />
+                          Open and read
+                        </Link>
+                      </DropdownMenuItem>
                       {s.fileUrl && (
                         <>
                           <DropdownMenuItem onClick={() => setViewerDoc({ fileUrl: s.fileUrl!, fileName: s.fileName ?? s.title, mimeType: s.fileMimeType ?? undefined })}>
                             <IconEye className="h-4 w-4 mr-2" />
-                            View Document
+                            Quick preview
                           </DropdownMenuItem>
                           <DropdownMenuItem asChild>
                             <a href={s.fileUrl} download={s.fileName ?? s.title}>
@@ -206,7 +221,6 @@ export function SopLibrary({
                               Download
                             </a>
                           </DropdownMenuItem>
-                          <DropdownMenuSeparator />
                         </>
                       )}
                       <DropdownMenuSeparator />
@@ -289,3 +303,4 @@ export function SopLibrary({
     </div>
   );
 }
+

@@ -22,12 +22,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { signRecordAction } from "@/src/lib/actions/signatures";
 import {
-  signRecordAction,
   MEANING_STATEMENTS,
   MEANING_LABELS,
   type SignatureMeaning,
-} from "@/src/lib/actions/signatures";
+} from "@/src/lib/signatures/meanings";
 import type { ResourceKind } from "@/src/lib/auth/access";
 
 interface Props {

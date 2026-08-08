@@ -9,6 +9,7 @@ import { getOrganizationWorkflows } from "@/src/lib/db/queries/workflows";
 import { getMembersByOrg } from "@/src/lib/db/queries/members";
 import { SampleListView } from "@/src/components/samples/sample-list-view";
 import { WorkflowEditor } from "@/src/components/settings/workflow-editor";
+import { SampleImportDialog } from "@/src/components/samples/sample-import-dialog";
 
 export default async function SamplesPage({
   params,
@@ -52,9 +53,31 @@ export default async function SamplesPage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Samples</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Before you can register samples, create a workflow that defines the stages they move through.
+            Samples move through the stages of a workflow, so there needs to be one
+            before you can register any. Build it below — or import a spreadsheet and
+            let Archon derive the workflow from its columns.
           </p>
         </div>
+
+        {/* Importing is offered here, not only once a workflow exists: an import
+            can create the workflow itself, and requiring one first would make
+            that impossible for a laboratory starting from its existing sheets. */}
+        <div className="rounded-lg border p-4 flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold">Start from a spreadsheet</h2>
+            <p className="text-xs text-muted-foreground">
+              Upload a CSV or Excel file. Columns named{" "}
+              <code className="text-[11px]">Stage: Field</code> become the stages of a
+              new workflow, and every row is recorded as a sample.
+            </p>
+          </div>
+          <SampleImportDialog
+            projectId={activeProjectId}
+            workflows={[]}
+            orgSlug={orgSlug}
+          />
+        </div>
+
         <WorkflowEditor
           workflows={[]}
           organizationId={organization.id}

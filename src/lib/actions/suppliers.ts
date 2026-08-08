@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import {
@@ -50,7 +50,7 @@ export async function createSupplierAction(data: {
       metadata: { name: data.name },
     });
 
-    revalidatePath(`/${data.orgSlug}/inventory/suppliers`);
+    revalidatePath(`/${data.orgSlug}/inventory/stockroom`);
     return { success: true, data: created };
   } catch {
     return { error: "Failed to create supplier" };
@@ -93,7 +93,7 @@ export async function updateSupplierAction(
       metadata: { name: data.name },
     });
 
-    revalidatePath(`/${data.orgSlug}/inventory/suppliers`);
+    revalidatePath(`/${data.orgSlug}/inventory/stockroom`);
     return { success: true, data: updated };
   } catch {
     return { error: "Failed to update supplier" };
@@ -118,9 +118,10 @@ export async function deleteSupplierAction(id: string, orgSlug: string) {
       resourceId: id,
     });
 
-    revalidatePath(`/${orgSlug}/inventory/suppliers`);
+    revalidatePath(`/${orgSlug}/inventory/stockroom`);
     return { success: true };
   } catch {
     return { error: "Failed to delete supplier" };
   }
 }
+

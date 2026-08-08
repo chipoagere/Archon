@@ -9,13 +9,15 @@
  */
 
 import { cache } from "react";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { licence } from "@/src/lib/db/schema";
+import { licence, project } from "@/src/lib/db/schema";
 import { verifyLicence, licenceMatchesOrg } from "./sign";
 import {
   COMMUNITY_ENTITLEMENTS,
+  TIER_ACTIVE_RESEARCH_LIMIT,
   TIER_FEATURES,
+  normaliseTier,
   type Entitlements,
   type Feature,
   type Tier,
@@ -58,7 +60,7 @@ export const getEntitlements = cache(async function getEntitlements(
   }
 
   return {
-    tier: row.tier as Tier,
+    tier: normaliseTier(row.tier) ?? "free",
     features: row.features as Feature[],
     expiresAt,
     expired: false,
@@ -67,6 +69,40 @@ export const getEntitlements = cache(async function getEntitlements(
     reference: row.reference,
   };
 });
+
+/**
+ * How many researches this laboratory may run at once, and how many it is
+ * already running.
+ *
+ * Only non-archived researches count. Archiving a finished study releases its
+ * slot immediately, which is the intended way out of the limit — the laboratory
+ * can always proceed by closing work it has finished rather than by paying.
+ */
+export async function getResearchCapacity(organizationId: string): Promise<{
+  limit: number | null;
+  active: number;
+  remaining: number | null;
+  atLimit: boolean;
+  tier: Tier;
+}> {
+  const entitlements = await getEntitlements(organizationId);
+  const limit = TIER_ACTIVE_RESEARCH_LIMIT[entitlements.tier];
+
+  const [row] = await db
+    .select({ total: count() })
+    .from(project)
+    .where(and(eq(project.organizationId, organizationId), isNull(project.archivedAt)));
+
+  const active = row?.total ?? 0;
+
+  return {
+    limit,
+    active,
+    remaining: limit === null ? null : Math.max(0, limit - active),
+    atLimit: limit !== null && active >= limit,
+    tier: entitlements.tier,
+  };
+}
 
 /**
  * Re-verify the stored token against the signing key and correct the
@@ -155,7 +191,7 @@ export function featuresForTier(tier: Tier): readonly Feature[] {
 
 /** The cheapest tier that includes a capability, for "upgrade to X" prompts. */
 export function minimumTierFor(feature: Feature): Tier {
-  if (TIER_FEATURES.professional.includes(feature)) return "professional";
-  if (TIER_FEATURES.accredited.includes(feature)) return "accredited";
-  return "community";
+  if (TIER_FEATURES.pro.includes(feature)) return "pro";
+  if (TIER_FEATURES.max.includes(feature)) return "max";
+  return "free";
 }

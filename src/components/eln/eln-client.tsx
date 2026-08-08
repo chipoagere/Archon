@@ -23,6 +23,7 @@ import {
   IconArrowsMove,
   IconHome,
   IconPencil,
+  IconHistory,
 } from "@tabler/icons-react";
 
 import {
@@ -86,6 +87,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { RenameItemDialog } from "@/src/components/eln/rename-item-dialog";
 import { SerializedEditorState } from "lexical";
+import { DocumentStartScreen } from "@/src/components/eln/document-start-screen";
+import {
+  TemplateGallery,
+  type GallerySelection,
+  type OrgTemplateSummary,
+} from "@/src/components/eln/template-gallery";
+import {
+  DocumentHistoryPanel,
+  type VersionSummary,
+} from "@/src/components/eln/document-history-panel";
+import { createDocumentAction, type DocumentSource } from "@/src/lib/actions/notebook-templates";
+import type { LibraryTemplate } from "@/src/lib/templates";
 
 interface ELNClientProps {
   initialProjects: Project[];
@@ -94,13 +107,30 @@ interface ELNClientProps {
   initialProjectId: string | null;
   initialEntryId?: string;
   initialFolderId?: string;
+  orgTemplates?: OrgTemplateSummary[];
 }
 
 const truncateName = (name: string, max: number = 24) => {
     return name.length > max ? `${name.substring(0, max)}...` : name;
 };
 
-function HeaderActions({ isSaving, onSave, onFinalize }: { isSaving?: boolean; onSave: () => void; onFinalize: () => void }) {
+function HeaderActions({
+  isSaving,
+  onSave,
+  onFinalize,
+  onToggleHistory,
+  onNewDocument,
+  hasActiveEntry,
+  isPreviewing,
+}: {
+  isSaving?: boolean;
+  onSave: () => void;
+  onFinalize: () => void;
+  onToggleHistory: () => void;
+  onNewDocument: () => void;
+  hasActiveEntry: boolean;
+  isPreviewing: boolean;
+}) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => { setMounted(true); }, []);
   if (!mounted) return null;
@@ -108,18 +138,41 @@ function HeaderActions({ isSaving, onSave, onFinalize }: { isSaving?: boolean; o
   if (!container) return null;
   return createPortal(
     <div className="flex items-center gap-2">
-      <Button variant="outline" size="sm" className="h-8 gap-2" onClick={onSave} disabled={isSaving}>
-        {isSaving ? "Saving..." : "Save Draft"}
+      <Button variant="ghost" size="sm" className="h-8 gap-2" onClick={onNewDocument}>
+        <IconPlus className="h-4 w-4" />
+        New
       </Button>
-      <Button size="sm" className="h-8 gap-2 bg-primary text-primary-foreground shadow-sm" onClick={onFinalize}>
-        Finalize
-      </Button>
+      {hasActiveEntry && (
+        <>
+          <Button variant="ghost" size="sm" className="h-8 gap-2" onClick={onToggleHistory}>
+            <IconHistory className="h-4 w-4" />
+            History
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-2"
+            onClick={onSave}
+            disabled={isSaving || isPreviewing}
+          >
+            {isSaving ? "Saving..." : "Save Draft"}
+          </Button>
+          <Button
+            size="sm"
+            className="h-8 gap-2 bg-primary text-primary-foreground shadow-sm"
+            onClick={onFinalize}
+            disabled={isPreviewing}
+          >
+            Finalize
+          </Button>
+        </>
+      )}
     </div>,
     container,
   );
 }
 
-export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialProjectId, initialEntryId, initialFolderId }: ELNClientProps) {
+export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialProjectId, initialEntryId, initialFolderId, orgTemplates = [] }: ELNClientProps) {
   const router = useRouter();
   const [projects] = React.useState(initialProjects);
   const [notebooks, setNotebooks] = React.useState(initialNotebooks);
@@ -136,6 +189,17 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
   // Rename Dialog State
   const [renameDialogOpen, setRenameDialogOpen] = React.useState(false);
   const [itemToRename, setItemToRename] = React.useState<{ id: string; title: string; type: "FOLDER" | "ENTRY" } | null>(null);
+
+  // Template gallery and document creation
+  const [galleryOpen, setGalleryOpen] = React.useState(false);
+  const [isCreating, setIsCreating] = React.useState(false);
+
+  // Version history. `previewVersion` is non-null while an older version is
+  // shown in the editor — the document itself is untouched, so every write path
+  // is disabled until the preview is dismissed.
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [previewVersion, setPreviewVersion] = React.useState<VersionSummary | null>(null);
+  const [liveContent, setLiveContent] = React.useState<SerializedEditorState | null>(null);
 
   // Auto-load entry from URL
   React.useEffect(() => {
@@ -155,43 +219,113 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
     }
   }, [initialEntryId, notebooks]);
 
+  const openEntry = React.useCallback((entry: Notebook) => {
+    setActiveEntry(entry);
+    setTitle(entry.title);
+    setIsFinalized(entry.status === "FINALIZED");
+    setDate(new Date(entry.createdAt));
+    setPreviewVersion(null);
+    setHistoryOpen(false);
+    try {
+      setEditorContent(entry.content ? JSON.parse(entry.content) : null);
+    } catch {
+      setEditorContent(null);
+    }
+    router.replace(`/${orgSlug}/eln?projectId=${selectedProjectId}&entryId=${entry.id}`, { scroll: false });
+  }, [orgSlug, router, selectedProjectId]);
+
   const handleSelectItem = (item: TreeDataItem | undefined) => {
     if (!item) return;
     const entry = notebooks.find(n => n.id === item.id);
-    if (entry && entry.type === "ENTRY") {
-      setActiveEntry(entry);
-      setTitle(entry.title);
-      setIsFinalized(entry.status === "FINALIZED");
-      setDate(new Date(entry.createdAt));
-      try {
-        setEditorContent(entry.content ? JSON.parse(entry.content) : null);
-      } catch (e) {
-        setEditorContent(null);
-      }
-      router.replace(`/${orgSlug}/eln?projectId=${selectedProjectId}&entryId=${item.id}`, { scroll: false });
-    }
+    if (entry && entry.type === "ENTRY") openEntry(entry);
   };
+
+  const handleOpenDocumentById = (id: string) => {
+    const entry = notebooks.find(n => n.id === id);
+    if (entry) openEntry(entry);
+  };
+
+  /**
+   * Create a document from a blank page, a library template, or one of the
+   * organization's own templates, then open it.
+   */
+  const handleCreateDocument = async (source: DocumentSource) => {
+    if (!selectedProjectId) {
+      toast.error("Create a project first", {
+        description: "Documents live inside a project.",
+      });
+      return;
+    }
+
+    setIsCreating(true);
+    const result = await createDocumentAction({
+      projectId: selectedProjectId,
+      orgSlug,
+      source,
+    });
+    setIsCreating(false);
+
+    if (!("success" in result) || !result.success) {
+      toast.error((result as { error?: string }).error ?? "Failed to create document");
+      return;
+    }
+
+    const created = result.data as unknown as Notebook;
+    setNotebooks((prev) => [created, ...prev]);
+    setGalleryOpen(false);
+    openEntry(created);
+    toast.success(source.kind === "blank" ? "Blank document created" : "Document created from template");
+  };
+
+  const handleGallerySelection = (selection: GallerySelection) => {
+    if (selection.kind === "blank") return void handleCreateDocument({ kind: "blank" });
+    if (selection.kind === "library")
+      return void handleCreateDocument({ kind: "library", templateId: selection.template.id });
+    return void handleCreateDocument({ kind: "organization", templateId: selection.template.id });
+  };
+
+  const handleUseFeaturedTemplate = (template: LibraryTemplate) =>
+    void handleCreateDocument({ kind: "library", templateId: template.id });
 
   const handleNewItem = async (type: "FOLDER" | "ENTRY", parentId: string | null = null) => {
     if (!selectedProjectId) return;
+
+    // Entries go through createDocumentAction so a blank page created from the
+    // tree gets the same starting content and version-1 snapshot as one created
+    // from the start screen.
+    if (type === "ENTRY") {
+      setIsCreating(true);
+      const created = await createDocumentAction({
+        projectId: selectedProjectId,
+        orgSlug,
+        source: { kind: "blank" },
+        parentId,
+      });
+      setIsCreating(false);
+
+      if (!("success" in created) || !created.success) {
+        toast.error((created as { error?: string }).error ?? "Failed to create entry");
+        return;
+      }
+      const entry = created.data as unknown as Notebook;
+      setNotebooks((prev) => [entry, ...prev]);
+      openEntry(entry);
+      toast.success("Entry created");
+      return;
+    }
+
     const result = await createNotebookAction({
-      title: type === "FOLDER" ? "New Folder" : "Untitled Entry",
-      type,
+      title: "New Folder",
+      type: "FOLDER",
       projectId: selectedProjectId,
       parentId,
       orgSlug,
     });
     if (result.success && result.data) {
-        const newItem = result.data as Notebook;
-        setNotebooks([newItem, ...notebooks]);
-        if (type === "ENTRY") {
-          setActiveEntry(newItem);
-          setTitle(newItem.title);
-          setDate(new Date(newItem.createdAt));
-          setEditorContent(null);
-          setIsFinalized(false);
-        }
-        toast.success(`${type === "FOLDER" ? "Folder" : "Entry"} created`);
+        setNotebooks([result.data as Notebook, ...notebooks]);
+        toast.success("Folder created");
+    } else {
+        toast.error((result as { error?: string }).error ?? "Failed to create folder");
     }
   };
 
@@ -283,8 +417,47 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
     return injectActions(rawTree);
   }, [notebooks, orgSlug, selectedProjectId, activeEntry?.id]);
 
+  /** Show a stored version in the editor without touching the document. */
+  const handlePreviewVersion = (content: string, version: VersionSummary) => {
+      if (!previewVersion) setLiveContent(editorContent);
+      try {
+          setEditorContent(content ? JSON.parse(content) : null);
+      } catch {
+          setEditorContent(null);
+      }
+      setPreviewVersion(version);
+  };
+
+  const handleExitPreview = () => {
+      if (!previewVersion) return;
+      setEditorContent(liveContent);
+      setPreviewVersion(null);
+  };
+
+  const handleVersionRestored = (content: string, restoredTitle: string) => {
+      try {
+          setEditorContent(content ? JSON.parse(content) : null);
+      } catch {
+          setEditorContent(null);
+      }
+      setTitle(restoredTitle);
+      setPreviewVersion(null);
+      setLiveContent(null);
+      if (activeEntry) {
+          const updated = { ...activeEntry, title: restoredTitle, content, updatedAt: new Date() } as Notebook;
+          setActiveEntry(updated);
+          setNotebooks((prev) => prev.map((n) => (n.id === activeEntry.id ? updated : n)));
+      }
+  };
+
   const handleSave = async () => {
       if (!activeEntry) return;
+      if (previewVersion) {
+          toast.error("You are previewing an older version", {
+              description: "Return to the current version before saving.",
+          });
+          return;
+      }
       setIsSaving(true);
       const result = await updateNotebookAction(activeEntry.id, {
           title,
@@ -348,7 +521,29 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
 
   return (
     <div className="h-full w-full bg-background overflow-hidden">
-      <HeaderActions isSaving={isSaving} onSave={handleSave} onFinalize={handleFinalize} />
+      <HeaderActions
+        isSaving={isSaving}
+        onSave={handleSave}
+        onFinalize={handleFinalize}
+        onToggleHistory={() => {
+          setHistoryOpen((open) => {
+            if (open) handleExitPreview();
+            return !open;
+          });
+          rightPanelRef.current?.expand();
+        }}
+        onNewDocument={() => setGalleryOpen(true)}
+        hasActiveEntry={!!activeEntry}
+        isPreviewing={!!previewVersion}
+      />
+
+      <TemplateGallery
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        orgTemplates={orgTemplates}
+        onSelect={handleGallerySelection}
+        isCreating={isCreating}
+      />
 
       {activeEntry && (
         <FinalizeNotebookDialog
@@ -431,6 +626,17 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
         <ResizableHandle withHandle />
 
         <ResizablePanel defaultSize={60} minSize={30}>
+          {!activeEntry ? (
+            <DocumentStartScreen
+              documents={notebooks}
+              onNewBlank={() => void handleCreateDocument({ kind: "blank" })}
+              onOpenGallery={() => setGalleryOpen(true)}
+              onUseTemplate={handleUseFeaturedTemplate}
+              onOpenDocument={handleOpenDocumentById}
+              isCreating={isCreating}
+              projectName={projects.find((p) => p.id === selectedProjectId)?.name}
+            />
+          ) : (
           <div className="flex flex-col h-full bg-background">
             <div className="flex flex-col pt-3 px-6 pb-3 space-y-3 bg-background z-10 border-b">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -484,14 +690,18 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
               </div>
             </div>
             <div className="flex-1 overflow-hidden">
-              <Editor 
-                readOnly={isFinalized} 
-                key={activeEntry?.id || "new"} 
+              <Editor
+                // A version preview is a read-only view of stored text, so the
+                // editor is remounted keyed on the version to load it cleanly
+                // and edits are blocked while it is shown.
+                readOnly={isFinalized || !!previewVersion}
+                key={previewVersion ? `${activeEntry.id}:${previewVersion.id}` : activeEntry.id}
                 editorSerializedState={editorContent || undefined}
                 onSerializedChange={setEditorContent}
               />
             </div>
           </div>
+          )}
         </ResizablePanel>
 
         <ResizableHandle withHandle className={isRightCollapsed ? "hidden" : ""} />
@@ -506,7 +716,20 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
           onExpand={() => setIsRightCollapsed(false)}
           className={cn("transition-all duration-300 ease-in-out", isRightCollapsed && "min-w-[0px]")}
         >
-          <MetadataPanel isFinalized={isFinalized} onFinalizeChange={handleFinalize} onClose={() => rightPanelRef.current?.collapse()} activeEntry={activeEntry} />
+          {historyOpen && activeEntry ? (
+            <DocumentHistoryPanel
+              notebookId={activeEntry.id}
+              orgSlug={orgSlug}
+              isFinalized={isFinalized}
+              currentVersion={activeEntry.currentVersion}
+              onPreview={handlePreviewVersion}
+              onExitPreview={handleExitPreview}
+              onRestored={handleVersionRestored}
+              onClose={() => setHistoryOpen(false)}
+            />
+          ) : (
+            <MetadataPanel isFinalized={isFinalized} onFinalizeChange={handleFinalize} onClose={() => rightPanelRef.current?.collapse()} activeEntry={activeEntry} />
+          )}
         </ResizablePanel>
       </ResizablePanelGroup>
 
