@@ -110,6 +110,58 @@ function validateUrl(name: string, value: string): string {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Deployment origin
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Origin resolution on platforms that assign the hostname.
+ *
+ * A self-hosted Archon is served from one origin the operator chose, so
+ * BETTER_AUTH_URL is both knowable and required. Vercel is the opposite: every
+ * deployment gets its own hostname, and previews get a new one per push. Pinning
+ * `baseURL` to a single value there means the browser posts a sign-in to the host
+ * it is actually on, Better-Auth compares it against a different configured
+ * origin, and rejects the request — the page loads, authentication does not.
+ *
+ * So on Vercel we leave the origin unset and let Better-Auth read it from the
+ * request, while trusting every hostname the platform tells us belongs to this
+ * project. An explicit BETTER_AUTH_URL still wins where one is given.
+ */
+const isVercel = !!process.env.VERCEL;
+
+/** Vercel exposes these without a scheme. Production domain first — it is the
+ *  one that belongs in emailed links. */
+function vercelOrigins(): string[] {
+  return [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_URL,
+  ]
+    .filter((host): host is string => !!host)
+    .map((host) => `https://${host}`);
+}
+
+const explicitAuthUrl = optional("BETTER_AUTH_URL");
+
+const AUTH_URL_HINT =
+  'The public origin of this deployment, e.g. BETTER_AUTH_URL="https://archon.yourlab.org".\n' +
+  "On Vercel this may be left unset — the origin is taken from the request instead.";
+
+const betterAuthUrl: string | undefined = explicitAuthUrl
+  ? validateUrl("BETTER_AUTH_URL", explicitAuthUrl)
+  : isVercel
+    ? undefined
+    : validateUrl("BETTER_AUTH_URL", required("BETTER_AUTH_URL", AUTH_URL_HINT));
+
+const appUrl = validateUrl(
+  "NEXT_PUBLIC_APP_URL",
+  process.env.NEXT_PUBLIC_APP_URL ||
+    explicitAuthUrl ||
+    vercelOrigins()[0] ||
+    "http://localhost:3000",
+);
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Exported, validated environment
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -128,17 +180,17 @@ export const env = {
     ),
   ),
 
-  BETTER_AUTH_URL: validateUrl(
-    "BETTER_AUTH_URL",
-    required(
-      "BETTER_AUTH_URL",
-      'The public origin of this deployment, e.g. BETTER_AUTH_URL="https://archon.yourlab.org"',
-    ),
-  ),
+  /** Undefined only on Vercel, where the origin is inferred per request. */
+  BETTER_AUTH_URL: betterAuthUrl,
 
-  APP_URL: validateUrl(
-    "NEXT_PUBLIC_APP_URL",
-    process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  APP_URL: appUrl,
+
+  /**
+   * Every origin allowed to submit credentials. Better-Auth rejects the rest,
+   * so a hostname missing here is a sign-in that fails with "invalid origin".
+   */
+  TRUSTED_ORIGINS: Array.from(
+    new Set([betterAuthUrl, appUrl, ...vercelOrigins()].filter((o): o is string => !!o)),
   ),
 
   ENCRYPTION_KEY: validateEncryptionKey(optional("ENCRYPTION_KEY")),

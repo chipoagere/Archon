@@ -11,6 +11,8 @@
     "build": "next build",
     "start": "next start",
     "start:prod": "drizzle-kit migrate && next start",
+    "//vercel-build": "Vercel runs a build and never a start command, so the migration step in start:prod never happens there. Vercel picks this script up automatically in preference to `build`.",
+    "vercel-build": "drizzle-kit migrate && next build",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",

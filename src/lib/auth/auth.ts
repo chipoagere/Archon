@@ -16,8 +16,10 @@ export const auth = betterAuth({
   // Validated at import time by src/lib/env.ts — there is deliberately no
   // fallback value here. A deployment without a real secret must not boot.
   secret: env.BETTER_AUTH_SECRET,
+  // Left undefined on Vercel so the origin follows the request — see the origin
+  // resolution note in src/lib/env.ts.
   baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [env.APP_URL, env.BETTER_AUTH_URL].filter(Boolean),
+  trustedOrigins: env.TRUSTED_ORIGINS,
 
   emailAndPassword: {
     enabled: true,
