@@ -80,7 +80,21 @@ export async function createInvitation(data: {
   return newInvitation;
 }
 
-export async function acceptInvitation(invitationId: string, userId: string) {
+/**
+ * Accept an invitation and create the membership.
+ *
+ * `acceptorEmail` is required and is checked inside the transaction. This is
+ * the authorization for the whole operation: an invitation is a grant of access
+ * to a named person, so the only thing that makes possession of its id
+ * meaningful is that the person redeeming it is the one it was addressed to.
+ * Callers used to be trusted to check that themselves, and one of the two did
+ * not — so the check lives here now, where it cannot be skipped.
+ */
+export async function acceptInvitation(
+  invitationId: string,
+  userId: string,
+  acceptorEmail: string,
+) {
   return await db.transaction(async (tx) => {
     // 1. Get invitation
     const [invite] = await tx
@@ -92,12 +106,34 @@ export async function acceptInvitation(invitationId: string, userId: string) {
       throw new Error("Invitation not found or already processed");
     }
 
+    if (invite.email.toLowerCase() !== acceptorEmail.toLowerCase()) {
+      throw new Error("Invitation not found or already processed");
+    }
+
     if (new Date() > invite.expiresAt) {
        await tx
         .update(invitation)
         .set({ status: "expired", updatedAt: new Date() })
         .where(eq(invitation.id, invitationId));
       throw new Error("Invitation expired");
+    }
+
+    // Re-accepting, or accepting a second invitation to the same organization,
+    // must not create a duplicate membership row.
+    const [existing] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(eq(member.organizationId, invite.organizationId), eq(member.userId, userId)),
+      );
+
+    if (existing) {
+      const [already] = await tx
+        .update(invitation)
+        .set({ status: "accepted", updatedAt: new Date() })
+        .where(eq(invitation.id, invitationId))
+        .returning();
+      return already;
     }
 
     // 2. Add member
@@ -120,10 +156,20 @@ export async function acceptInvitation(invitationId: string, userId: string) {
   });
 }
 
-export async function cancelInvitation(invitationId: string) {
+/**
+ * Withdraw a pending invitation.
+ *
+ * Scoped to the organization for the same reason as the member writes: the
+ * caller is authorised against an organization, so the delete must be too.
+ * Without it an administrator of one laboratory could cancel another's
+ * invitations and quietly block their onboarding.
+ */
+export async function cancelInvitation(invitationId: string, organizationId: string) {
   const [cancelledInvitation] = await db
     .delete(invitation)
-    .where(eq(invitation.id, invitationId))
+    .where(
+      and(eq(invitation.id, invitationId), eq(invitation.organizationId, organizationId)),
+    )
     .returning();
   return cancelledInvitation;
 }

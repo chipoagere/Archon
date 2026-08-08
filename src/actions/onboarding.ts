@@ -2,7 +2,11 @@
 
 import { z } from "zod";
 import { createOrganization as createOrgQuery, getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { acceptInvitation as acceptInviteQuery, cancelInvitation as declineInviteQuery } from "@/src/lib/db/queries/invitations";
+import {
+  acceptInvitation as acceptInviteQuery,
+  cancelInvitation as declineInviteQuery,
+  getInvitationByToken,
+} from "@/src/lib/db/queries/invitations";
 import { createOrganizationSchema } from "@/src/lib/validations/organization";
 import { getSession } from "@/src/lib/auth/get-session";
 import { redirect } from "next/navigation";
@@ -10,7 +14,18 @@ import { redirect } from "next/navigation";
 // Schema for client-side validation of creating an organization
 // (We can reuse the one from @/lib/validations/organization but ensure types match)
 
+/**
+ * Slug availability for the create-organization form.
+ *
+ * Requires a session: unauthenticated this is an oracle for enumerating which
+ * laboratories exist on a deployment, one guess at a time, which is exactly the
+ * kind of thing a tenant on a shared ministry installation should not be able
+ * to learn about its neighbours.
+ */
 export async function checkSlugAvailabilityAction(slug: string): Promise<boolean> {
+  const session = await getSession();
+  if (!session) return false;
+
   const org = await getOrganizationBySlug(slug);
   return !org;
 }
@@ -47,14 +62,45 @@ export async function createOrganizationAction(data: z.infer<typeof createOrgani
   }
 }
 
-export async function acceptInvitationAction(invitationId: string) {
+/**
+ * Resolve an invitation and confirm it is addressed to the signed-in user.
+ *
+ * Both actions below previously took an invitation id and acted on it after
+ * checking only that *somebody* was signed in. Accepting therefore granted
+ * membership of whichever organization the id belonged to, at whatever role the
+ * invitation carried — up to and including owner — to any account that came
+ * into possession of the id, such as a forwarded invitation email. Declining
+ * let any signed-in user delete any pending invitation on the deployment.
+ *
+ * Matching on the invited address is what ties the invitation to the person.
+ */
+async function resolveOwnInvitation(invitationId: string) {
   const session = await getSession();
-  if (!session) {
-    return { error: "Unauthorized" };
+  if (!session) return { ok: false as const, error: "Unauthorized" };
+
+  const invite = await getInvitationByToken(invitationId);
+  if (!invite) return { ok: false as const, error: "Invitation not found" };
+
+  if (invite.email.toLowerCase() !== session.user.email.toLowerCase()) {
+    // Deliberately the same message as a missing invitation. Confirming that an
+    // id is real, and naming the address it was sent to, tells an attacker
+    // holding a guessed id more than they should learn.
+    return { ok: false as const, error: "Invitation not found" };
   }
 
+  return { ok: true as const, session, invite };
+}
+
+export async function acceptInvitationAction(invitationId: string) {
+  const resolved = await resolveOwnInvitation(invitationId);
+  if (!resolved.ok) return { error: resolved.error };
+  const { session, invite } = resolved;
+
+  if (invite.status !== "pending") return { error: `Invitation is ${invite.status}` };
+  if (new Date() > invite.expiresAt) return { error: "Invitation has expired" };
+
   try {
-    await acceptInviteQuery(invitationId, session.user.id);
+    await acceptInviteQuery(invite.id, session.user.id, session.user.email);
     return { success: true };
   } catch (error: unknown) {
     return { error: error instanceof Error ? error.message : "Failed to accept invitation" };
@@ -62,14 +108,12 @@ export async function acceptInvitationAction(invitationId: string) {
 }
 
 export async function declineInvitationAction(invitationId: string) {
-  const session = await getSession();
-  if (!session) {
-    return { error: "Unauthorized" };
-  }
+  const resolved = await resolveOwnInvitation(invitationId);
+  if (!resolved.ok) return { error: resolved.error };
 
   try {
-    // We use cancelInvitation to delete the invitation, effectively declining it
-    await declineInviteQuery(invitationId);
+    // Deleting the row is how a decline is recorded.
+    await declineInviteQuery(resolved.invite.id, resolved.invite.organizationId);
     return { success: true };
   } catch (error: unknown) {
     return { error: error instanceof Error ? error.message : "Failed to decline invitation" };

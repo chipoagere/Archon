@@ -5,6 +5,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { licence, subscription } from "@/src/lib/db/schema";
 import { tryOrgAccess } from "@/src/lib/auth/access";
+import { tryPlatformAdmin } from "@/src/lib/auth/platform";
 import { verifyLicence, licenceMatchesOrg, signLicence, buildLicencePayload } from "@/src/lib/licence/sign";
 import { revalidateLicence } from "@/src/lib/licence/entitlements";
 import { TIER_LABELS, type Tier, type Feature } from "@/src/lib/licence/types";
@@ -209,8 +210,16 @@ export async function getBillingStateAction(orgSlug: string) {
 // fail closed with a clear message rather than silently doing nothing.
 // ──────────────────────────────────────────────────────────────────────────────
 
-/** True when this deployment holds the issuing private key. */
+/**
+ * True when this deployment holds the issuing private key.
+ *
+ * Behind the platform-admin guard because to an unauthenticated caller the
+ * answer is simply "is this the vendor's machine?", which is the first thing
+ * worth knowing before attacking it.
+ */
 export async function canIssueLicencesAction(): Promise<boolean> {
+  const admin = await tryPlatformAdmin();
+  if (!admin.ok) return false;
   return !!process.env.LICENCE_SIGNING_KEY;
 }
 
@@ -232,6 +241,15 @@ export async function issueLicenceAction(input: {
   note?: string;
   extraFeatures?: Feature[];
 }) {
+  // On a customer deployment there is no signing key, so this already failed
+  // closed. On the *issuing* instance there is one — and without this guard
+  // that made minting licences an unauthenticated operation: any visitor could
+  // request a `max` tier key, or a wildcard ("*") key valid against every
+  // deployment in the field. The entitlement system is only worth as much as
+  // the access control in front of the thing that signs for it.
+  const admin = await tryPlatformAdmin();
+  if (!admin.ok) return { error: admin.error };
+
   if (!process.env.LICENCE_SIGNING_KEY) {
     return {
       error:

@@ -13,7 +13,7 @@ import {
 } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
-import { fireWebhookEvent } from "./webhooks";
+import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import { db } from "@/src/lib/db";
 import { project as projectTable } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";

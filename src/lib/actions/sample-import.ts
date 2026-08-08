@@ -24,7 +24,7 @@ import {
   type ImportAnalysis,
 } from "@/src/lib/import/infer";
 import { logAuditEvent } from "./audit";
-import { fireWebhookEvent } from "./webhooks";
+import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 
 /**
  * Importing samples from a spreadsheet.

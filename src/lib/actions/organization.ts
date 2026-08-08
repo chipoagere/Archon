@@ -7,6 +7,7 @@ import { updateOrganization as updateOrgQuery, getOrganizationBySlug } from "@/s
 import { getMember } from "@/src/lib/db/queries/members";
 import { updateOrganizationSchema } from "@/src/lib/validations/organization";
 import { redirect } from "next/navigation";
+import { logAuditEvent } from "./audit";
 
 export async function updateOrganization(
   orgId: string,
@@ -40,6 +41,16 @@ export async function updateOrganization(
       slug: data.slug,
       description: data.description,
       defaultRole: data.defaultRole,
+    });
+
+    // `defaultRole` decides what every future member is granted on joining, so
+    // a change here is an access-control change and has to be traceable.
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "ORGANIZATION",
+      resourceId: orgId,
+      organizationId: orgId,
+      metadata: { name: data.name, slug: data.slug, defaultRole: data.defaultRole },
     });
 
     revalidatePath(`/${updatedOrg.slug}`);

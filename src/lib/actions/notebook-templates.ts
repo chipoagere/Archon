@@ -13,7 +13,7 @@ import {
   blankEditorState,
 } from "@/src/lib/templates";
 import { logAuditEvent } from "./audit";
-import { recordNotebookVersion } from "./notebook-versions";
+import { recordNotebookVersion } from "@/src/lib/notebooks/versions";
 
 /**
  * Where a new document's starting content comes from.

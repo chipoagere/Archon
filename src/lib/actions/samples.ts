@@ -15,7 +15,7 @@ import { createSopCompletion } from "@/src/lib/db/queries/sops";
 import { createSampleSchema, updateSampleStageSchema, bulkCreateSamplesSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
-import { fireWebhookEvent } from "./webhooks";
+import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import type { StageDefinition } from "@/src/lib/db/schema";
 import { db } from "@/src/lib/db";
 import { project as projectTable } from "@/src/lib/db/schema";

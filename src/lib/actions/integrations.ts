@@ -221,6 +221,16 @@ export type GitHubRepoData = {
 export async function fetchGitHubRepoAction(
   organizationId: string
 ): Promise<{ data?: GitHubRepoData; error?: string }> {
+  // This reads the organization's stored GitHub integration and calls the
+  // GitHub API *with that organization's personal access token*. Without a
+  // membership check the caller only had to supply someone else's organization
+  // id to borrow their credential and read whatever it can see.
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  const membership = await getMember(organizationId, session.user.id);
+  if (!membership) return { error: "Unauthorized" };
+
   const { getOrgIntegrations } = await import("@/src/lib/db/queries/integrations");
   const integrations = await getOrgIntegrations(organizationId);
   const ghIntegration = integrations.find((i) => i.type === "github" && i.status === "active");
@@ -277,50 +287,10 @@ export async function fetchGitHubRepoAction(
   }
 }
 
-/** Send a notification to all active Slack/Teams/webhook integrations for an org */
-export async function sendIntegrationNotification(
-  organizationId: string,
-  message: string,
-  payload?: Record<string, unknown>
-) {
-  const { getOrgIntegrations } = await import("@/src/lib/db/queries/integrations");
-  const integrations = await getOrgIntegrations(organizationId);
-  const active = integrations.filter((i) => i.status === "active");
-
-  await Promise.allSettled(
-    active.map(async (integration) => {
-      const config = integration.config as Record<string, string>;
-      try {
-        if (integration.type === "slack") {
-          await fetch((config as SlackIntegrationConfig).webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: message }),
-          });
-        } else if (integration.type === "teams") {
-          await fetch((config as TeamsIntegrationConfig).webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              "@type": "MessageCard",
-              "@context": "http://schema.org/extensions",
-              summary: message,
-              sections: [{ activityTitle: message, ...payload }],
-            }),
-          });
-        } else if (integration.type === "zapier" || integration.type === "webhook") {
-          await fetch((config as WebhookIntegrationConfig).url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(config.secret ? { "X-Webhook-Secret": config.secret } : {}),
-            },
-            body: JSON.stringify({ message, ...payload, timestamp: new Date().toISOString() }),
-          });
-        }
-      } catch {
-        // Silent — don't break the main flow
-      }
-    })
-  );
-}
+/**
+ * `sendIntegrationNotification` used to live here. As an exported member of a
+ * `"use server"` module it was an unauthenticated endpoint that would post
+ * attacker-supplied text into any organization's Slack or Teams channel. It now
+ * lives in `src/lib/integrations/notify.ts`, which exposes no endpoint and
+ * validates every destination against the outbound policy.
+ */

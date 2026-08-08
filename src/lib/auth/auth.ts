@@ -65,6 +65,31 @@ export const auth = betterAuth({
     },
   },
 
+  /**
+   * Brute-force protection on the credential endpoints.
+   *
+   * Better-Auth only enables its limiter in production by default, which means
+   * the behaviour an operator tests in staging is not the behaviour they ship.
+   * Enabling it explicitly makes the policy the same everywhere and puts the
+   * numbers somewhere a reviewer can read them.
+   *
+   * Sign-in and the password-reset trigger get tighter budgets than the general
+   * limit: they are the two endpoints where an attacker gets something for
+   * guessing, and where an unthrottled endpoint also becomes a way to send mail
+   * to a third party on our behalf.
+   */
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 60,
+    customRules: {
+      "/sign-in/email": { window: 60, max: 5 },
+      "/sign-up/email": { window: 300, max: 5 },
+      "/forget-password": { window: 300, max: 3 },
+      "/reset-password": { window: 300, max: 5 },
+    },
+  },
+
   advanced: {
     useSecureCookies: env.isProduction,
     defaultCookieAttributes: {

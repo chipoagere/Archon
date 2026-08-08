@@ -25,11 +25,12 @@
     "verify:isolation": "npx tsx scripts/verify-tenant-isolation.ts",
     "verify:entitlements": "npx tsx scripts/verify-entitlements.ts",
     "verify:queries": "npx tsx scripts/verify-queries.ts",
+    "verify:actions": "npx tsx scripts/verify-server-actions.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:audit": "vitest run tests/audit/chain-tamper.test.ts tests/audit/chain-canonical.test.ts tests/audit/chain-concurrency.test.ts",
     "test:audit:perf": "vitest run tests/audit/chain-performance.test.ts",
-    "verify:security": "npm run licence:verify && npm run verify:isolation && npm run verify:entitlements && npm run verify:queries && npm run test:audit && npm run test:audit:perf",
+    "verify:security": "npm run licence:verify && npm run verify:isolation && npm run verify:entitlements && npm run verify:queries && npm run verify:actions && npm run test:audit && npm run test:audit:perf",
     "verify": "npm run typecheck && npm run lint && npm run build"
   },
   "dependencies": {

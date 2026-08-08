@@ -9,6 +9,7 @@ import {
   setMemberPermissions,
 } from "@/src/lib/db/queries/permissions";
 import type { MemberPermissionSet } from "@/src/lib/db/schema";
+import { logAuditEvent } from "./audit";
 
 export async function setMemberPermissionsAction(
   memberId: string,
@@ -31,6 +32,17 @@ export async function setMemberPermissionsAction(
 
   try {
     await setMemberPermissions(memberId, org.id, permissions, session.user.id);
+
+    // A permission change is a change to who can read and sign the laboratory's
+    // records, so it belongs in that laboratory's audit trail.
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "MEMBER",
+      resourceId: memberId,
+      organizationId: org.id,
+      metadata: { permissions },
+    });
+
     revalidatePath(`/${orgSlug}/settings/members`);
     return { success: true };
   } catch (error: unknown) {
@@ -62,7 +74,7 @@ export async function getMemberPermissionsAction(
   }
 
   try {
-    const permissions = await getMemberPermissions(memberId);
+    const permissions = await getMemberPermissions(memberId, org.id);
     return { success: true, permissions };
   } catch (error: unknown) {
     return {

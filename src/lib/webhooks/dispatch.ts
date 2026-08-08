@@ -1,4 +1,19 @@
-"use server";
+/**
+ * Outbound webhook delivery.
+ *
+ * SECURITY: this deliberately does NOT live in a `"use server"` module.
+ *
+ * Every exported function in a `"use server"` file is a callable RPC endpoint —
+ * Next.js assigns it an action id that is discoverable in the client bundle, and
+ * the app has no middleware gating who may invoke one. `fireWebhookEvent` takes
+ * an `organizationId` and an arbitrary payload, and signs what it sends with
+ * that organization's own HMAC secret. Exposed as an action it let anybody
+ * deliver forged, correctly-signed events into any laboratory's downstream
+ * systems, which is precisely the trust that signature is supposed to carry.
+ *
+ * It is an internal helper invoked by already-authorised actions, so it belongs
+ * in a plain module where it cannot be reached from the network at all.
+ */
 
 import { db } from "@/src/lib/db";
 import { apiWebhook, apiWebhookDelivery } from "@/src/lib/db/schema";

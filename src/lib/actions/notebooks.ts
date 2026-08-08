@@ -14,12 +14,12 @@ import { getMember } from "@/src/lib/db/queries/members";
 import { tryResourceAccess } from "@/src/lib/auth/access";
 import { signRecordAction } from "./signatures";
 import { logAuditEvent } from "./audit";
-import { fireWebhookEvent } from "./webhooks";
+import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import { db } from "@/src/lib/db";
 import { project as projectTable } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
-import { recordNotebookVersion } from "./notebook-versions";
+import { recordNotebookVersion } from "@/src/lib/notebooks/versions";
 
 /**
  * Verify the caller may write to this notebook.

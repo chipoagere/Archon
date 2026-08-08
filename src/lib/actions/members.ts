@@ -20,6 +20,7 @@ import {
 import { getOrganizationById, getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { inviteMemberSchema } from "@/src/lib/validations/member";
 import { sendEmail, invitationEmailHtml } from "@/src/lib/email/mailer";
+import { logAuditEvent } from "./audit";
 
 export async function inviteMemberAction(orgId: string, data: z.infer<typeof inviteMemberSchema>) {
   const session = await getSession();
@@ -77,6 +78,14 @@ export async function inviteMemberAction(orgId: string, data: z.infer<typeof inv
       text: emailContent.text,
     });
 
+    await logAuditEvent({
+      action: "CREATE",
+      resourceType: "INVITATION",
+      resourceId: newInvite.id,
+      organizationId: orgId,
+      metadata: { email: data.email, role: data.role },
+    });
+
     revalidatePath(`/${org?.slug}/settings/members`);
     return { success: true, invitation: newInvite, inviteUrl };
   } catch (error: unknown) {
@@ -100,7 +109,16 @@ export async function acceptInvitationAction(invitationId: string) {
       return { error: `This invitation was sent to ${invite.email}` };
     }
 
-    await acceptInvitationQuery(invitationId, session.user.id);
+    await acceptInvitationQuery(invitationId, session.user.id, session.user.email);
+
+    // The moment a new person gains access to the laboratory's records.
+    await logAuditEvent({
+      action: "CREATE",
+      resourceType: "MEMBER",
+      resourceId: invite.id,
+      organizationId: invite.organizationId,
+      metadata: { email: invite.email, role: invite.role, userId: session.user.id },
+    });
 
     revalidatePath(`/${invite.organization.slug}`);
     return { success: true, orgSlug: invite.organization.slug };
@@ -123,7 +141,19 @@ export async function updateMemberRoleAction(orgSlug: string, memberId: string, 
   }
 
   try {
-    await updateMemberRoleQuery(memberId, newRole);
+    const updated = await updateMemberRoleQuery(memberId, newRole, org.id);
+    if (!updated) return { error: "Member not found in this organization" };
+
+    // Who may read a laboratory's data is the first thing an assessor asks
+    // about, so every change to it belongs in that laboratory's own trail.
+    await logAuditEvent({
+      action: "UPDATE",
+      resourceType: "MEMBER",
+      resourceId: memberId,
+      organizationId: org.id,
+      metadata: { newRole, targetUserId: updated.userId },
+    });
+
     revalidatePath(`/${orgSlug}/settings/members`);
     return { success: true };
   } catch (error: unknown) {
@@ -144,7 +174,17 @@ export async function removeMemberAction(orgSlug: string, memberId: string) {
   }
 
   try {
-    await removeMemberQuery(memberId);
+    const removed = await removeMemberQuery(memberId, org.id);
+    if (!removed) return { error: "Member not found in this organization" };
+
+    await logAuditEvent({
+      action: "DELETE",
+      resourceType: "MEMBER",
+      resourceId: memberId,
+      organizationId: org.id,
+      metadata: { targetUserId: removed.userId, role: removed.role },
+    });
+
     revalidatePath(`/${orgSlug}/settings/members`);
     return { success: true };
   } catch (error: unknown) {
@@ -165,7 +205,17 @@ export async function cancelInvitationAction(orgSlug: string, invitationId: stri
   }
 
   try {
-    await cancelInvitationQuery(invitationId);
+    const cancelled = await cancelInvitationQuery(invitationId, org.id);
+    if (!cancelled) return { error: "Invitation not found in this organization" };
+
+    await logAuditEvent({
+      action: "DELETE",
+      resourceType: "INVITATION",
+      resourceId: invitationId,
+      organizationId: org.id,
+      metadata: { email: cancelled.email, role: cancelled.role },
+    });
+
     revalidatePath(`/${orgSlug}/settings/members`);
     return { success: true };
   } catch (error: unknown) {

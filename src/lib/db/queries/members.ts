@@ -53,22 +53,33 @@ export async function addMember(
   return newMember;
 }
 
+/**
+ * Both writes below are keyed on the organization as well as the member row.
+ *
+ * The calling actions authorise against an `orgSlug` and then used to pass only
+ * a `memberId`, so the check and the write were about different things: an
+ * owner of any organization — including a free one they made for themselves —
+ * could pass another laboratory's member id and demote or remove its staff,
+ * up to locking that lab out of its own records. Scoping the write to the
+ * organization that was actually authorised makes the mismatch impossible.
+ */
 export async function updateMemberRole(
   memberId: string,
-  role: "owner" | "admin" | "member"
+  role: "owner" | "admin" | "member",
+  organizationId: string,
 ) {
   const [updatedMember] = await db
     .update(member)
     .set({ role, updatedAt: new Date() })
-    .where(eq(member.id, memberId))
+    .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)))
     .returning();
   return updatedMember;
 }
 
-export async function removeMember(memberId: string) {
+export async function removeMember(memberId: string, organizationId: string) {
   const [deletedMember] = await db
     .delete(member)
-    .where(eq(member.id, memberId))
+    .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)))
     .returning();
   return deletedMember;
 }
