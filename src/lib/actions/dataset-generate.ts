@@ -1,13 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { mkdir, writeFile, readFile } from "fs/promises";
 import path from "path";
 import { eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { dataSet, project as projectTable, workflow as workflowTable } from "@/src/lib/db/schema";
+import {
+  dataSet,
+  project as projectTable,
+  workflow as workflowTable,
+  sampleFolder as sampleFolderTable,
+} from "@/src/lib/db/schema";
 import { tryOrgAccess, tryResourceAccess } from "@/src/lib/auth/access";
-import { env } from "@/src/lib/env";
+import { putObject, getObject } from "@/src/lib/storage";
 import {
   getDatasetSource,
   listSourceDescriptors,
@@ -42,7 +46,7 @@ export async function listDatasetSourcesAction(orgSlug: string) {
   const access = await tryOrgAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
-  const [projects, workflows] = await Promise.all([
+  const [projects, workflows, folders] = await Promise.all([
     db.query.project.findMany({
       where: eq(projectTable.organizationId, access.ctx.organizationId),
       columns: { id: true, name: true },
@@ -50,6 +54,10 @@ export async function listDatasetSourcesAction(orgSlug: string) {
     db.query.workflow.findMany({
       where: eq(workflowTable.organizationId, access.ctx.organizationId),
       columns: { id: true, name: true },
+    }),
+    db.query.sampleFolder.findMany({
+      where: eq(sampleFolderTable.organizationId, access.ctx.organizationId),
+      columns: { id: true, name: true, projectId: true },
     }),
   ]);
 
@@ -59,6 +67,15 @@ export async function listDatasetSourcesAction(orgSlug: string) {
       sources: listSourceDescriptors(),
       projects: projects.map((p) => ({ value: p.id, label: p.name })),
       workflows: workflows.map((w) => ({ value: w.id, label: w.name })),
+      // Every folder in the laboratory, tagged with the research it belongs to.
+      // The builder narrows them to the chosen research rather than asking the
+      // server again on each change — two studies may both have a "Blood"
+      // folder, and offering both unqualified would be a coin flip.
+      sampleFolders: folders.map((f) => ({
+        value: f.id,
+        label: f.name,
+        projectId: f.projectId,
+      })),
     },
   };
 }
@@ -199,21 +216,18 @@ export async function generateDatasetAction(
   const uniqueName = `${crypto.randomUUID()}${extension}`;
   const relativeDir = path.posix.join("datasets", ctx.organizationId);
 
-  const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR);
-  const destDir = path.resolve(uploadRoot, relativeDir);
-  if (!destDir.startsWith(uploadRoot + path.sep)) {
-    return { error: "Invalid storage destination" };
-  }
-
   const storagePath = path.posix.join(relativeDir, uniqueName);
   const downloadName = `${datasetFileBase(name)}${extension}`;
 
   try {
-    await mkdir(destDir, { recursive: true });
-    await writeFile(path.join(destDir, uniqueName), buffer);
+    await putObject(storagePath, buffer, mimeType);
   } catch (error) {
     console.error("Failed to write dataset file:", error);
-    return { error: "Could not save the dataset file." };
+    return {
+      error:
+        "Could not save the dataset file. The file store is not writable — " +
+        "check the storage configuration for this deployment.",
+    };
   }
 
   const id = crypto.randomUUID();
@@ -334,16 +348,8 @@ export async function readDatasetAction(
     originalName: record.originalName,
   };
 
-  const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR);
-  const filePath = path.resolve(uploadRoot, record.storagePath);
-  if (filePath !== uploadRoot && !filePath.startsWith(uploadRoot + path.sep)) {
-    return { error: "Dataset file not found" };
-  }
-
-  let buffer: Buffer;
-  try {
-    buffer = await readFile(filePath);
-  } catch {
+  const buffer = await getObject(record.storagePath);
+  if (!buffer) {
     return { error: "The dataset file is missing from storage." };
   }
 

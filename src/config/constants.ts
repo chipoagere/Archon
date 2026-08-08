@@ -49,6 +49,13 @@ export const ROLES: Record<
     priority: 3,
     permissions: ["org:read", "member:read"],
   },
+  collaborator: {
+    label: "Research collaborator",
+    description:
+      "Here for named researches only. Sees the studies they are on and nothing else in the laboratory.",
+    priority: 4,
+    permissions: ["research:read"],
+  },
 };
 
 export const DEFAULT_REDIRECT = "/dashboard";

@@ -1,4 +1,4 @@
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { getItemByQrTokenAction } from "@/src/lib/actions/stock-takeout";
 import { TakeOutView } from "@/src/components/inventory/take-out-view";
 
@@ -16,7 +16,7 @@ export default async function TakeStockPage({
   params: Promise<{ orgSlug: string; token: string }>;
 }) {
   const { orgSlug, token } = await params;
-  await guardOrg(orgSlug);
+  await guardLabWide(orgSlug);
 
   const result = await getItemByQrTokenAction(orgSlug, token);
 

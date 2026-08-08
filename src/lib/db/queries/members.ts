@@ -1,6 +1,7 @@
 import { db } from "..";
-import { member, user } from "../schema";
-import { eq, and } from "drizzle-orm";
+import { member, researchMember, user } from "../schema";
+import { eq, and, inArray } from "drizzle-orm";
+import { isResearchScoped, type OrgContext } from "@/src/lib/auth/access";
 
 export async function getMembersByOrg(organizationId: string) {
   const orgMembers = await db.query.member.findMany({
@@ -10,6 +11,39 @@ export async function getMembersByOrg(organizationId: string) {
     },
   });
   return orgMembers;
+}
+
+/**
+ * The people this caller may assign work to, on a given research.
+ *
+ * For the laboratory's own staff that is everybody in it — an assignee picker
+ * that hid colleagues would just be wrong. For somebody here on one study it is
+ * that study's own people: a laboratory's staff directory, with everyone's name
+ * and email in it, is a piece of the institution, and handing it to a
+ * six-month attachment because they needed to assign a sample is exactly the
+ * kind of quiet over-sharing the collaborator role exists to stop.
+ */
+export async function getAssignableMembers(ctx: OrgContext, projectId: string | null) {
+  if (!isResearchScoped(ctx)) return getMembersByOrg(ctx.organizationId);
+  if (!projectId) return [];
+
+  const onResearch = await db
+    .select({ userId: researchMember.userId })
+    .from(researchMember)
+    .where(eq(researchMember.projectId, projectId));
+
+  if (onResearch.length === 0) return [];
+
+  return await db.query.member.findMany({
+    where: and(
+      eq(member.organizationId, ctx.organizationId),
+      inArray(
+        member.userId,
+        onResearch.map((r) => r.userId),
+      ),
+    ),
+    with: { user: true },
+  });
 }
 
 export async function getMember(organizationId: string, userId: string) {
@@ -38,7 +72,7 @@ export async function getMemberWithUser(organizationId: string, userId: string) 
 export async function addMember(
   organizationId: string,
   userId: string,
-  role: "owner" | "admin" | "member"
+  role: "owner" | "admin" | "member" | "collaborator"
 ) {
   const [newMember] = await db
     .insert(member)
@@ -65,7 +99,7 @@ export async function addMember(
  */
 export async function updateMemberRole(
   memberId: string,
-  role: "owner" | "admin" | "member",
+  role: "owner" | "admin" | "member" | "collaborator",
   organizationId: string,
 ) {
   const [updatedMember] = await db

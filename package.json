@@ -23,6 +23,7 @@
     "demo:seed": "npx tsx scripts/seed-demo-account.ts",
     "demo:check": "npx tsx scripts/demo-check.ts",
     "licence:keygen": "npx tsx scripts/licence-keygen.ts",
+    "licence:issue": "npx tsx scripts/licence-issue.ts",
     "licence:verify": "npx tsx scripts/verify-licence.ts",
     "verify:isolation": "npx tsx scripts/verify-tenant-isolation.ts",
     "verify:entitlements": "npx tsx scripts/verify-entitlements.ts",

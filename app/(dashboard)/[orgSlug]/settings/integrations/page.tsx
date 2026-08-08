@@ -1,7 +1,7 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getApiKeys, getApiWebhooks } from "@/src/lib/db/queries/api-framework";
 import { getConnectors } from "@/src/lib/db/queries/connectors";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { notFound } from "next/navigation";
 import { ApiFrameworkClient } from "./api-framework-client";
 import type { Metadata } from "next";
@@ -17,7 +17,7 @@ export default async function IntegrationsPage({
 
   // API keys and connector credentials are administrative secrets, so this page
   // requires an owner or administrator — not merely membership.
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
   if (ctx.role !== "owner" && ctx.role !== "admin") notFound();
 
   const org = await getOrganizationBySlug(orgSlug);

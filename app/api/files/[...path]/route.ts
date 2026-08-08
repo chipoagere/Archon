@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readFile, stat } from "fs/promises";
 import path from "path";
 import { eq } from "drizzle-orm";
 import { getSession } from "@/src/lib/auth/get-session";
@@ -8,7 +7,7 @@ import { attachment, sampleAttachment, sop, dataSet } from "@/src/lib/db/schema"
 import { getMember } from "@/src/lib/db/queries/members";
 import { resolveResourceOrg } from "@/src/lib/auth/access";
 import { logAuditEvent } from "@/src/lib/actions/audit";
-import { env } from "@/src/lib/env";
+import { getObject } from "@/src/lib/storage";
 
 /**
  * Authenticated, authorised file delivery.
@@ -162,36 +161,23 @@ export async function GET(
 
   const storagePath = segments.join("/");
 
-  // Containment check. Rather than stripping traversal sequences — which is
-  // defeatable by nesting, e.g. "....//" collapsing to "../" — resolve the
-  // absolute path and require it to sit inside the upload root.
-  const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR);
-  const filePath = path.resolve(uploadRoot, storagePath);
-
-  if (filePath !== uploadRoot && !filePath.startsWith(uploadRoot + path.sep)) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  // Authorisation: the file must be referenced by a record in an organization
-  // this user belongs to.
+  // Authorisation comes first, and it is a database question, not a filesystem
+  // one: the file must be referenced by a record in an organization this user
+  // belongs to. Possessing the storage path is not authorisation. Path
+  // containment is enforced inside the storage layer, which is the only thing
+  // that touches a real path.
   const owner = await resolveOwner(storagePath);
   if (!owner) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const membership = await getMember(owner.organizationId, session.user.id);
   if (!membership) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  let buffer: Buffer;
-  try {
-    const info = await stat(filePath);
-    if (!info.isFile()) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    buffer = await readFile(filePath);
-  } catch {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
-  }
+  const buffer = await getObject(storagePath);
+  if (!buffer) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(storagePath).toLowerCase();
   const contentType = MIME_MAP[ext] ?? "application/octet-stream";
-  const downloadName = owner.displayName || path.basename(filePath);
+  const downloadName = owner.displayName || path.posix.basename(storagePath);
 
   const disposition = INLINE_TYPES.has(contentType)
     ? `inline; filename="${encodeURIComponent(downloadName)}"`

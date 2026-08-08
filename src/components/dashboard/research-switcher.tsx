@@ -41,7 +41,7 @@ import { Project } from "@/src/types";
  */
 export function ResearchSwitcher({ researches }: { researches: Project[] }) {
   const { isMobile } = useSidebar();
-  const { organization, userOrganizations, pendingInvitations } = useOrg();
+  const { organization, userOrganizations, pendingInvitations, role } = useOrg();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -60,6 +60,12 @@ export function ResearchSwitcher({ researches }: { researches: Project[] }) {
   const otherOrganizations = userOrganizations.filter((o) => o.id !== organization?.id);
   const invitations = pendingInvitations ?? [];
   const showOrganizations = otherOrganizations.length > 0 || invitations.length > 0;
+
+  // Opening a research is the laboratory's decision — it consumes a slot on the
+  // laboratory's plan and needs somebody accountable named against it. Offering
+  // the control to a person who is here for one study would only produce a
+  // refusal from the server, which is a worse way to learn the rule.
+  const canOpenResearch = role === "owner" || role === "admin";
 
   return (
     <SidebarMenu>
@@ -133,20 +139,22 @@ export function ResearchSwitcher({ researches }: { researches: Project[] }) {
               </DropdownMenuItem>
             )}
 
-            <DropdownMenuItem
-              className="gap-2 p-2"
-              // The dialog is rendered outside the menu, so opening it from an
-              // item has to survive the menu unmounting on select.
-              onSelect={(event) => {
-                event.preventDefault();
-                setCreateOpen(true);
-              }}
-            >
-              <div className="flex size-6 items-center justify-center rounded-md border bg-background">
-                <Plus className="size-4" />
-              </div>
-              <div className="font-medium text-muted-foreground">New research</div>
-            </DropdownMenuItem>
+            {canOpenResearch && (
+              <DropdownMenuItem
+                className="gap-2 p-2"
+                // The dialog is rendered outside the menu, so opening it from an
+                // item has to survive the menu unmounting on select.
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setCreateOpen(true);
+                }}
+              >
+                <div className="flex size-6 items-center justify-center rounded-md border bg-background">
+                  <Plus className="size-4" />
+                </div>
+                <div className="font-medium text-muted-foreground">New research</div>
+              </DropdownMenuItem>
+            )}
 
             {showOrganizations && (
               <>

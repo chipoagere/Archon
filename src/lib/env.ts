@@ -196,7 +196,19 @@ export const env = {
   ENCRYPTION_KEY: validateEncryptionKey(optional("ENCRYPTION_KEY")),
 
   // Storage
+  //
+  // Two backends, chosen by whether a blob token is present — see
+  // src/lib/storage. UPLOAD_DIR is the self-hosted path and stays the default,
+  // because a laboratory that deployed Archon to keep its data on its own
+  // hardware must not silently start shipping files to a managed store.
   UPLOAD_DIR: process.env.UPLOAD_DIR ?? "./uploads",
+  /**
+   * Set by the Vercel Blob integration. Its presence switches file storage to
+   * the managed store, which is required there: Vercel's filesystem is
+   * read-only outside /tmp, so without this every attachment and dataset
+   * export fails at the moment somebody tries to save one.
+   */
+  BLOB_READ_WRITE_TOKEN: optional("BLOB_READ_WRITE_TOKEN"),
 
   // SMTP (optional — absence degrades to console logging in dev only)
   SMTP_HOST: optional("SMTP_HOST"),

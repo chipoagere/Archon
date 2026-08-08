@@ -3,10 +3,11 @@ import { guardOrg } from "@/src/lib/auth/page-guard";
 import Link from "next/link";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { getProjects } from "@/src/lib/db/queries/projects";
+import { getVisibleProjects } from "@/src/lib/db/queries/projects";
 import { getProjectSamples } from "@/src/lib/db/queries/samples";
 import { getOrganizationWorkflows } from "@/src/lib/db/queries/workflows";
-import { getMembersByOrg } from "@/src/lib/db/queries/members";
+import { getAssignableMembers } from "@/src/lib/db/queries/members";
+import { listSampleFoldersAction } from "@/src/lib/actions/sample-folders";
 import { SampleListView } from "@/src/components/samples/sample-list-view";
 import { WorkflowEditor } from "@/src/components/settings/workflow-editor";
 import { SampleImportDialog } from "@/src/components/samples/sample-import-dialog";
@@ -22,19 +23,25 @@ export default async function SamplesPage({
   const { projectId } = await searchParams;
   // Verifies membership of this organization, not merely that the caller is
   // signed in. Authorization must not depend on the layout above this page.
-  await guardOrg(orgSlug);
+  const ctx = await guardOrg(orgSlug);
 
   const organization = await getOrganizationBySlug(orgSlug);
   if (!organization) notFound();
 
-  const [workflows, projects, orgMembers] = await Promise.all([
+  // Only the researches this person may open, so neither the picker nor the
+  // fallback below can reach a study they are not on.
+  const [workflows, projects] = await Promise.all([
     getOrganizationWorkflows(organization.id),
-    getProjects(organization.id),
-    getMembersByOrg(organization.id),
+    getVisibleProjects(ctx),
   ]);
 
-  // Use the first project if no projectId specified, or the specified one
-  const activeProjectId = projectId || projects[0]?.id;
+  // A `?projectId=` naming a research they are not on is no selection at all.
+  const requested = projectId && projects.some((p) => p.id === projectId) ? projectId : null;
+  const activeProjectId = requested ?? projects[0]?.id;
+
+  // Who a sample can be assigned to. For somebody here on one study that is
+  // the study's own people — the laboratory's staff directory is not theirs.
+  const orgMembers = await getAssignableMembers(ctx, activeProjectId ?? null);
 
   if (!activeProjectId) {
     return (
@@ -90,7 +97,12 @@ export default async function SamplesPage({
   const activeProject = projects.find((p) => p.id === activeProjectId);
   if (!activeProject) notFound();
 
-  const samples = await getProjectSamples(activeProjectId);
+  // Folders and samples together: the rail shows counts per folder, which have
+  // to agree with the list beneath it or the page contradicts itself.
+  const [samples, folderData] = await Promise.all([
+    getProjectSamples(activeProjectId),
+    listSampleFoldersAction(orgSlug, activeProjectId),
+  ]);
 
   return (
     <SampleListView
@@ -101,6 +113,9 @@ export default async function SamplesPage({
       orgSlug={orgSlug}
       orgMembers={orgMembers}
       organizationId={organization.id}
+      folders={folderData?.folders ?? []}
+      unfiledCount={folderData?.unfiledCount ?? 0}
+      canManageFolders={folderData?.canManage ?? false}
     />
   );
 }

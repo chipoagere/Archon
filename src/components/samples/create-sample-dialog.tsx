@@ -34,6 +34,14 @@ interface CreateSampleDialogProps {
   workflows: Workflow[];
   orgSlug: string;
   orgMembers?: OrgMember[];
+  /** The research's sample folders — "Blood", "Tissue". */
+  folders?: { id: string; name: string; color: string }[];
+  /**
+   * Pre-selected folder, normally whichever one the person is looking at.
+   * Registering a sample while viewing "Blood" should file it in Blood without
+   * asking them to say so a second time.
+   */
+  defaultFolderId?: string | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -44,6 +52,8 @@ export function CreateSampleDialog({
   workflows,
   orgSlug,
   orgMembers = [],
+  folders = [],
+  defaultFolderId = null,
   open: controlledOpen,
   onOpenChange: setControlledOpen,
 }: CreateSampleDialogProps) {
@@ -51,7 +61,14 @@ export function CreateSampleDialog({
   const [externalId, setExternalId] = React.useState("");
   const [workflowId, setWorkflowId] = React.useState(workflows[0]?.id || "");
   const [assignedTo, setAssignedTo] = React.useState<string>("unassigned");
+  const [folderId, setFolderId] = React.useState<string>(defaultFolderId ?? "unfiled");
   const [isCreating, setIsCreating] = React.useState(false);
+
+  // Follow the folder being viewed. Without this, opening the dialog from
+  // "Tissue" after having last used it from "Blood" would silently keep Blood.
+  React.useEffect(() => {
+    setFolderId(defaultFolderId ?? "unfiled");
+  }, [defaultFolderId]);
 
   const router = useRouter();
   const isControlled = controlledOpen !== undefined;
@@ -66,6 +83,7 @@ export function CreateSampleDialog({
       externalId: externalId.trim(),
       projectId,
       workflowId,
+      folderId: folderId === "unfiled" ? null : folderId,
       assignedTo: assignedTo === "unassigned" ? null : assignedTo,
       orgSlug,
     });
@@ -76,6 +94,7 @@ export function CreateSampleDialog({
       setOpen?.(false);
       setExternalId("");
       setAssignedTo("unassigned");
+      setFolderId(defaultFolderId ?? "unfiled");
       router.refresh();
     } else {
       toast.error(result.error || "Failed to create sample");
@@ -124,6 +143,34 @@ export function CreateSampleDialog({
               </SelectContent>
             </Select>
           </div>
+          {folders.length > 0 && (
+            <div className="grid gap-2">
+              <Label htmlFor="folder">Folder</Label>
+              <Select value={folderId} onValueChange={setFolderId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Unfiled" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unfiled">Unfiled</SelectItem>
+                  {folders.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      <span className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: f.color }}
+                        />
+                        {f.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                What kind of specimen this is. Folders are also how a dataset is cut, so filing it
+                now is what makes &ldquo;the blood results&rdquo; exportable later.
+              </p>
+            </div>
+          )}
           {orgMembers.length > 0 && (
             <div className="grid gap-2">
               <Label htmlFor="assignedTo">Assign To</Label>

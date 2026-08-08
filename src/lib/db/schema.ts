@@ -31,6 +31,18 @@ export const projectStatusEnum = pgEnum("project_status", [
   "Completed",
 ]);
 
+/**
+ * What somebody may do on one research.
+ *
+ *   lead        — accountable for the research; manages its membership
+ *   contributor — records work: notebooks, samples, protocol runs
+ *   viewer      — reads, and signs nothing
+ *
+ * Declared up here rather than beside `researchMember` because `invitation`
+ * uses it too, and an invitation is defined before the research tables are.
+ */
+export const researchRoleEnum = pgEnum("research_role", ["lead", "contributor", "viewer"]);
+
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -147,6 +159,27 @@ export const member = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /**
+     * Standing in the laboratory as a whole.
+     *
+     *   owner        — the laboratory is theirs
+     *   admin        — runs it day to day; sees every research in it
+     *   member       — staff; sees the laboratory's shared record
+     *   collaborator — here for named studies only
+     *
+     * The fourth is the one that needs explaining. A laboratory frequently
+     * needs a person inside one study without giving them the institution: a
+     * student on a six-month attachment, a statistician from a partner site,
+     * a technician hired for one trial. Making them a `member` would hand them
+     * the stock ledger, the audit trail, the accreditation file and every other
+     * study in the building — none of which is theirs to see.
+     *
+     * So a collaborator belongs to the laboratory *only through* the researches
+     * they are named on. Remove them from their last research and they can
+     * still sign in, but there is nothing here for them to open. See
+     * `isResearchScoped` in src/lib/auth/access.ts, which is where this is
+     * enforced rather than merely displayed.
+     */
     role: text("role").default("member").notNull(),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()),
@@ -174,10 +207,27 @@ export const invitation = pgTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+
+    /**
+     * Set when the invitation is into one research rather than the laboratory.
+     *
+     * A research lead has to be able to bring their own people in — a study
+     * whose lead must ask an administrator every time they need a technician is
+     * a study the administrator is really running. But the lead's authority
+     * stops at the edge of their study, so what they send is an invitation to
+     * *this* research, and accepting it grants exactly that.
+     *
+     * Null means the older thing: an invitation to the laboratory itself, which
+     * only its owner and admins may send.
+     */
+    projectId: text("project_id").references(() => project.id, { onDelete: "cascade" }),
+    /** Which role they take up on that research. Null for laboratory invitations. */
+    researchRole: researchRoleEnum("research_role"),
   },
   (table) => [
     index("invitation_organizationId_idx").on(table.organizationId),
     index("invitation_email_idx").on(table.email),
+    index("invitation_projectId_idx").on(table.projectId),
   ],
 );
 
@@ -238,8 +288,6 @@ export const project = pgTable("project", {
  * that lead admits the people who need to be there. Both facts are recorded
  * with who decided and when.
  */
-export const researchRoleEnum = pgEnum("research_role", ["lead", "contributor", "viewer"]);
-
 export const researchMember = pgTable(
   "research_member",
   {
@@ -447,6 +495,52 @@ export const workflow = pgTable(
   (table) => [index("workflow_organizationId_idx").on(table.organizationId)],
 );
 
+/**
+ * A named grouping of samples within one research — usually by specimen type.
+ *
+ * A study that handles blood, tissue and water is running three different
+ * things: different collection, different storage, different handling, often
+ * different people. Presenting them as one undifferentiated list of samples
+ * makes the technician who only deals with blood scroll past everything else,
+ * and makes "export the blood results" a manual filtering exercise every time
+ * somebody is asked for it.
+ *
+ * So a folder is not decoration. It is the unit a dataset can be cut along —
+ * see the `folderId` filter on the sample dataset sources — which is what turns
+ * "the blood samples" from a thing you know into a thing you can hand over.
+ *
+ * Folders live inside a research, not inside the laboratory: two studies may
+ * both have a "Blood" folder and they are not the same folder, because they are
+ * not the same samples or the same access list.
+ */
+export const sampleFolder = pgTable(
+  "sample_folder",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    color: text("color").default("#64748b").notNull(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Orders the folders in the UI; ties broken by name. */
+    position: integer("position").default(0).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("sampleFolder_projectId_idx").on(table.projectId),
+    index("sampleFolder_organizationId_idx").on(table.organizationId),
+    // Two folders called "Blood" in one study would make every reference to
+    // "the blood samples" ambiguous, including the dataset filter.
+    unique("sampleFolder_project_name_unique").on(table.projectId, table.name),
+  ],
+);
+
 export const sample = pgTable(
   "sample",
   {
@@ -455,6 +549,17 @@ export const sample = pgTable(
     projectId: text("project_id")
       .notNull()
       .references(() => project.id, { onDelete: "cascade" }),
+    /**
+     * Which folder it sits in. Null means unfiled, which is deliberately a
+     * legitimate state: a laboratory that has not adopted folders must keep
+     * working exactly as before, and every sample recorded before folders
+     * existed is unfiled by definition.
+     *
+     * Deleting a folder sets this null rather than cascading. A folder is a way
+     * of arranging samples; destroying the arrangement must never destroy the
+     * specimens' records.
+     */
+    folderId: text("folder_id").references(() => sampleFolder.id, { onDelete: "set null" }),
     workflowId: text("workflow_id")
       .notNull()
       .references(() => workflow.id, { onDelete: "restrict" }),
@@ -468,6 +573,7 @@ export const sample = pgTable(
   },
   (table) => [
     index("sample_projectId_idx").on(table.projectId),
+    index("sample_folderId_idx").on(table.folderId),
     index("sample_workflowId_idx").on(table.workflowId),
     uniqueIndex("sample_externalId_projectId_idx").on(
       table.externalId,
@@ -1537,6 +1643,11 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
     fields: [invitation.inviterId],
     references: [user.id],
   }),
+  /** The research this invitation is into, when it is not a laboratory-wide one. */
+  research: one(project, {
+    fields: [invitation.projectId],
+    references: [project.id],
+  }),
 }));
 
 export const projectRelations = relations(project, ({ one, many }) => ({
@@ -1642,10 +1753,30 @@ export const workflowRelations = relations(workflow, ({ one, many }) => ({
   samples: many(sample),
 }));
 
+export const sampleFolderRelations = relations(sampleFolder, ({ one, many }) => ({
+  project: one(project, {
+    fields: [sampleFolder.projectId],
+    references: [project.id],
+  }),
+  organization: one(organization, {
+    fields: [sampleFolder.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [sampleFolder.createdBy],
+    references: [user.id],
+  }),
+  samples: many(sample),
+}));
+
 export const sampleRelations = relations(sample, ({ one, many }) => ({
   project: one(project, {
     fields: [sample.projectId],
     references: [project.id],
+  }),
+  folder: one(sampleFolder, {
+    fields: [sample.folderId],
+    references: [sampleFolder.id],
   }),
   workflow: one(workflow, {
     fields: [sample.workflowId],

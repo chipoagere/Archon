@@ -38,8 +38,16 @@ export const MemberRole = {
   OWNER: "owner",
   ADMIN: "admin",
   MEMBER: "member",
+  /**
+   * Here for named researches only — see the `role` column on `member` in
+   * src/lib/db/schema.ts, and `isResearchScoped` in src/lib/auth/access.ts.
+   */
+  COLLABORATOR: "collaborator",
 } as const;
 export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole];
+
+/** What somebody may do on one research. */
+export type ResearchRole = "lead" | "contributor" | "viewer";
 
 export type InvitationStatus = "pending" | "accepted" | "expired";
 

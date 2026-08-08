@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getOrganizationTemplates } from "@/src/lib/db/queries/protocol-templates";
@@ -11,9 +11,10 @@ export default async function ProtocolsPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  // Verifies membership of this organization, not merely that the caller is
-  // signed in. Authorization must not depend on the layout above this page.
-  await guardOrg(orgSlug);
+  // The protocol library belongs to the laboratory, not to any one study, so
+  // somebody here on a single research does not get it. They run protocols from
+  // inside their own research instead.
+  await guardLabWide(orgSlug);
 
   const organization = await getOrganizationBySlug(orgSlug);
   if (!organization) notFound();

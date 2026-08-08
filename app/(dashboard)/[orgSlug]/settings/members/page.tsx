@@ -6,7 +6,7 @@ import { getInvitationsByOrg } from "@/src/lib/db/queries/invitations";
 import { MembersTable } from "@/src/components/settings/members-table";
 import { InviteMemberDialog } from "@/src/components/settings/invite-member-dialog";
 import { PendingInvitationsList } from "@/src/components/settings/pending-invitations";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { Metadata } from "next";
 
 export async function generateMetadata({
@@ -31,7 +31,7 @@ export default async function MembersPage({
   const { orgSlug } = await params;
 
   // Verifies membership of this organization rather than relying on the layout.
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
 
   const organization = await getOrganizationBySlug(orgSlug);
   if (!organization) {

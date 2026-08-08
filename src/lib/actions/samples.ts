@@ -25,6 +25,7 @@ export async function createSampleAction(data: {
   externalId: string;
   projectId: string;
   workflowId: string;
+  folderId?: string | null;
   assignedTo?: string | null;
   metadata?: Record<string, unknown>;
   orgSlug: string;
@@ -36,6 +37,7 @@ export async function createSampleAction(data: {
     externalId: data.externalId,
     projectId: data.projectId,
     workflowId: data.workflowId,
+    folderId: data.folderId ?? null,
     assignedTo: data.assignedTo,
     metadata: data.metadata,
   });
@@ -58,6 +60,7 @@ export async function createSampleAction(data: {
       externalId: validated.data.externalId,
       projectId: validated.data.projectId,
       workflowId: validated.data.workflowId,
+      folderId: validated.data.folderId ?? null,
       currentStage: firstStage.key,
       status: "IN_PROGRESS",
       metadata: validated.data.metadata || {},
@@ -274,6 +277,7 @@ export async function advanceSampleAction(
 export async function bulkCreateSamplesAction(data: {
   projectId: string;
   workflowId: string;
+  folderId?: string | null;
   externalIds: string[];
   orgSlug: string;
 }) {
@@ -283,6 +287,7 @@ export async function bulkCreateSamplesAction(data: {
   const validated = bulkCreateSamplesSchema.safeParse({
     projectId: data.projectId,
     workflowId: data.workflowId,
+    folderId: data.folderId ?? null,
     externalIds: data.externalIds,
   });
 
@@ -309,6 +314,7 @@ export async function bulkCreateSamplesAction(data: {
           externalId,
           projectId: validated.data.projectId,
           workflowId: validated.data.workflowId,
+          folderId: validated.data.folderId ?? null,
           currentStage: firstStage.key,
           status: "IN_PROGRESS",
           metadata: {},

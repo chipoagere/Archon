@@ -1,4 +1,4 @@
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { ConnectedSystemsDocs } from "@/src/components/compliance/connected-systems-docs";
 import type { Metadata } from "next";
 
@@ -14,7 +14,7 @@ export default async function ConnectedSystemsAboutPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  await guardOrg(orgSlug);
+  await guardLabWide(orgSlug);
 
   return <ConnectedSystemsDocs orgSlug={orgSlug} />;
 }

@@ -47,6 +47,11 @@ interface Option {
   label: string;
 }
 
+/** A sample folder, tagged with the research it belongs to. */
+interface FolderOption extends Option {
+  projectId: string;
+}
+
 /**
  * Builds a dataset from Archon's own records.
  *
@@ -68,6 +73,7 @@ export function DatasetBuilder({
   const [sources, setSources] = React.useState<DatasetSourceDescriptor[]>([]);
   const [projects, setProjects] = React.useState<Option[]>([]);
   const [workflows, setWorkflows] = React.useState<Option[]>([]);
+  const [sampleFolders, setSampleFolders] = React.useState<FolderOption[]>([]);
   const [loadingSources, setLoadingSources] = React.useState(true);
 
   const [sourceId, setSourceId] = React.useState<string>("");
@@ -100,6 +106,7 @@ export function DatasetBuilder({
         setSources(result.data.sources);
         setProjects(result.data.projects);
         setWorkflows(result.data.workflows);
+        setSampleFolders(result.data.sampleFolders ?? []);
         if (!sourceId && result.data.sources.length > 0) {
           setSourceId(result.data.sources[0].id);
         }
@@ -178,6 +185,12 @@ export function DatasetBuilder({
       } else {
         next[key] = value;
       }
+      // Folders belong to one research, so changing the research invalidates
+      // any folder already chosen. Silently keeping it would produce an
+      // extraction filtered on a folder from a different study — which matches
+      // nothing, and looks like the data is missing rather than the filter
+      // being wrong.
+      if (key === "projectId") delete next.folderId;
       return next;
     });
   };
@@ -312,6 +325,7 @@ export function DatasetBuilder({
                         filters={filters}
                         projects={projects}
                         workflows={workflows}
+                        sampleFolders={sampleFolders}
                         onChange={setFilter}
                       />
                     ))}
@@ -547,12 +561,14 @@ function FilterControl({
   filters,
   projects,
   workflows,
+  sampleFolders,
   onChange,
 }: {
   filter: DatasetSourceDescriptor["filters"][number];
   filters: DatasetFilters;
   projects: Option[];
   workflows: Option[];
+  sampleFolders: FolderOption[];
   onChange: (key: string, value: unknown) => void;
 }) {
   if (filter.type === "date-range") {
@@ -589,6 +605,50 @@ function FilterControl({
         />
         <span className="text-xs">{filter.label}</span>
       </label>
+    );
+  }
+
+  const chosenProject = (filters.projectId as string | undefined) ?? "";
+
+  // Only the folders in the chosen research. Two studies may both have a
+  // "Blood" folder and they are not the same folder, so offering them
+  // unqualified would be a guess.
+  const foldersHere = chosenProject
+    ? sampleFolders.filter((f) => f.projectId === chosenProject)
+    : [];
+
+  if (filter.type === "sample-folder") {
+    const value = (filters.folderId as string) ?? "";
+    const disabled = !chosenProject || foldersHere.length === 0;
+
+    return (
+      <div className="space-y-1.5">
+        <Label className="text-xs">{filter.label}</Label>
+        <Select
+          value={value || "__all__"}
+          onValueChange={(v) => onChange("folderId", v === "__all__" ? "" : v)}
+          disabled={disabled}
+        >
+          <SelectTrigger className="h-8 text-xs">
+            <SelectValue placeholder="Any folder" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Any folder</SelectItem>
+            {foldersHere.map((o) => (
+              <SelectItem key={o.value} value={o.value}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-[11px] text-muted-foreground">
+          {!chosenProject
+            ? "Choose a research above to filter by one of its sample folders."
+            : foldersHere.length === 0
+              ? "This research has no sample folders yet."
+              : (filter.description ?? "Restrict to samples filed in one folder.")}
+        </p>
+      </div>
     );
   }
 

@@ -1,17 +1,36 @@
 import { db } from "..";
 import { sample, sampleStage } from "../schema";
-import { eq, desc, and, ilike, or } from "drizzle-orm";
+import { eq, desc, and, ilike, or, isNull } from "drizzle-orm";
 import { NewSample, NewSampleStage } from "@/src/types";
 
-export async function getProjectSamples(projectId: string) {
+/**
+ * Every sample in a research, or only those in one folder.
+ *
+ * `folderId` is a three-state argument on purpose: `undefined` means "do not
+ * filter", `null` means "the unfiled ones", and a string means that folder.
+ * Collapsing the first two would make it impossible to ask for the samples that
+ * still need filing, which is the question a laboratory adopting folders asks
+ * most.
+ */
+export async function getProjectSamples(
+  projectId: string,
+  folderId?: string | null,
+) {
   return await db.query.sample.findMany({
-    where: eq(sample.projectId, projectId),
+    where:
+      folderId === undefined
+        ? eq(sample.projectId, projectId)
+        : and(
+            eq(sample.projectId, projectId),
+            folderId === null ? isNull(sample.folderId) : eq(sample.folderId, folderId),
+          ),
     orderBy: desc(sample.updatedAt),
     with: {
       workflow: true,
       creator: true,
       assignee: true,
       stages: true,
+      folder: true,
     },
   });
 }

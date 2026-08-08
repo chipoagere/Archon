@@ -4,6 +4,9 @@ export const createSampleSchema = z.object({
   externalId: z.string().min(1, "External ID is required").max(100),
   projectId: z.string().uuid(),
   workflowId: z.string().uuid(),
+  // Which folder it is filed in — "Blood", "Tissue". Null or absent means
+  // unfiled, which stays a legitimate state for a lab that does not use them.
+  folderId: z.string().uuid().optional().nullable(),
   assignedTo: z.string().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
@@ -49,6 +52,7 @@ export type CreateWorkflowSchema = z.infer<typeof createWorkflowSchema>;
 export const bulkCreateSamplesSchema = z.object({
   projectId: z.string().uuid(),
   workflowId: z.string().uuid(),
+  folderId: z.string().uuid().optional().nullable(),
   externalIds: z.array(z.string().min(1)).min(1, "At least one ID is required"),
 });
 

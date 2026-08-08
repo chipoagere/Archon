@@ -2,9 +2,12 @@ import { notFound, redirect } from "next/navigation";
 import {
   AccessError,
   hasEntitlement,
+  isResearchScoped,
   requireOrgAccess,
+  requireResearchAccess,
   requireResourceAccess,
   type OrgContext,
+  type ResearchContext,
   type ResourceKind,
 } from "./access";
 import type { Feature } from "@/src/lib/licence/types";
@@ -65,11 +68,42 @@ export async function guardResource(
 /** Require membership and one of the given roles. */
 export async function guardRole(
   orgSlug: string,
-  ...roles: Array<"owner" | "admin" | "member">
+  ...roles: Array<"owner" | "admin" | "member" | "collaborator">
 ): Promise<OrgContext> {
   const ctx = await guardOrg(orgSlug);
   if (!roles.includes(ctx.role)) notFound();
   return ctx;
+}
+
+/**
+ * Require standing in the laboratory itself, not merely in one of its studies.
+ *
+ * Every page that shows something belonging to the institution — the stock
+ * ledger, the equipment register, the audit trail, the accreditation file, the
+ * member list, the settings — guards with this rather than `guardOrg`. A
+ * collaborator reaching one is sent to their own research list, not shown a
+ * 404: they have not found a broken link, they have wandered somewhere that was
+ * never theirs, and the useful thing to do is put them back where their work is.
+ */
+export async function guardLabWide(orgSlug: string): Promise<OrgContext> {
+  const ctx = await guardOrg(orgSlug);
+  if (isResearchScoped(ctx)) redirect(`/${orgSlug}/projects`);
+  return ctx;
+}
+
+/**
+ * Require membership of one research — the guard for anything filed under a
+ * study rather than under the laboratory.
+ */
+export async function guardResearch(
+  orgSlug: string,
+  researchId: string,
+): Promise<ResearchContext> {
+  try {
+    return await requireResearchAccess(orgSlug, researchId);
+  } catch (error) {
+    handle(error);
+  }
 }
 
 /**
@@ -80,11 +114,16 @@ export async function guardRole(
  * missing — a paywall should show the customer what they would get, not a 404.
  * The page renders a locked state instead. The underlying data actions are
  * separately gated, so nothing sensitive is loaded for an unlicensed caller.
+ *
+ * Standing is a different matter from licensing, and is still enforced: every
+ * capability gated this way — accreditation, quality, trail integrity — is the
+ * laboratory's own record, so a collaborator is sent away rather than shown a
+ * paywall for something that would not be theirs even if it were paid for.
  */
 export async function guardFeature(
   orgSlug: string,
   feature: Feature,
 ): Promise<{ ctx: OrgContext; entitled: boolean }> {
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
   return { ctx, entitled: hasEntitlement(ctx, feature) };
 }

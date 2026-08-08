@@ -3,12 +3,10 @@ import { getSession } from "@/src/lib/auth/get-session";
 import { db } from "@/src/lib/db";
 import { attachment, notebook } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { unlink } from "fs/promises";
-import path from "path";
 import { getMember } from "@/src/lib/db/queries/members";
 import { resolveResourceOrg } from "@/src/lib/auth/access";
 import { logAuditEvent } from "@/src/lib/actions/audit";
-import { env } from "@/src/lib/env";
+import { deleteObject } from "@/src/lib/storage";
 
 export async function DELETE(
   req: NextRequest,
@@ -54,15 +52,7 @@ export async function DELETE(
   // download route, whereas an orphaned row would 404 confusingly in the UI.
   await db.delete(attachment).where(eq(attachment.id, id));
 
-  const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR);
-  const filePath = path.resolve(uploadRoot, att.storagePath);
-  if (filePath.startsWith(uploadRoot + path.sep)) {
-    try {
-      await unlink(filePath);
-    } catch {
-      // Already gone — the record is what matters.
-    }
-  }
+  await deleteObject(att.storagePath);
 
   await logAuditEvent({
     action: "DELETE",

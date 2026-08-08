@@ -1,9 +1,11 @@
+import { redirect } from "next/navigation";
 import { getProjects } from "@/src/lib/db/queries/projects";
 import { getRecentNotebooksByOrg } from "@/src/lib/db/queries/notebooks";
 import { getActivityChartData } from "@/src/lib/db/queries/audit";
 import { DashboardView } from "@/src/components/dashboard/dashboard-view";
 import { GettingStarted } from "@/src/components/onboarding/getting-started";
 import { guardOrg } from "@/src/lib/auth/page-guard";
+import { getVisibleResearchIds, isResearchScoped } from "@/src/lib/auth/access";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { getOnboardingGuideAction } from "@/src/lib/actions/onboarding-guide";
 
@@ -14,6 +16,18 @@ export default async function DashboardPage({
 }) {
   const { orgSlug } = await params;
   const ctx = await guardOrg(orgSlug);
+
+  /**
+   * This dashboard is a view of the laboratory — its recent entries across
+   * every study, its activity chart drawn from the audit trail. None of that is
+   * a collaborator's to see, so they are sent to their work instead: straight
+   * into the research when there is only one, which is the common case and
+   * makes signing in land them exactly where they are needed.
+   */
+  if (isResearchScoped(ctx)) {
+    const mine = (await getVisibleResearchIds(ctx)) ?? [];
+    redirect(mine.length === 1 ? `/${orgSlug}/projects/${mine[0]}` : `/${orgSlug}/projects`);
+  }
 
   await logAuditEvent({
     action: "VIEW",

@@ -14,6 +14,7 @@ import {
   IconDownload,
   IconSettings,
   IconDatabase,
+  IconFolderOff,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,11 +27,18 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { deleteSampleAction } from "@/src/lib/actions/samples";
+import { moveSamplesToFolderAction } from "@/src/lib/actions/sample-folders";
+import {
+  SampleFolderRail,
+  type FolderSelection,
+  type SampleFolderSummary,
+} from "./sample-folder-rail";
 import { SampleStageBadge } from "./sample-stage-badge";
 import { CreateSampleDialog } from "./create-sample-dialog";
 import { SampleImportDialog } from "./sample-import-dialog";
@@ -43,6 +51,7 @@ type SampleWithRelations = Sample & {
   creator: User | null;
   assignee: User | null;
   stages: SampleStage[];
+  folder?: { id: string; name: string; color: string } | null;
 };
 
 function HeaderActions({
@@ -50,11 +59,15 @@ function HeaderActions({
   workflows,
   orgSlug,
   orgMembers,
+  folders,
+  activeFolderId,
 }: {
   projectId: string;
   workflows: Workflow[];
   orgSlug: string;
   orgMembers: OrgMember[];
+  folders: SampleFolderSummary[];
+  activeFolderId: string | null;
 }) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -77,7 +90,17 @@ function HeaderActions({
           Import
         </Button>
       </SampleImportDialog>
-      <CreateSampleDialog projectId={projectId} workflows={workflows} orgSlug={orgSlug} orgMembers={orgMembers}>
+      {/* The folder currently being viewed is passed through as the default, so
+          registering a sample while looking at "Blood" files it in Blood rather
+          than making the person choose the same thing again. */}
+      <CreateSampleDialog
+        projectId={projectId}
+        workflows={workflows}
+        orgSlug={orgSlug}
+        orgMembers={orgMembers}
+        folders={folders}
+        defaultFolderId={activeFolderId}
+      >
         <Button size="sm" className="h-9 gap-2">
           <IconPlus className="h-4 w-4" />
           New Sample
@@ -96,6 +119,9 @@ export function SampleListView({
   orgSlug,
   orgMembers = [],
   organizationId,
+  folders = [],
+  unfiledCount = 0,
+  canManageFolders = true,
 }: {
   samples: SampleWithRelations[];
   workflows: Workflow[];
@@ -104,6 +130,9 @@ export function SampleListView({
   orgSlug: string;
   orgMembers?: OrgMember[];
   organizationId: string;
+  folders?: SampleFolderSummary[];
+  unfiledCount?: number;
+  canManageFolders?: boolean;
 }) {
   const [samples, setSamples] = React.useState(initialSamples);
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -112,6 +141,8 @@ export function SampleListView({
     setSamples(initialSamples);
   }, [initialSamples]);
   const [stageFilter, setStageFilter] = React.useState<string>("all");
+  const [folderFilter, setFolderFilter] = React.useState<FolderSelection>("all");
+  const [movingId, setMovingId] = React.useState<string | null>(null);
 
   const handleExportCSV = () => {
     const rows = filteredSamples.map((s) => {
@@ -171,8 +202,45 @@ export function SampleListView({
     if (stageFilter !== "all") {
       result = result.filter((s) => s.currentStage === stageFilter);
     }
+    // Filtered here rather than re-fetched, so switching folders is instant and
+    // does not discard the search term or stage the person already set.
+    if (folderFilter === "unfiled") {
+      result = result.filter((s) => !s.folderId);
+    } else if (folderFilter !== "all") {
+      result = result.filter((s) => s.folderId === folderFilter);
+    }
     return result;
-  }, [samples, searchTerm, stageFilter]);
+  }, [samples, searchTerm, stageFilter, folderFilter]);
+
+  const handleMoveToFolder = async (sampleId: string, folderId: string | null) => {
+    setMovingId(sampleId);
+    try {
+      const res = await moveSamplesToFolderAction(orgSlug, projectId, [sampleId], folderId);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      const target = folders.find((f) => f.id === folderId) ?? null;
+      // Updated in place rather than reloaded: the person is mid-triage, and a
+      // refresh would throw away their search and folder selection.
+      setSamples((prev) =>
+        prev.map((s) =>
+          s.id === sampleId
+            ? {
+                ...s,
+                folderId,
+                folder: target
+                  ? { id: target.id, name: target.name, color: target.color }
+                  : null,
+              }
+            : s,
+        ),
+      );
+      toast.success(target ? `Filed in ${target.name}.` : "Unfiled.");
+    } finally {
+      setMovingId(null);
+    }
+  };
 
   const handleDelete = async (sampleId: string) => {
     const result = await deleteSampleAction(sampleId, orgSlug);
@@ -211,6 +279,24 @@ export function SampleListView({
           status={row.original.status}
         />
       ),
+    },
+    {
+      id: "folder",
+      header: "Folder",
+      cell: ({ row }) => {
+        const folder = row.original.folder;
+        return folder ? (
+          <div className="flex items-center gap-1.5 text-sm">
+            <span
+              className="h-2.5 w-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: folder.color }}
+            />
+            <span>{folder.name}</span>
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">Unfiled</span>
+        );
+      },
     },
     {
       id: "assignedTo",
@@ -257,6 +343,38 @@ export function SampleListView({
                   View Details
                 </Link>
               </DropdownMenuItem>
+
+              {canManageFolders && folders.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                    File in folder
+                  </DropdownMenuLabel>
+                  {folders.map((f) => (
+                    <DropdownMenuItem
+                      key={f.id}
+                      disabled={movingId === row.original.id || row.original.folderId === f.id}
+                      onClick={() => handleMoveToFolder(row.original.id, f.id)}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full mr-2 shrink-0"
+                        style={{ backgroundColor: f.color }}
+                      />
+                      {f.name}
+                    </DropdownMenuItem>
+                  ))}
+                  {row.original.folderId && (
+                    <DropdownMenuItem
+                      disabled={movingId === row.original.id}
+                      onClick={() => handleMoveToFolder(row.original.id, null)}
+                    >
+                      <IconFolderOff className="h-4 w-4 mr-2" />
+                      Remove from folder
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive"
@@ -279,6 +397,10 @@ export function SampleListView({
         workflows={workflows}
         orgSlug={orgSlug}
         orgMembers={orgMembers}
+        folders={folders}
+        activeFolderId={
+          folderFilter === "all" || folderFilter === "unfiled" ? null : folderFilter
+        }
       />
 
       <div className="space-y-1">
@@ -287,6 +409,19 @@ export function SampleListView({
           Track samples through the {projectName} pipeline.
         </p>
       </div>
+
+      {/* What kind of specimen — asked before "which stage", because it is the
+          coarser cut and the one that decides whose work a sample even is. */}
+      <SampleFolderRail
+        orgSlug={orgSlug}
+        researchId={projectId}
+        folders={folders}
+        unfiledCount={unfiledCount}
+        totalCount={samples.length}
+        selected={folderFilter}
+        onSelect={setFolderFilter}
+        canManage={canManageFolders}
+      />
 
       {/* Stage summary cards */}
       <div className="flex flex-wrap gap-2">

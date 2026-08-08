@@ -44,7 +44,18 @@ import { hasPermission } from "@/src/lib/permissions/check";
 import { getEntitlements, minimumTierFor } from "@/src/lib/licence/entitlements";
 import type { Entitlements, Feature } from "@/src/lib/licence/types";
 
-export type OrgRole = "owner" | "admin" | "member";
+/**
+ * Standing in the laboratory.
+ *
+ * `collaborator` is the odd one out: it is not a smaller `member`, it is a
+ * different shape of access. The first three see the laboratory and are then
+ * restricted within it; a collaborator sees no laboratory at all, only the
+ * researches they have been named on. See `isResearchScoped`.
+ */
+export type OrgRole = "owner" | "admin" | "member" | "collaborator";
+
+/** The three that carry standing in the laboratory itself. */
+export const LAB_WIDE_ROLES: readonly OrgRole[] = ["owner", "admin", "member"];
 
 export class AccessError extends Error {
   constructor(
@@ -165,6 +176,70 @@ export function requireRole(ctx: OrgContext, ...roles: OrgRole[]): void {
 
 export function isAdmin(ctx: OrgContext): boolean {
   return ctx.role === "owner" || ctx.role === "admin";
+}
+
+/**
+ * True when this person is in the laboratory only through named researches.
+ *
+ * Everything that is the laboratory's rather than a study's — the stock ledger,
+ * the equipment register, the audit trail, the accreditation file, the member
+ * list, the settings — is closed to them. Not hidden: closed. The navigation
+ * omits it *and* the guards refuse it, because a link that is merely absent is
+ * still a link somebody can type.
+ */
+export function isResearchScoped(ctx: OrgContext): boolean {
+  return ctx.role === "collaborator";
+}
+
+/** True when this person has standing in the laboratory itself. */
+export function isLabWide(ctx: OrgContext): boolean {
+  return !isResearchScoped(ctx);
+}
+
+/** Refuse a caller who is only here for their own studies. */
+export function requireLabWide(ctx: OrgContext): void {
+  if (isResearchScoped(ctx)) {
+    throw new AccessError(
+      "This is part of the laboratory's own record. Your access is to the research you were invited to.",
+      "FORBIDDEN",
+    );
+  }
+}
+
+/**
+ * Which researches this person may see, or `null` for "all of them".
+ *
+ * `null` rather than the full list of ids on purpose: a lab-wide caller's
+ * queries should not carry a WHERE clause enumerating every research in the
+ * building, and the null forces callers to handle the unrestricted case
+ * explicitly instead of silently truncating at whatever the list happened to
+ * contain when it was fetched.
+ */
+export const getVisibleResearchIds = cache(async function getVisibleResearchIds(
+  ctx: OrgContext,
+): Promise<string[] | null> {
+  if (isLabWide(ctx)) return null;
+
+  const rows = await db
+    .select({ projectId: researchMember.projectId })
+    .from(researchMember)
+    .innerJoin(project, eq(researchMember.projectId, project.id))
+    .where(
+      and(
+        eq(researchMember.userId, ctx.userId),
+        // A research id from a laboratory this person also collaborates with
+        // must not widen what they can see in *this* one.
+        eq(project.organizationId, ctx.organizationId),
+      ),
+    );
+
+  return rows.map((r) => r.projectId);
+});
+
+/** Whether this person may open one particular research. */
+export async function canSeeResearch(ctx: OrgContext, researchId: string): Promise<boolean> {
+  const visible = await getVisibleResearchIds(ctx);
+  return visible === null || visible.includes(researchId);
 }
 
 export function can(ctx: OrgContext, key: keyof MemberPermissionSet): boolean {
@@ -356,8 +431,11 @@ export type ResourceKind =
   | "workflow";
 
 /**
- * Resolve which organization owns a given resource, following the ownership
- * chain where the resource does not carry `organizationId` directly.
+ * Where a resource sits: which laboratory owns it, and which research it is
+ * filed under.
+ *
+ * The ownership chain is followed where the resource does not carry
+ * `organizationId` directly:
  *
  *   notebook          → project → organization
  *   sample            → project → organization
@@ -366,96 +444,107 @@ export type ResourceKind =
  *   sampleAttachment  → sampleStage → sample → project → organization
  *   protocolExecution → project → organization
  *
+ * A `researchId` of `null` means the resource belongs to the laboratory rather
+ * than to any one study — the stock ledger, the equipment register, an SOP.
+ * That distinction is what lets a collaborator be admitted to their study's
+ * records and refused the institution's.
+ *
  * Returns `null` when the resource does not exist.
  */
-export async function resolveResourceOrg(
+export async function resolveResourceScope(
   kind: ResourceKind,
   id: string,
-): Promise<string | null> {
+): Promise<{ orgId: string; researchId: string | null } | null> {
   if (!id) return null;
+
+  const filed = (row: { orgId: string; researchId: string } | undefined) =>
+    row ? { orgId: row.orgId, researchId: row.researchId } : null;
+
+  const labWide = (row: { orgId: string } | undefined) =>
+    row ? { orgId: row.orgId, researchId: null } : null;
 
   switch (kind) {
     case "project": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(project)
         .where(eq(project.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "notebook": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(notebook)
         .innerJoin(project, eq(notebook.projectId, project.id))
         .where(eq(notebook.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "sample": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(sample)
         .innerJoin(project, eq(sample.projectId, project.id))
         .where(eq(sample.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "sampleStage": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(sampleStage)
         .innerJoin(sample, eq(sampleStage.sampleId, sample.id))
         .innerJoin(project, eq(sample.projectId, project.id))
         .where(eq(sampleStage.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "attachment": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(attachment)
         .innerJoin(notebook, eq(attachment.notebookId, notebook.id))
         .innerJoin(project, eq(notebook.projectId, project.id))
         .where(eq(attachment.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "sampleAttachment": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(sampleAttachment)
         .innerJoin(sampleStage, eq(sampleAttachment.sampleStageId, sampleStage.id))
         .innerJoin(sample, eq(sampleStage.sampleId, sample.id))
         .innerJoin(project, eq(sample.projectId, project.id))
         .where(eq(sampleAttachment.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
     case "protocolExecution": {
       const [r] = await db
-        .select({ orgId: project.organizationId })
+        .select({ orgId: project.organizationId, researchId: project.id })
         .from(protocolExecution)
         .innerJoin(project, eq(protocolExecution.projectId, project.id))
         .where(eq(protocolExecution.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return filed(r);
     }
 
-    // Resources that carry organizationId directly.
+    // Resources that belong to the laboratory rather than to one research.
     case "protocolTemplate": {
       const [r] = await db
         .select({ orgId: protocolTemplate.organizationId })
         .from(protocolTemplate)
         .where(eq(protocolTemplate.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "sop": {
       const [r] = await db
@@ -463,7 +552,7 @@ export async function resolveResourceOrg(
         .from(sop)
         .where(eq(sop.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "dataset": {
       const [r] = await db
@@ -471,7 +560,7 @@ export async function resolveResourceOrg(
         .from(dataSet)
         .where(eq(dataSet.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "equipment": {
       const [r] = await db
@@ -479,7 +568,7 @@ export async function resolveResourceOrg(
         .from(equipment)
         .where(eq(equipment.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "stockItem": {
       const [r] = await db
@@ -487,7 +576,7 @@ export async function resolveResourceOrg(
         .from(stockItem)
         .where(eq(stockItem.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "supplier": {
       const [r] = await db
@@ -495,7 +584,7 @@ export async function resolveResourceOrg(
         .from(supplier)
         .where(eq(supplier.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "storageUnit": {
       const [r] = await db
@@ -503,7 +592,7 @@ export async function resolveResourceOrg(
         .from(storageUnit)
         .where(eq(storageUnit.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "monitorEnvironment": {
       const [r] = await db
@@ -511,7 +600,7 @@ export async function resolveResourceOrg(
         .from(monitorEnvironment)
         .where(eq(monitorEnvironment.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
     case "workflow": {
       const [r] = await db
@@ -519,7 +608,7 @@ export async function resolveResourceOrg(
         .from(workflow)
         .where(eq(workflow.id, id))
         .limit(1);
-      return r?.orgId ?? null;
+      return labWide(r);
     }
 
     default: {
@@ -529,15 +618,32 @@ export async function resolveResourceOrg(
   }
 }
 
+/** Which organization owns a resource. `null` when it does not exist. */
+export async function resolveResourceOrg(
+  kind: ResourceKind,
+  id: string,
+): Promise<string | null> {
+  const scope = await resolveResourceScope(kind, id);
+  return scope?.orgId ?? null;
+}
+
 /**
  * The primary guard. Verifies in one call that:
  *   - the caller is signed in,
  *   - the caller is a member of `orgSlug`,
  *   - the resource exists,
- *   - and the resource belongs to that same organization.
+ *   - the resource belongs to that same organization,
+ *   - and, for a caller who is only here for named researches, that the
+ *     resource is filed under one of them.
  *
- * A resource belonging to another tenant is reported as NOT_FOUND rather than
- * FORBIDDEN, so the API does not confirm the existence of other tenants' IDs.
+ * That last step is what makes a collaborator's boundary real. Without it the
+ * boundary would exist only in the navigation, and a study technician could
+ * read a neighbouring study's notebooks by pasting an id — precisely the leak
+ * the separate access list was introduced to prevent.
+ *
+ * A resource belonging to another tenant — or to a research the caller is not
+ * on — is reported as NOT_FOUND rather than FORBIDDEN, so the API does not
+ * confirm the existence of ids the caller has no business knowing about.
  */
 export async function requireResourceAccess(
   kind: ResourceKind,
@@ -545,10 +651,18 @@ export async function requireResourceAccess(
   orgSlug: string,
 ): Promise<OrgContext> {
   const ctx = await requireOrgAccess(orgSlug);
-  const ownerOrgId = await resolveResourceOrg(kind, resourceId);
+  const scope = await resolveResourceScope(kind, resourceId);
 
-  if (ownerOrgId === null || ownerOrgId !== ctx.organizationId) {
+  if (scope === null || scope.orgId !== ctx.organizationId) {
     throw new AccessError(`${kind} not found`, "NOT_FOUND");
+  }
+
+  if (isResearchScoped(ctx)) {
+    // Laboratory-wide resources have no research to be a member of, so there is
+    // no membership that could admit a collaborator to them.
+    if (scope.researchId === null || !(await canSeeResearch(ctx, scope.researchId))) {
+      throw new AccessError(`${kind} not found`, "NOT_FOUND");
+    }
   }
 
   return ctx;

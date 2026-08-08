@@ -50,7 +50,12 @@ export default async function InvitePage({
               inviteId={inviteId}
               orgName={invite.organization.name}
               orgSlug={invite.organization.slug}
-              role={invite.role ?? "member"}
+              researchName={invite.research?.name ?? null}
+              researchId={invite.research?.id ?? null}
+              // For a research invitation the role that means something to the
+              // recipient is the one they will hold on the study, not the
+              // `collaborator` standing it grants them in the laboratory.
+              role={invite.researchRole ?? invite.role ?? "member"}
               inviterName={invite.inviter?.name ?? "A team member"}
               invitedEmail={invite.email}
               isLoggedIn={!!session}

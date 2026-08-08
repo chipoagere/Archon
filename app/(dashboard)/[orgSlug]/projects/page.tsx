@@ -26,6 +26,7 @@ export default async function ResearchesPage({
       archived={data.archived}
       capacity={data.capacity}
       isLabAdmin={data.isLabAdmin}
+      isResearchOnly={data.isResearchOnly}
     />
   );
 }

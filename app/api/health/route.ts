@@ -208,6 +208,45 @@ async function probeAuth(requestOrigin: string): Promise<Probe & { trustedOrigin
   }
 }
 
+/**
+ * Can this deployment actually store a file?
+ *
+ * Worth its own check because the failure is invisible until somebody tries to
+ * save real work. On Vercel the filesystem is read-only outside /tmp, so a
+ * deployment with no blob token serves every page correctly and then refuses
+ * the first attachment or dataset export — which reads as a bug in the feature
+ * rather than as the configuration gap it is.
+ */
+function probeStorage(): { ok: boolean; backend: string; detail: string } {
+  const onVercel = !!process.env.VERCEL;
+  const hasBlob = !!process.env.BLOB_READ_WRITE_TOKEN;
+
+  if (hasBlob) {
+    return {
+      ok: true,
+      backend: "blob",
+      detail: "Files are stored in Vercel Blob (private; served through /api/files).",
+    };
+  }
+
+  if (onVercel) {
+    return {
+      ok: false,
+      backend: "filesystem",
+      detail:
+        "No BLOB_READ_WRITE_TOKEN, so files would be written to the local filesystem — " +
+        "which is read-only on Vercel. Attachments and dataset exports will fail on save. " +
+        "Add the Vercel Blob integration to this project and redeploy.",
+    };
+  }
+
+  return {
+    ok: true,
+    backend: "filesystem",
+    detail: `Files are stored on this host under ${process.env.UPLOAD_DIR ?? "./uploads"}.`,
+  };
+}
+
 export async function GET(request: NextRequest) {
   // Behind Vercel's proxy the request URL is the internal one; the forwarded
   // headers carry the host the browser actually used, which is what Better-Auth
@@ -224,11 +263,14 @@ export async function GET(request: NextRequest) {
     probeAuth(requestOrigin),
   ]);
 
+  const storage = probeStorage();
+
   const checks = {
     environment: envProbe,
     database: database.connection,
     schema: database.schema,
     origin: { ok: authProbe.ok, detail: authProbe.detail },
+    storage: { ok: storage.ok, detail: storage.detail },
   };
 
   const healthy = Object.values(checks).every((check) => check.ok);
@@ -244,7 +286,9 @@ export async function GET(request: NextRequest) {
         NEXT_PUBLIC_APP_URL: !!process.env.NEXT_PUBLIC_APP_URL,
         ENCRYPTION_KEY: !!process.env.ENCRYPTION_KEY,
         SMTP_HOST: !!process.env.SMTP_HOST,
+        BLOB_READ_WRITE_TOKEN: !!process.env.BLOB_READ_WRITE_TOKEN,
       },
+      storageBackend: storage.backend,
       platform: {
         vercel: !!process.env.VERCEL,
         vercelEnv: process.env.VERCEL_ENV ?? null,

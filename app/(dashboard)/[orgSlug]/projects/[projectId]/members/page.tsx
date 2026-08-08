@@ -38,7 +38,9 @@ export default async function ResearchMembersPage({
         researchName={data.researchName}
         members={data.members}
         available={data.available}
+        pending={data.pending}
         canManage={data.canManage}
+        canAppointLead={data.canAppointLead}
         isArchived={data.isArchived}
       />
     </div>

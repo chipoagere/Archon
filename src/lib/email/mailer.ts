@@ -122,13 +122,37 @@ export function invitationEmailHtml(opts: {
   role: string;
   inviteUrl: string;
   expiresAt: Date;
+  /**
+   * Set when the invitation is into one study rather than the laboratory.
+   *
+   * The distinction belongs in the email because it is the only place the
+   * recipient sees before deciding to accept, and the two are very different
+   * propositions: joining an institution, or joining one piece of work inside
+   * it. Somebody who accepts expecting the first and gets the second will
+   * assume the software is broken.
+   */
+  researchName?: string | null;
 }): { html: string; text: string } {
   const inviterName = escapeHtml(opts.inviterName);
   const orgName = escapeHtml(opts.orgName);
   const role = escapeHtml(opts.role);
   const inviteUrl = encodeURI(opts.inviteUrl);
-  const { expiresAt } = opts;
+  const { expiresAt, researchName } = opts;
   const expiry = expiresAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  const research = researchName ? escapeHtml(researchName) : null;
+
+  const heading = research ? "You've been invited to a research" : "You've been invited";
+
+  const lede = research
+    ? `<strong>${inviterName}</strong> has invited you to work on <strong>${research}</strong>, a research at <strong>${orgName}</strong>, as a <strong>${role}</strong>.`
+    : `<strong>${inviterName}</strong> has invited you to join <strong>${orgName}</strong> as a <strong>${role}</strong>.`;
+
+  const scopeNote = research
+    ? `<p style="color:#475569;margin:0 0 28px;font-size:14px;line-height:1.6;background:#f1f5f9;border-left:3px solid #cbd5e1;padding:12px 14px;border-radius:0 4px 4px 0;">
+                This gives you access to <strong>${research}</strong> only — its notebooks, samples and protocol runs. The rest of ${orgName}'s records stay private to its staff.
+              </p>`
+    : "";
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -136,7 +160,7 @@ export function invitationEmailHtml(opts: {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <title>You're invited to ${orgName}</title>
+  <title>You're invited to ${research ?? orgName}</title>
 </head>
 <body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f8fafc;padding:40px 20px;">
@@ -153,10 +177,11 @@ export function invitationEmailHtml(opts: {
           <!-- Body -->
           <tr>
             <td style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;padding:36px 32px;border-radius:0 0 8px 8px;">
-              <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">You've been invited</h2>
+              <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">${heading}</h2>
               <p style="color:#475569;margin:0 0 28px;font-size:15px;line-height:1.6;">
-                <strong>${inviterName}</strong> has invited you to join <strong>${orgName}</strong> as a <strong>${role}</strong>.
+                ${lede}
               </p>
+              ${scopeNote}
               <table cellpadding="0" cellspacing="0" role="presentation">
                 <tr>
                   <td style="border-radius:6px;background:#3b82f6;">
@@ -191,16 +216,30 @@ export function invitationEmailHtml(opts: {
 </body>
 </html>`;
 
-  const text = [
-    `You've been invited to join ${opts.orgName}`,
-    ``,
-    `${opts.inviterName} has invited you as a ${opts.role}.`,
-    ``,
-    `Accept here: ${opts.inviteUrl}`,
-    ``,
-    `This link expires on ${expiry}.`,
-    `If you did not expect this email, you can ignore it.`,
-  ].join("\n");
+  const text = (
+    researchName
+      ? [
+          `You've been invited to work on ${researchName}`,
+          ``,
+          `${opts.inviterName} has invited you to ${researchName}, a research at ${opts.orgName}, as a ${opts.role}.`,
+          ``,
+          `This gives you access to that research only — its notebooks, samples and`,
+          `protocol runs. The rest of ${opts.orgName}'s records stay private to its staff.`,
+        ]
+      : [
+          `You've been invited to join ${opts.orgName}`,
+          ``,
+          `${opts.inviterName} has invited you as a ${opts.role}.`,
+        ]
+  )
+    .concat([
+      ``,
+      `Accept here: ${opts.inviteUrl}`,
+      ``,
+      `This link expires on ${expiry}.`,
+      `If you did not expect this email, you can ignore it.`,
+    ])
+    .join("\n");
 
   return { html, text };
 }

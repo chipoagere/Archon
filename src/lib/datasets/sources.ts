@@ -46,7 +46,14 @@ export type DatasetSourceId =
 export interface DatasetFilterDefinition {
   key: string;
   label: string;
-  type: "project" | "workflow" | "date-range" | "select" | "text" | "boolean";
+  type:
+    | "project"
+    | "workflow"
+    | "sample-folder"
+    | "date-range"
+    | "select"
+    | "text"
+    | "boolean";
   description?: string;
   /** Static options; dynamic ones (projects, workflows) are supplied by the UI. */
   options?: { value: string; label: string }[];
@@ -63,6 +70,12 @@ export interface DatasetColumnDefinition {
 export interface DatasetFilters {
   projectId?: string;
   workflowId?: string;
+  /**
+   * A sample folder — "Blood", "Tissue". Folders belong to one research, so
+   * this is only meaningful alongside `projectId`; the UI enforces that by
+   * offering no folders until a research is chosen.
+   */
+  folderId?: string;
   from?: string;
   to?: string;
   status?: string;
@@ -107,6 +120,25 @@ const PROJECT_FILTER: DatasetFilterDefinition = {
   label: "Project",
   type: "project",
 };
+
+/**
+ * Cut the extraction down to one kind of specimen.
+ *
+ * This is the filter that makes "send me the blood results" a single action
+ * rather than an export followed by manual sifting in a spreadsheet — and the
+ * sifting is where the errors come from.
+ */
+const SAMPLE_FOLDER_FILTER: DatasetFilterDefinition = {
+  key: "folderId",
+  label: "Sample folder",
+  type: "sample-folder",
+  description: "Restrict to samples filed in one folder. Choose a research first.",
+};
+
+/** Narrow to one folder, when one was chosen. */
+function folderClause(filters: DatasetFilters): SQL[] {
+  return filters.folderId ? [eq(sample.folderId, filters.folderId)] : [];
+}
 
 function iso(value: Date | string | null | undefined): string | null {
   if (!value) return null;
@@ -173,6 +205,7 @@ const samplesSource: DatasetSource = {
   group: "Research",
   filters: [
     PROJECT_FILTER,
+    SAMPLE_FOLDER_FILTER,
     { key: "workflowId", label: "Workflow", type: "workflow" },
     {
       key: "status",
@@ -189,6 +222,7 @@ const samplesSource: DatasetSource = {
   columns: [
     { key: "externalId", label: "Sample ID", default: true },
     { key: "projectName", label: "Project", default: true },
+    { key: "folderName", label: "Folder", default: true },
     { key: "workflowName", label: "Workflow", default: true },
     { key: "currentStage", label: "Current stage", default: true },
     { key: "status", label: "Status", default: true },
@@ -207,12 +241,14 @@ const samplesSource: DatasetSource = {
     const clauses: SQL[] = [inArray(sample.projectId, projectIds)];
     if (filters.workflowId) clauses.push(eq(sample.workflowId, filters.workflowId));
     if (filters.status) clauses.push(eq(sample.status, filters.status as "IN_PROGRESS"));
+    clauses.push(...folderClause(filters));
     clauses.push(...dateBounds(sample.createdAt, filters));
 
     const rows = await db.query.sample.findMany({
       where: and(...clauses),
       with: {
         project: { columns: { name: true } },
+        folder: { columns: { name: true } },
         workflow: { columns: { name: true } },
         assignee: { columns: { name: true } },
         creator: { columns: { name: true } },
@@ -225,6 +261,7 @@ const samplesSource: DatasetSource = {
     return rows.map((r) => ({
       externalId: r.externalId,
       projectName: r.project?.name ?? null,
+      folderName: r.folder?.name ?? null,
       workflowName: r.workflow?.name ?? null,
       currentStage: r.currentStage,
       status: r.status,
@@ -253,6 +290,7 @@ const sampleStageDataSource: DatasetSource = {
   group: "Research",
   filters: [
     PROJECT_FILTER,
+    SAMPLE_FOLDER_FILTER,
     { key: "workflowId", label: "Workflow", type: "workflow" },
     {
       key: "status",
@@ -269,6 +307,7 @@ const sampleStageDataSource: DatasetSource = {
   columns: [
     { key: "externalId", label: "Sample ID", default: true },
     { key: "projectName", label: "Project", default: true },
+    { key: "folderName", label: "Folder", default: true },
     { key: "workflowName", label: "Workflow" },
     { key: "status", label: "Status", default: true },
     { key: "currentStage", label: "Current stage" },
@@ -312,12 +351,14 @@ const sampleStageDataSource: DatasetSource = {
     const clauses: SQL[] = [inArray(sample.projectId, projectIds)];
     if (filters.workflowId) clauses.push(eq(sample.workflowId, filters.workflowId));
     if (filters.status) clauses.push(eq(sample.status, filters.status as "IN_PROGRESS"));
+    clauses.push(...folderClause(filters));
     clauses.push(...dateBounds(sample.createdAt, filters));
 
     const rows = await db.query.sample.findMany({
       where: and(...clauses),
       with: {
         project: { columns: { name: true } },
+        folder: { columns: { name: true } },
         workflow: { columns: { name: true } },
         stages: { columns: { stageKey: true, data: true, status: true } },
       },
@@ -329,6 +370,7 @@ const sampleStageDataSource: DatasetSource = {
       const row: DatasetRow = {
         externalId: r.externalId,
         projectName: r.project?.name ?? null,
+        folderName: r.folder?.name ?? null,
         workflowName: r.workflow?.name ?? null,
         status: r.status,
         currentStage: r.currentStage,

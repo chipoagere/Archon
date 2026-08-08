@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { getSession } from "@/src/lib/auth/get-session";
@@ -10,7 +9,7 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { resolveResourceOrg } from "@/src/lib/auth/access";
 import { logAuditEvent } from "@/src/lib/actions/audit";
 import { checkRateLimit } from "@/src/lib/security/rate-limit";
-import { env } from "@/src/lib/env";
+import { putObject, StorageError } from "@/src/lib/storage";
 
 /**
  * Attachment ingestion.
@@ -152,22 +151,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    // ── Write to disk, partitioned by organization ────────────────────────────
+    // ── Store, partitioned by organization ────────────────────────────────────
+    // The filename is a UUID, so the storage path is unguessable and cannot be
+    // steered by the uploader; `originalName` carries what the file was called
+    // and is only ever used as a download name.
     const uniqueName = `${crypto.randomUUID()}${extCheck.ext}`;
     const originalName = sanitizeFilename(file.name);
     const relativeDir = path.posix.join(subDir, organizationId);
+    const storagePath = path.posix.join(relativeDir, uniqueName);
 
-    const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR);
-    const destDir = path.resolve(uploadRoot, relativeDir);
-    if (!destDir.startsWith(uploadRoot + path.sep)) {
-      return NextResponse.json({ error: "Invalid destination" }, { status: 400 });
+    const bytes = Buffer.from(await file.arrayBuffer());
+    try {
+      await putObject(storagePath, bytes, file.type || "application/octet-stream");
+    } catch (error) {
+      console.error("Upload storage write failed:", error);
+      return NextResponse.json(
+        {
+          error:
+            error instanceof StorageError
+              ? "The file store is not writable. Check this deployment's storage configuration."
+              : "Upload failed",
+        },
+        { status: 500 },
+      );
     }
 
-    await mkdir(destDir, { recursive: true });
-    const bytes = Buffer.from(await file.arrayBuffer());
-    await writeFile(path.join(destDir, uniqueName), bytes);
-
-    const storagePath = path.posix.join(relativeDir, uniqueName);
     const fileUrl = `/api/files/${storagePath}`;
 
     // ── Record ────────────────────────────────────────────────────────────────

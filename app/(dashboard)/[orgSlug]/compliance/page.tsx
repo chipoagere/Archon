@@ -1,5 +1,5 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import {
   getFrameworksForOrg,
   getAllComplianceChecksForOrg,
@@ -22,7 +22,7 @@ export default async function CompliancePage({
   const { orgSlug } = await params;
   // Verifies membership of this organization, not merely that the caller is
   // signed in. Authorization must not depend on the layout above this page.
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
 
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) notFound();

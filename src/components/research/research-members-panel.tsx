@@ -9,6 +9,9 @@ import {
   IconPencil,
   IconEye,
   IconLock,
+  IconMail,
+  IconMailForward,
+  IconX,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,10 +32,13 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { Input } from "@/components/ui/input";
 import {
   addResearchMemberAction,
   updateResearchMemberRoleAction,
   removeResearchMemberAction,
+  inviteToResearchAction,
+  cancelResearchInvitationAction,
 } from "@/src/lib/actions/research";
 
 type ResearchRole = "lead" | "contributor" | "viewer";
@@ -51,6 +57,14 @@ interface Candidate {
   name: string;
   email: string;
   image: string | null;
+}
+
+interface PendingInvite {
+  id: string;
+  email: string;
+  role: ResearchRole;
+  invitedBy: string;
+  expiresAt: Date | string;
 }
 
 const ROLE_META: Record<ResearchRole, { label: string; icon: typeof IconCrown; blurb: string }> = {
@@ -85,7 +99,9 @@ export function ResearchMembersPanel({
   researchName,
   members,
   available,
+  pending,
   canManage,
+  canAppointLead,
   isArchived,
 }: {
   orgSlug: string;
@@ -93,7 +109,9 @@ export function ResearchMembersPanel({
   researchName: string;
   members: Member[];
   available: Candidate[];
+  pending: PendingInvite[];
   canManage: boolean;
+  canAppointLead: boolean;
   isArchived: boolean;
 }) {
   const [busyUser, setBusyUser] = React.useState<string | null>(null);
@@ -102,7 +120,19 @@ export function ResearchMembersPanel({
   const [pickedRole, setPickedRole] = React.useState<ResearchRole>("contributor");
   const [adding, setAdding] = React.useState(false);
 
+  const [showInvite, setShowInvite] = React.useState(false);
+  const [inviteEmail, setInviteEmail] = React.useState("");
+  const [inviteRole, setInviteRole] = React.useState<ResearchRole>("contributor");
+  const [inviting, setInviting] = React.useState(false);
+  const [busyInvite, setBusyInvite] = React.useState<string | null>(null);
+
   const refresh = () => window.location.reload();
+
+  // A lead may bring people in, but making somebody co-accountable for the
+  // study is the laboratory's call, so the option is simply absent for them.
+  const assignableRoles = (Object.keys(ROLE_META) as ResearchRole[]).filter(
+    (r) => r !== "lead" || canAppointLead,
+  );
 
   const handleAdd = async () => {
     if (!pickedUser) return;
@@ -118,6 +148,38 @@ export function ResearchMembersPanel({
       }
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleInvite = async () => {
+    const email = inviteEmail.trim();
+    if (!email) return;
+    setInviting(true);
+    try {
+      const res = await inviteToResearchAction(orgSlug, researchId, { email, role: inviteRole });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success(`Invitation sent to ${email}.`);
+        setShowInvite(false);
+        setInviteEmail("");
+        refresh();
+      }
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const handleCancelInvite = async (invitationId: string) => {
+    setBusyInvite(invitationId);
+    try {
+      const res = await cancelResearchInvitationAction(orgSlug, researchId, invitationId);
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Invitation withdrawn.");
+        refresh();
+      }
+    } finally {
+      setBusyInvite(null);
     }
   };
 
@@ -158,10 +220,18 @@ export function ResearchMembersPanel({
             </p>
           </div>
           {canManage && !isArchived && (
-            <Button size="sm" variant="outline" onClick={() => setShowAdd(true)}>
-              <IconUserPlus className="h-4 w-4 mr-1" />
-              Add
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              {available.length > 0 && (
+                <Button size="sm" variant="outline" onClick={() => setShowAdd(true)}>
+                  <IconUserPlus className="h-4 w-4 mr-1" />
+                  Add
+                </Button>
+              )}
+              <Button size="sm" onClick={() => setShowInvite(true)}>
+                <IconMailForward className="h-4 w-4 mr-1" />
+                Invite
+              </Button>
+            </div>
           )}
         </div>
 
@@ -243,6 +313,51 @@ export function ResearchMembersPanel({
           })}
         </div>
 
+        {/* Invited, not yet answered. Sits with the membership because to the
+            person running the study it is the same question — who is coming —
+            and an invitation that disappears until accepted just gets sent
+            twice. */}
+        {pending.length > 0 && (
+          <div className="space-y-1 pt-1">
+            <h3 className="text-xs font-medium text-muted-foreground">Waiting to accept</h3>
+            {pending.map((p) => {
+              const busy = busyInvite === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-3 py-2 border-b border-border last:border-0"
+                >
+                  <div className="h-8 w-8 rounded-full bg-muted/50 border border-dashed border-border flex items-center justify-center shrink-0">
+                    <IconMail className="h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm truncate">{p.email}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      Invited by {p.invitedBy} as {ROLE_META[p.role].label.toLowerCase()}
+                    </p>
+                  </div>
+                  {canManage && !isArchived && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleCancelInvite(p.id)}
+                      disabled={busy}
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-[var(--accent-red)] shrink-0"
+                      aria-label={`Withdraw the invitation to ${p.email}`}
+                    >
+                      {busy ? (
+                        <IconLoader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <IconX className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="space-y-1 pt-1">
           {(Object.keys(ROLE_META) as ResearchRole[]).map((role) => (
             <p key={role} className="text-[11px] text-muted-foreground">
@@ -258,8 +373,8 @@ export function ResearchMembersPanel({
           <DialogHeader>
             <DialogTitle>Add to {researchName}</DialogTitle>
             <DialogDescription>
-              Only members of this laboratory can be added. To bring in somebody new, invite them to
-              the lab first.
+              People who are already in this laboratory. To bring in somebody from outside it, use
+              Invite instead.
             </DialogDescription>
           </DialogHeader>
 
@@ -296,7 +411,7 @@ export function ResearchMembersPanel({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(Object.keys(ROLE_META) as ResearchRole[]).map((role) => (
+                      {assignableRoles.map((role) => (
                         <SelectItem key={role} value={role}>
                           {ROLE_META[role].label}
                         </SelectItem>
@@ -321,6 +436,79 @@ export function ResearchMembersPanel({
                 </>
               ) : (
                 "Add"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showInvite} onOpenChange={setShowInvite}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Invite to {researchName}</DialogTitle>
+            <DialogDescription>
+              They do not need to be in this laboratory yet. Accepting gets them this research and
+              nothing else.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <label htmlFor="invite-email" className="text-sm font-medium">
+                Email
+              </label>
+              <Input
+                id="invite-email"
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="name@institution.org"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && inviteEmail.trim() && !inviting) handleInvite();
+                }}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Role</label>
+              <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as ResearchRole)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {assignableRoles.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {ROLE_META[role].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{ROLE_META[inviteRole].blurb}</p>
+            </div>
+
+            {/* Said plainly, because the person sending it is vouching for
+                somebody and should know exactly what they are handing over. */}
+            <div className="rounded-md border border-border bg-muted/30 px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                This is access to <span className="text-foreground">{researchName}</span> only. They
+                will not see the laboratory&apos;s other research, its stock room, its equipment,
+                its audit trail or its settings.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowInvite(false)} disabled={inviting}>
+              Cancel
+            </Button>
+            <Button onClick={handleInvite} disabled={inviting || !inviteEmail.trim()}>
+              {inviting ? (
+                <>
+                  <IconLoader2 className="h-4 w-4 mr-1 animate-spin" />
+                  Sending...
+                </>
+              ) : (
+                "Send invitation"
               )}
             </Button>
           </DialogFooter>

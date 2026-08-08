@@ -1,4 +1,4 @@
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { isAdmin } from "@/src/lib/auth/access";
 import { getFrameworkLibraryAction } from "@/src/lib/actions/framework-adoption";
 import { FrameworkLibraryView } from "@/src/components/compliance/framework-library-view";
@@ -12,7 +12,7 @@ export default async function FrameworkLibraryPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
 
   const entries = await getFrameworkLibraryAction(orgSlug);
 

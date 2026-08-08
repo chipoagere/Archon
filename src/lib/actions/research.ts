@@ -18,13 +18,23 @@ import {
   tryResearchAccess,
   requireRole,
   isAdmin,
+  isResearchScoped,
   type OrgContext,
 } from "@/src/lib/auth/access";
+import {
+  createInvitation,
+  getPendingInvitation,
+  getResearchInvitations,
+  cancelResearchInvitation,
+} from "@/src/lib/db/queries/invitations";
+import { sendEmail, invitationEmailHtml } from "@/src/lib/email/mailer";
 import { getResearchCapacity } from "@/src/lib/licence/entitlements";
 import { TIER_LABELS } from "@/src/lib/licence/types";
 import { logAuditEvent } from "./audit";
 
 type ResearchRole = "lead" | "contributor" | "viewer";
+
+const RESEARCH_ROLES: readonly ResearchRole[] = ["lead", "contributor", "viewer"];
 
 async function requireLabAdmin(
   orgSlug: string,
@@ -65,7 +75,18 @@ export async function getResearchCapacityAction(orgSlug: string) {
  */
 export async function createResearchAction(
   orgSlug: string,
-  input: { name: string; description?: string; leadUserId?: string; color?: string },
+  input: {
+    name: string;
+    description?: string;
+    leadUserId?: string;
+    /**
+     * Appoint the lead by email instead, when the person who will run the study
+     * is not in the laboratory yet — a principal investigator at a partner
+     * site, a newly hired postdoc. They are invited into this research alone.
+     */
+    leadEmail?: string;
+    color?: string;
+  },
 ) {
   const auth = await requireLabAdmin(orgSlug);
   if (!auth.ok) return { success: false as const, error: auth.error };
@@ -87,6 +108,11 @@ export async function createResearchAction(
     };
   }
 
+  const leadEmail = input.leadEmail?.trim().toLowerCase();
+  if (leadEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadEmail)) {
+    return { success: false as const, error: "That does not look like an email address." };
+  }
+
   const researchId = crypto.randomUUID();
 
   await db.insert(project).values({
@@ -101,8 +127,15 @@ export async function createResearchAction(
     updatedAt: new Date(),
   });
 
-  // Whoever is accountable for it. Defaults to the person opening it, because
-  // a research with no named lead is one nobody is answerable for.
+  /**
+   * Whoever is accountable for it.
+   *
+   * When the lead is appointed by email they are not here yet, so the research
+   * opens with the person who created it holding it — a research with nobody
+   * on it is one nobody can reach, including the administrator who just made
+   * it. The invitation then adds the real lead alongside, and the creator can
+   * step back off once they accept.
+   */
   const leadId = input.leadUserId ?? ctx.userId;
 
   await db.insert(researchMember).values({
@@ -122,21 +155,32 @@ export async function createResearchAction(
     metadata: { name, leadUserId: leadId, tier: capacity.tier },
   });
 
+  let invitedLead: string | null = null;
+  if (leadEmail) {
+    const sent = await inviteToResearchAction(orgSlug, researchId, {
+      email: leadEmail,
+      role: "lead",
+    });
+    // The research exists either way. A failed invitation is worth reporting,
+    // but it is not worth throwing away the study that was just created.
+    if (sent.success) invitedLead = leadEmail;
+  }
+
   revalidatePath(`/${orgSlug}/projects`);
-  return { success: true as const, researchId };
+  return { success: true as const, researchId, invitedLead };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Membership
 // ──────────────────────────────────────────────────────────────────────────────
 
-/** Everyone on this research, plus the lab members who could be added. */
+/** Everyone on this research, who is still to answer, and who could be added. */
 export async function getResearchMembersAction(orgSlug: string, researchId: string) {
   const auth = await tryResearchAccess(orgSlug, researchId);
   if (!auth.ok) return null;
   const { ctx } = auth;
 
-  const [members, labMembers] = await Promise.all([
+  const [members, labMembers, pending] = await Promise.all([
     db.query.researchMember.findMany({
       where: eq(researchMember.projectId, researchId),
       with: { user: { columns: { id: true, name: true, email: true, image: true } } },
@@ -145,6 +189,7 @@ export async function getResearchMembersAction(orgSlug: string, researchId: stri
       where: eq(member.organizationId, ctx.organizationId),
       with: { user: { columns: { id: true, name: true, email: true, image: true } } },
     }),
+    getResearchInvitations(researchId),
   ]);
 
   const onResearch = new Set(members.map((m) => m.userId));
@@ -153,6 +198,13 @@ export async function getResearchMembersAction(orgSlug: string, researchId: stri
     researchName: ctx.researchName,
     canManage: ctx.canManageResearch,
     isArchived: ctx.isArchived,
+    /**
+     * Only the laboratory's own owners and admins may hand out the lead role.
+     * A lead can bring in the people they need, which is the point of the role,
+     * but promoting somebody to co-accountable for the study is the
+     * laboratory's decision, not the study's.
+     */
+    canAppointLead: isAdmin(ctx),
     members: members.map((m) => ({
       id: m.id,
       userId: m.userId,
@@ -171,7 +223,180 @@ export async function getResearchMembersAction(orgSlug: string, researchId: stri
         email: m.user?.email ?? "",
         image: m.user?.image ?? null,
       })),
+    // Invited but not yet answered. Shown beside the membership because to the
+    // person managing the study these are the same question — who is coming —
+    // and an invitation that vanishes until it is accepted just gets sent twice.
+    pending: pending.map((i) => ({
+      id: i.id,
+      email: i.email,
+      role: (i.researchRole ?? "contributor") as ResearchRole,
+      invitedBy: i.inviter?.name ?? "Somebody",
+      expiresAt: i.expiresAt,
+    })),
   };
+}
+
+/**
+ * Invite somebody to this research by email.
+ *
+ * This is the door a research lead has that a lead did not have before. Adding
+ * an existing colleague to a study is one thing; bringing in a student, a
+ * partner-site statistician or a technician hired for this trial is another,
+ * and it used to require going to a laboratory administrator and asking them to
+ * create a full laboratory member first — which handed the newcomer the stock
+ * ledger and every other study in the building on the way to giving them the
+ * one they were actually hired for.
+ *
+ * So the invitation carries its own scope. Accepting it makes the person a
+ * `collaborator` of the laboratory — somebody who is here through this research
+ * and can reach nothing else — and seats them on the research at the role given.
+ */
+export async function inviteToResearchAction(
+  orgSlug: string,
+  researchId: string,
+  input: { email: string; role: ResearchRole },
+) {
+  const auth = await tryResearchAccess(orgSlug, researchId);
+  if (!auth.ok) return { success: false as const, error: auth.error };
+  const { ctx } = auth;
+
+  if (!ctx.canManageResearch) {
+    return { success: false as const, error: "Only this research's lead can invite people to it." };
+  }
+  if (ctx.isArchived) {
+    return {
+      success: false as const,
+      error: "This research is archived. Reopen it before inviting anybody.",
+    };
+  }
+
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false as const, error: "That does not look like an email address." };
+  }
+  if (!RESEARCH_ROLES.includes(input.role)) {
+    return { success: false as const, error: "Unknown role." };
+  }
+  if (input.role === "lead" && !isAdmin(ctx)) {
+    return {
+      success: false as const,
+      error: "Only the laboratory's owner or admin can appoint a lead.",
+    };
+  }
+
+  // Already on it — the useful answer names the person rather than saying
+  // "conflict", because the sender's next question is always "who?".
+  const already = await db
+    .select({ email: user.email })
+    .from(researchMember)
+    .innerJoin(user, eq(researchMember.userId, user.id))
+    .where(and(eq(researchMember.projectId, researchId), eq(user.email, email)))
+    .limit(1);
+
+  if (already.length) {
+    return { success: false as const, error: `${email} is already on this research.` };
+  }
+
+  const outstanding = await getPendingInvitation(ctx.organizationId, email, researchId);
+  if (outstanding) {
+    return {
+      success: false as const,
+      error: `${email} already has an unanswered invitation to this research.`,
+    };
+  }
+
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + 7);
+
+  const invite = await createInvitation({
+    organizationId: ctx.organizationId,
+    email,
+    // The standing they take up in the laboratory. `acceptInvitation` will not
+    // apply it to somebody who already has a larger one.
+    role: "collaborator",
+    inviterId: ctx.userId,
+    expiresAt,
+    projectId: researchId,
+    researchRole: input.role,
+  });
+
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const inviteUrl = `${appUrl}/invite/${invite.id}`;
+
+  const content = invitationEmailHtml({
+    inviterName: ctx.userName,
+    orgName: ctx.organizationName,
+    role: input.role,
+    researchName: ctx.researchName,
+    inviteUrl,
+    expiresAt,
+  });
+
+  await sendEmail({
+    to: email,
+    subject: `You're invited to work on ${ctx.researchName}`,
+    html: content.html,
+    text: content.text,
+  });
+
+  await logAuditEvent({
+    action: "CREATE",
+    resourceType: "INVITATION",
+    resourceId: invite.id,
+    organizationId: ctx.organizationId,
+    metadata: {
+      change: "research invitation sent",
+      research: ctx.researchName,
+      researchId,
+      email,
+      role: input.role,
+      scope: "research-only",
+    },
+  });
+
+  revalidatePath(`/${orgSlug}/projects/${researchId}/members`);
+  return { success: true as const, inviteUrl };
+}
+
+/** Withdraw an invitation into this research that has not been answered. */
+export async function cancelResearchInvitationAction(
+  orgSlug: string,
+  researchId: string,
+  invitationId: string,
+) {
+  const auth = await tryResearchAccess(orgSlug, researchId);
+  if (!auth.ok) return { success: false as const, error: auth.error };
+  const { ctx } = auth;
+
+  if (!ctx.canManageResearch) {
+    return {
+      success: false as const,
+      error: "Only this research's lead can withdraw its invitations.",
+    };
+  }
+
+  // Scoped to the research, so a lead cannot withdraw another study's invites
+  // by passing its id.
+  const cancelled = await cancelResearchInvitation(invitationId, researchId);
+  if (!cancelled) {
+    return { success: false as const, error: "That invitation is no longer outstanding." };
+  }
+
+  await logAuditEvent({
+    action: "DELETE",
+    resourceType: "INVITATION",
+    resourceId: invitationId,
+    organizationId: ctx.organizationId,
+    metadata: {
+      change: "research invitation withdrawn",
+      research: ctx.researchName,
+      email: cancelled.email,
+      role: cancelled.researchRole,
+    },
+  });
+
+  revalidatePath(`/${orgSlug}/projects/${researchId}/members`);
+  return { success: true as const };
 }
 
 /**
@@ -473,6 +698,11 @@ export async function listResearchesAction(orgSlug: string) {
     ? all
     : all.filter((r) => r.members.some((m) => m.userId === ctx.userId));
 
+  // What the laboratory's plan allows is the laboratory's business. Somebody
+  // here for one study has no standing to be told how close the institution is
+  // to its limit, and no way to act on it if they were.
+  const capacity = isResearchScoped(ctx) ? null : await getResearchCapacity(ctx.organizationId);
+
   const shape = (r: (typeof all)[number]) => ({
     id: r.id,
     name: r.name,
@@ -489,7 +719,8 @@ export async function listResearchesAction(orgSlug: string) {
   return {
     active: visible.filter((r) => !r.archivedAt).map(shape),
     archived: visible.filter((r) => r.archivedAt).map(shape),
-    capacity: await getResearchCapacity(ctx.organizationId),
+    capacity,
     isLabAdmin: isAdmin(ctx),
+    isResearchOnly: isResearchScoped(ctx),
   };
 }

@@ -60,7 +60,7 @@ import {
 } from "@/src/lib/permissions/presets";
 import type { MemberPermissionSet } from "@/src/lib/db/schema";
 
-type MemberRole = "owner" | "admin" | "member";
+type MemberRole = "owner" | "admin" | "member" | "collaborator";
 
 const MEMBER_PRESETS = ["researcher", "inventory_manager", "compliance_officer", "read_only", "custom"] as const;
 
@@ -221,10 +221,7 @@ export function MembersTable({
   const [isLoadingId, setIsLoadingId] = useState<string | null>(null);
   const [editingPermissionsMemberId, setEditingPermissionsMemberId] = useState<string | null>(null);
 
-  async function handleUpdateRole(
-    memberId: string,
-    newRole: "owner" | "admin" | "member",
-  ) {
+  async function handleUpdateRole(memberId: string, newRole: MemberRole) {
     setIsLoadingId(memberId);
     try {
       const result = await updateMemberRoleAction(
@@ -363,6 +360,14 @@ export function MembersTable({
                             </DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="owner">
                               Owner
+                            </DropdownMenuRadioItem>
+                            {/* Moves somebody out of the laboratory and into
+                                their studies alone. Useful when a member's
+                                involvement narrows — a departing staffer
+                                finishing one study, a contractor whose
+                                contract ended. */}
+                            <DropdownMenuRadioItem value="collaborator">
+                              Research collaborator
                             </DropdownMenuRadioItem>
                           </DropdownMenuRadioGroup>
                         </DropdownMenuSubContent>

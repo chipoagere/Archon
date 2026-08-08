@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { revalidateLicence } from "@/src/lib/licence/entitlements";
 import { db } from "@/src/lib/db";
 import { licence } from "@/src/lib/db/schema";
@@ -17,7 +17,7 @@ export default async function BillingPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
 
   // Billing state is administrative — members do not need to see it.
   if (ctx.role !== "owner" && ctx.role !== "admin") notFound();

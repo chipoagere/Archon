@@ -63,6 +63,44 @@ export function NavMain() {
 
   const isAdmin = role === "owner" || role === "admin";
 
+  /**
+   * Somebody who is here for named studies rather than for the laboratory.
+   *
+   * They get the notebook, samples and their research list, and nothing that
+   * belongs to the institution. This is presentation only — every one of the
+   * omitted destinations also refuses them at the guard, because a link that is
+   * merely absent from a sidebar is still a link somebody can type.
+   */
+  const researchOnly = role === "collaborator";
+
+  if (researchOnly) {
+    return (
+      <SidebarGroup>
+        <SidebarGroupLabel>Your research</SidebarGroupLabel>
+        <SidebarMenu>
+          <NavItem
+            href={`/${slug}/projects`}
+            icon={IconLayoutDashboard}
+            label="Research"
+            isActive={!!pathname?.includes("/projects")}
+          />
+          <NavItem
+            href={`/${slug}/eln`}
+            icon={IconBook}
+            label="Notebook"
+            isActive={!!pathname?.includes("/eln")}
+          />
+          <NavItem
+            href={`/${slug}/samples`}
+            icon={IconFlask}
+            label="Samples"
+            isActive={!!pathname?.includes("/samples")}
+          />
+        </SidebarMenu>
+      </SidebarGroup>
+    );
+  }
+
   return (
     <>
       {/* Overview */}

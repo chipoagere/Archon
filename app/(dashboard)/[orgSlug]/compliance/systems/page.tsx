@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/src/lib/db";
 import { connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
-import { guardOrg } from "@/src/lib/auth/page-guard";
+import { guardLabWide } from "@/src/lib/auth/page-guard";
 import { isAdmin } from "@/src/lib/auth/access";
 import { summariseAuth } from "@/src/lib/connectors/credentials";
 import { getCatalogueAction } from "@/src/lib/actions/connected-systems";
@@ -20,7 +20,7 @@ export default async function ConnectedSystemsPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const ctx = await guardOrg(orgSlug);
+  const ctx = await guardLabWide(orgSlug);
   if (!ctx) notFound();
 
   const [connectors, results, catalogue] = await Promise.all([

@@ -207,33 +207,48 @@ export function ResearchListView({
   archived,
   capacity,
   isLabAdmin,
+  isResearchOnly = false,
 }: {
   orgSlug: string;
   active: ResearchSummary[];
   archived: ResearchSummary[];
-  capacity: Capacity;
+  /** Null for somebody who is here on named studies — the plan is not theirs. */
+  capacity: Capacity | null;
   isLabAdmin: boolean;
+  isResearchOnly?: boolean;
 }) {
   const [showCreate, setShowCreate] = React.useState(false);
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
+  const [leadEmail, setLeadEmail] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [showArchived, setShowArchived] = React.useState(false);
 
   const refresh = () => window.location.reload();
 
+  const atLimit = capacity?.atLimit ?? false;
+
   const handleCreate = async () => {
     setSaving(true);
     try {
-      const res = await createResearchAction(orgSlug, { name, description });
+      const res = await createResearchAction(orgSlug, {
+        name,
+        description,
+        leadEmail: leadEmail.trim() || undefined,
+      });
       if (!res.success) {
         toast.error(res.error);
         return;
       }
-      toast.success(`"${name}" opened.`);
+      toast.success(
+        res.invitedLead
+          ? `"${name}" opened. ${res.invitedLead} has been invited to lead it.`
+          : `"${name}" opened.`,
+      );
       setShowCreate(false);
       setName("");
       setDescription("");
+      setLeadEmail("");
       refresh();
     } finally {
       setSaving(false);
@@ -244,15 +259,18 @@ export function ResearchListView({
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5 animate-fade-up">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight">Researches</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            {isResearchOnly ? "Your research" : "Researches"}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            Each research has its own people and its own records. Archive one when the work is
-            done — its records stay readable, and the slot is freed.
+            {isResearchOnly
+              ? "The research you have been invited to. Each one has its own records, separate from the rest of the laboratory."
+              : "Each research has its own people and its own records. Archive one when the work is done — its records stay readable, and the slot is freed."}
           </p>
         </div>
 
         {isLabAdmin && (
-          <Button size="sm" onClick={() => setShowCreate(true)} disabled={capacity.atLimit}>
+          <Button size="sm" onClick={() => setShowCreate(true)} disabled={atLimit}>
             <IconPlus className="h-4 w-4 mr-1" />
             New research
           </Button>
@@ -260,7 +278,7 @@ export function ResearchListView({
       </div>
 
       {/* Capacity — shown only when it is close to mattering. */}
-      {capacity.limit !== null && (capacity.atLimit || capacity.remaining! <= 2) && (
+      {capacity !== null && capacity.limit !== null && (capacity.atLimit || capacity.remaining! <= 2) && (
         <div
           className={`rounded-md border px-4 py-3 ${
             capacity.atLimit
@@ -300,12 +318,15 @@ export function ResearchListView({
       {/* Active */}
       {active.length === 0 ? (
         <div className="text-center py-16 space-y-3">
-          <p className="text-sm font-medium">No open researches</p>
-          <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            A research is a body of work with its own team — a study, a surveillance programme, a
-            validation exercise.
+          <p className="text-sm font-medium">
+            {isResearchOnly ? "Nothing open for you yet" : "No open researches"}
           </p>
-          {isLabAdmin && !capacity.atLimit && (
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">
+            {isResearchOnly
+              ? "You will see a research here once its lead adds you to one. Nothing else in this laboratory is visible to you."
+              : "A research is a body of work with its own team — a study, a surveillance programme, a validation exercise."}
+          </p>
+          {isLabAdmin && !atLimit && (
             <Button size="sm" onClick={() => setShowCreate(true)}>
               <IconPlus className="h-4 w-4 mr-1" />
               New research
@@ -360,8 +381,8 @@ export function ResearchListView({
           <DialogHeader>
             <DialogTitle>New research</DialogTitle>
             <DialogDescription>
-              You will lead it unless you hand it over. Add the people who need to be on it once it
-              exists.
+              Name who will lead it. They get full run of this research — its people, its records,
+              and closing it when the work is done — and nothing else in the laboratory.
             </DialogDescription>
           </DialogHeader>
 
@@ -383,6 +404,21 @@ export function ResearchListView({
                 onChange={(e) => setDescription(e.target.value)}
                 rows={3}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="r-lead">Invite a lead (optional)</Label>
+              <Input
+                id="r-lead"
+                type="email"
+                value={leadEmail}
+                onChange={(e) => setLeadEmail(e.target.value)}
+                placeholder="name@institution.org"
+              />
+              <p className="text-xs text-muted-foreground">
+                They do not need to be in this laboratory. Accepting the invitation gets them this
+                research and nothing more — not the stock room, not the audit trail, not the other
+                studies. Leave it blank and you hold the research yourself until you hand it over.
+              </p>
             </div>
           </div>
 

@@ -3,7 +3,8 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getUserOrganizations, getSession } from "@/src/lib/auth/get-session";
 import { getInvitationsByEmail } from "@/src/lib/db/queries/invitations";
 import { getMember } from "@/src/lib/db/queries/members";
-import { getProjects } from "@/src/lib/db/queries/projects";
+import { getVisibleProjects } from "@/src/lib/db/queries/projects";
+import { requireOrgAccess } from "@/src/lib/auth/access";
 import { OrgProvider } from "@/src/components/providers/org-provider";
 import { BreadcrumbProvider } from "@/src/components/providers/breadcrumb-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -55,7 +56,13 @@ export default async function OrgLayout({
   }
 
   const currentMember = await getMember(organization.id, session.user.id);
-  const projects = await getProjects(organization.id);
+
+  // The sidebar's research switcher lists only what this person may open. For
+  // the laboratory's staff that is everything; for somebody here on one study
+  // it is that study. `getOrgContext` is request-cached, so resolving the
+  // context again here costs nothing.
+  const ctx = await requireOrgAccess(orgSlug);
+  const projects = await getVisibleProjects(ctx);
 
   return (
     <BreadcrumbProvider>

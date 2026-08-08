@@ -111,24 +111,42 @@ export async function acceptInvitationAction(invitationId: string) {
 
     await acceptInvitationQuery(invitationId, session.user.id, session.user.email);
 
-    // The moment a new person gains access to the laboratory's records.
+    // The moment a new person gains access — to the laboratory's records, or
+    // to one study's. Which of the two it was is the part an assessor cares
+    // about, so it goes in the entry rather than being inferred later.
     await logAuditEvent({
       action: "CREATE",
       resourceType: "MEMBER",
       resourceId: invite.id,
       organizationId: invite.organizationId,
-      metadata: { email: invite.email, role: invite.role, userId: session.user.id },
+      metadata: {
+        email: invite.email,
+        role: invite.role,
+        userId: session.user.id,
+        ...(invite.research
+          ? {
+              scope: "research-only",
+              research: invite.research.name,
+              researchId: invite.research.id,
+              researchRole: invite.researchRole,
+            }
+          : { scope: "laboratory" }),
+      },
     });
 
     revalidatePath(`/${invite.organization.slug}`);
-    return { success: true, orgSlug: invite.organization.slug };
+    return {
+      success: true,
+      orgSlug: invite.organization.slug,
+      researchId: invite.projectId ?? null,
+    };
   } catch (error: unknown) {
     console.error("Accept invitation error:", error);
     return { error: error instanceof Error ? error.message : "Failed to accept invitation" };
   }
 }
 
-export async function updateMemberRoleAction(orgSlug: string, memberId: string, newRole: "owner" | "admin" | "member") {
+export async function updateMemberRoleAction(orgSlug: string, memberId: string, newRole: "owner" | "admin" | "member" | "collaborator") {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
