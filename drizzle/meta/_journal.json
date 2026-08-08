@@ -57,6 +57,13 @@
       "when": 1785567540552,
       "tag": "0007_spotty_baron_strucker",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1786199436410,
+      "tag": "0008_pale_rictor",
+      "breakpoints": true
     }
   ]
 }

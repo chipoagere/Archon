@@ -66,7 +66,11 @@ export const session = pgTable(
     expiresAt: timestamp("expires_at").notNull(),
     token: text("token").notNull().unique(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    // defaultNow() is load-bearing, not decoration: $onUpdate only fires on
+    // UPDATE, so without a column default an INSERT that omits this field
+    // violates the not-null constraint and fails the whole sign-in.
     updatedAt: timestamp("updated_at")
+      .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
     ipAddress: text("ip_address"),
@@ -96,7 +100,9 @@ export const account = pgTable(
     scope: text("scope"),
     password: text("password"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    // See the note on session.updatedAt — same constraint, same failure.
     updatedAt: timestamp("updated_at")
+      .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
   },

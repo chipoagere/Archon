@@ -33,6 +33,23 @@ const REQUIRED_AUTH_TABLES = [
 ] as const;
 
 /**
+ * Columns those tables must have.
+ *
+ * Table-level checking is not enough, and the gap is not theoretical: a
+ * database migrated to an older revision has every table present and still
+ * fails every sign-in. Drizzle builds `INSERT ... RETURNING` from the columns
+ * declared in schema.ts, so one column that exists in the schema but not in the
+ * database turns each auth write into `column ... does not exist` — a 500 with
+ * nothing wrong at any layer this probe was previously looking at.
+ */
+const REQUIRED_AUTH_COLUMNS: Record<string, readonly string[]> = {
+  user: ["id", "name", "email", "email_verified", "image", "platform_role", "created_at", "updated_at"],
+  session: ["id", "expires_at", "token", "user_id", "active_organization_id", "created_at", "updated_at"],
+  account: ["id", "account_id", "provider_id", "user_id", "password", "created_at", "updated_at"],
+  verification: ["id", "identifier", "value", "expires_at", "created_at", "updated_at"],
+};
+
+/**
  * Driver errors routinely embed the host, user and occasionally the password
  * from the connection string. Report the class of failure, never the text.
  */
@@ -64,6 +81,7 @@ async function probeDatabase(): Promise<{
   connection: Probe;
   schema: Probe;
   missingTables: string[];
+  missingColumns: string[];
 }> {
   let db: typeof import("@/src/lib/db").db;
 
@@ -75,6 +93,7 @@ async function probeDatabase(): Promise<{
       connection: { ok: false, detail },
       schema: { ok: false, detail: "Not checked — no database client." },
       missingTables: [],
+      missingColumns: [],
     };
   }
 
@@ -94,6 +113,7 @@ async function probeDatabase(): Promise<{
       },
       schema: { ok: false, detail: "Not checked — no connection." },
       missingTables: [],
+      missingColumns: [],
     };
   }
 
@@ -106,23 +126,60 @@ async function probeDatabase(): Promise<{
     const present = new Set(result.rows.map((row) => row.table_name));
     const missing = REQUIRED_AUTH_TABLES.filter((table) => !present.has(table));
 
+    if (missing.length > 0) {
+      return {
+        connection: { ok: true, detail: "Connected." },
+        schema: {
+          ok: false,
+          detail:
+            `Migrations have not been applied — ${missing.length} required table(s) missing. ` +
+            "Sign-in and sign-up cannot work until they are.",
+        },
+        missingTables: missing,
+        missingColumns: [],
+      };
+    }
+
+    const columnRows = await db.execute<{ table_name: string; column_name: string }>(sql`
+      select table_name, column_name from information_schema.columns
+      where table_schema = 'public'
+    `);
+
+    const byTable = new Map<string, Set<string>>();
+    for (const row of columnRows.rows) {
+      const set = byTable.get(row.table_name) ?? new Set<string>();
+      set.add(row.column_name);
+      byTable.set(row.table_name, set);
+    }
+
+    const missingColumns: string[] = [];
+    for (const [table, columns] of Object.entries(REQUIRED_AUTH_COLUMNS)) {
+      const actual = byTable.get(table) ?? new Set<string>();
+      for (const column of columns) {
+        if (!actual.has(column)) missingColumns.push(`${table}.${column}`);
+      }
+    }
+
     return {
       connection: { ok: true, detail: "Connected." },
       schema: {
-        ok: missing.length === 0,
+        ok: missingColumns.length === 0,
         detail:
-          missing.length === 0
-            ? `Schema present (${present.size} tables).`
-            : `Migrations have not been applied — ${missing.length} required table(s) missing. ` +
-              "Sign-in and sign-up cannot work until they are.",
+          missingColumns.length === 0
+            ? `Schema present and current (${present.size} tables).`
+            : `The database is behind the application's schema — ${missingColumns.length} ` +
+              "column(s) missing from the auth tables. Every auth write will fail with " +
+              '"column does not exist" until the outstanding migrations are applied.',
       },
-      missingTables: missing,
+      missingTables: [],
+      missingColumns,
     };
   } catch (error) {
     return {
       connection: { ok: true, detail: "Connected." },
       schema: { ok: false, detail: `Schema check failed (${sanitiseError(error)}).` },
       missingTables: [],
+      missingColumns: [],
     };
   }
 }
@@ -196,6 +253,7 @@ export async function GET(request: NextRequest) {
       requestOrigin,
       trustedOrigins: authProbe.trustedOrigins,
       missingTables: database.missingTables,
+      missingColumns: database.missingColumns,
       checks,
     },
     {

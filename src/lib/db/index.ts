@@ -23,7 +23,12 @@ const pool =
   globalForDb.__archonPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL!,
-    max: isServerless ? 1 : 10,
+    // Small, but never 1. A transaction holds its client for its whole
+    // lifetime, so a single-connection pool deadlocks the moment anything
+    // queries the pool while a transaction is open — it waits for a client that
+    // cannot be released until the waiter returns, then fails on the connection
+    // timeout. Better-Auth's sign-up does exactly this.
+    max: isServerless ? 5 : 10,
     idleTimeoutMillis: isServerless ? 10_000 : 30_000,
     connectionTimeoutMillis: 10_000,
   });
