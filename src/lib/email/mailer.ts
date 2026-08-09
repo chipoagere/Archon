@@ -333,3 +333,141 @@ export function passwordResetEmailHtml(opts: {
 
   return { html, text };
 }
+
+/**
+ * Licence renewal reminder.
+ *
+ * The tone matters here more than in the other templates. This email goes to a
+ * laboratory that has already paid us once, about money, and the thing it must
+ * not do is imply their records are at risk — because they are not, and saying
+ * so would be both untrue and the exact fear that makes people distrust a
+ * system of record. Expiry pauses the compliance tooling; the notebook, the
+ * audit trail and every signature stay exactly where they are.
+ *
+ * So the warning is about losing *readiness*, not losing data, and that
+ * distinction is stated outright rather than left to be inferred.
+ */
+export function licenceRenewalEmailHtml(opts: {
+  organizationName: string;
+  tierLabel: string;
+  expiresAt: Date;
+  /** Negative once it has already lapsed. */
+  daysRemaining: number;
+  billingUrl: string;
+  reference?: string | null;
+}): { html: string; text: string; subject: string } {
+  const orgName = escapeHtml(opts.organizationName);
+  const tierLabel = escapeHtml(opts.tierLabel);
+  const billingUrl = encodeURI(opts.billingUrl);
+  const expiry = opts.expiresAt.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  const lapsed = opts.daysRemaining < 0;
+  const days = Math.abs(opts.daysRemaining);
+
+  const subject = lapsed
+    ? `${orgName}: your Archon ${tierLabel} licence has expired`
+    : `${orgName}: your Archon ${tierLabel} licence expires in ${days} day${days === 1 ? "" : "s"}`;
+
+  const heading = lapsed ? "Your licence has expired" : "Time to renew";
+
+  const lede = lapsed
+    ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>. The laboratory is now running on the Free tier.`
+    : `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expires on <strong>${expiry}</strong> — ${days} day${days === 1 ? "" : "s"} from now.`;
+
+  const paused = lapsed ? "are paused" : "will pause";
+
+  const reference = opts.reference
+    ? `<p style="color:#94a3b8;font-size:12px;margin:0 0 8px;">Reference: ${escapeHtml(opts.reference)}</p>`
+    : "";
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <title>${subject}</title>
+</head>
+<body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f8fafc;padding:40px 20px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:520px;">
+          <tr>
+            <td style="background:#080C14;padding:24px;border-radius:8px 8px 0 0;text-align:center;">
+              <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;letter-spacing:-0.5px;">Archon</h1>
+              <p style="color:#94a3b8;margin:4px 0 0;font-size:13px;">Electronic Lab Notebook</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;padding:36px 32px;border-radius:0 0 8px 8px;">
+              <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">${heading}</h2>
+              <p style="color:#475569;margin:0 0 20px;font-size:15px;line-height:1.6;">
+                ${lede}
+              </p>
+              <p style="color:#166534;margin:0 0 24px;font-size:14px;line-height:1.6;background:#f0fdf4;border-left:3px solid #22c55e;padding:12px 14px;border-radius:0 4px 4px 0;">
+                <strong>Your records are not affected.</strong> Every notebook entry, sample, protocol,
+                dataset, audit trail entry and electronic signature stays exactly where it is, fully
+                readable and exportable. A licence has never controlled access to your own data and
+                never will.
+              </p>
+              <p style="color:#475569;margin:0 0 28px;font-size:14px;line-height:1.6;">
+                What ${paused} are the compliance capabilities — audit trail verification,
+                accreditation readiness, assessor evidence packs, quality management and the API.
+                Renewing switches them straight back on.
+              </p>
+              <table cellpadding="0" cellspacing="0" role="presentation">
+                <tr>
+                  <td style="border-radius:6px;background:#3b82f6;">
+                    <a href="${billingUrl}"
+                       style="display:inline-block;padding:13px 32px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:6px;">
+                      Renew this licence
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              ${reference}
+              <p style="color:#94a3b8;font-size:12px;margin:20px 0 0;">
+                Paying by invoice or purchase order? Reply to this message and we will raise one.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 8px;text-align:center;">
+              <p style="color:#94a3b8;font-size:11px;margin:0;">
+                Sent by Archon ELN &bull; You are receiving this because you administer ${orgName}.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [
+    subject,
+    ``,
+    lapsed
+      ? `The ${tierLabel} licence for ${orgName} expired on ${expiry}. The laboratory is now on the Free tier.`
+      : `The ${tierLabel} licence for ${orgName} expires on ${expiry} — ${days} day${days === 1 ? "" : "s"} from now.`,
+    ``,
+    `YOUR RECORDS ARE NOT AFFECTED. Every notebook entry, sample, protocol, dataset,`,
+    `audit entry and signature stays exactly where it is, readable and exportable.`,
+    `A licence has never controlled access to your own data.`,
+    ``,
+    `What ${paused} are the compliance capabilities — audit trail verification,`,
+    `accreditation readiness, evidence packs, quality management and the API.`,
+    ``,
+    `Renew: ${opts.billingUrl}`,
+    ``,
+    `Paying by invoice or purchase order? Reply and we will raise one.`,
+  ].join("\n");
+
+  return { html, text, subject };
+}

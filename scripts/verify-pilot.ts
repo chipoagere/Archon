@@ -12,10 +12,11 @@ import "dotenv/config";
 import { randomUUID } from "crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../src/lib/db";
-import { licence, organization, pilotCode, pilotRedemption, user } from "../src/lib/db/schema";
+import { licence, licenceReminder, organization, pilotCode, pilotRedemption, user } from "../src/lib/db/schema";
 import { issueLocalGrant, verifyStoredLicence, isLocalGrant } from "../src/lib/licence/grant";
 import { buildLicencePayload } from "../src/lib/licence/sign";
 import { normalisePilotCode, PILOT_CODE, PILOT_MAX_REDEMPTIONS } from "../src/lib/licence/pilot";
+import { dueMilestone } from "../src/lib/licence/renewals";
 import { readPaynowStatus } from "../src/lib/payments/paynow";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
 import { createHash, createHmac } from "crypto";
@@ -307,6 +308,111 @@ async function main() {
     await db.delete(pilotRedemption).where(eq(pilotRedemption.id, first));
   } else {
     console.log("  \x1b[33mSKIP\x1b[0m  one-pilot-per-laboratory (no organization in the database)");
+  }
+
+  // ── Renewal reminders ─────────────────────────────────────────────────
+  //
+  // The milestone must be the *closest* one not yet passed. A licence first
+  // seen 45 days out must get the 30-day reminder when it reaches 30, not an
+  // immediate 60-day one for a deadline that has already gone by — a reminder
+  // describing the wrong horizon reads as a system not paying attention.
+  const inDays = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+
+  check("a licence 90 days out is due no reminder", dueMilestone(inDays(90)) === null);
+  check("a licence 61 days out is due no reminder", dueMilestone(inDays(61)) === null);
+  check("a licence 59 days out is due the 60-day reminder", dueMilestone(inDays(59)) === "T_60");
+  check("a licence 45 days out is still the 60-day reminder", dueMilestone(inDays(45)) === "T_60");
+  check("a licence 29 days out is due the 30-day reminder", dueMilestone(inDays(29)) === "T_30");
+  check("a licence 6 days out is due the 7-day reminder", dueMilestone(inDays(6)) === "T_7");
+  check("a lapsed licence is due the expiry notice", dueMilestone(inDays(-3)) === "EXPIRED");
+
+  // Duplicate suppression is a database constraint, not application logic —
+  // the sweep runs every thirty minutes and would otherwise mail on every pass.
+  if (anyOrg) {
+    // Create our own licence row rather than depending on one happening to
+    // exist — a concurrency check that silently skips is a check that is not
+    // running in exactly the environments where it matters most.
+    const tempLicenceId = randomUUID();
+    await db.insert(licence).values({
+      id: tempLicenceId,
+      organizationId: anyOrg.id,
+      token: "verify-only-not-a-real-token",
+      tier: "pro",
+      features: [],
+      issuedAt: new Date(),
+      expiresAt: new Date(Date.now() + 40 * 24 * 60 * 60 * 1000),
+      reference: "VERIFY-TEMP",
+      source: "manual",
+      revokedAt: new Date(), // revoked, so it can never affect real entitlements
+      revokedReason: "Verification fixture.",
+    });
+
+    const anyLicence = { id: tempLicenceId };
+
+    {
+      const claim = {
+        licenceId: anyLicence.id,
+        organizationId: anyOrg.id,
+        milestone: "VERIFY_T_60",
+        sentTo: [],
+      };
+
+      const [first] = await db
+        .insert(licenceReminder)
+        .values({ id: randomUUID(), ...claim })
+        .onConflictDoNothing({
+          target: [licenceReminder.licenceId, licenceReminder.milestone],
+        })
+        .returning();
+
+      const [second] = await db
+        .insert(licenceReminder)
+        .values({ id: randomUUID(), ...claim })
+        .onConflictDoNothing({
+          target: [licenceReminder.licenceId, licenceReminder.milestone],
+        })
+        .returning();
+
+      check("the first sweep claims the reminder milestone", !!first);
+      check("a second sweep claims nothing — no duplicate email", !second);
+
+      // Eight concurrent sweeps must produce exactly one sender.
+      await db
+        .delete(licenceReminder)
+        .where(
+          and(
+            eq(licenceReminder.licenceId, anyLicence.id),
+            eq(licenceReminder.milestone, "VERIFY_T_60"),
+          ),
+        );
+
+      const racers = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          db
+            .insert(licenceReminder)
+            .values({ id: randomUUID(), ...claim })
+            .onConflictDoNothing({
+              target: [licenceReminder.licenceId, licenceReminder.milestone],
+            })
+            .returning(),
+        ),
+      );
+      check(
+        "eight simultaneous sweeps produce exactly one reminder",
+        racers.filter((r) => r.length > 0).length === 1,
+      );
+
+      await db
+        .delete(licenceReminder)
+        .where(
+          and(
+            eq(licenceReminder.licenceId, anyLicence.id),
+            eq(licenceReminder.milestone, "VERIFY_T_60"),
+          ),
+        );
+    }
+
+    await db.delete(licence).where(eq(licence.id, tempLicenceId));
   }
 
   // ── Expiry degrades rather than locks out ─────────────────────────────

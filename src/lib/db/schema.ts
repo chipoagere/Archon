@@ -2975,6 +2975,45 @@ export const subscription = pgTable(
 );
 
 /**
+ * A renewal reminder that has been sent, so it is never sent twice.
+ *
+ * The unique constraint on (licence, milestone) is the whole mechanism. A
+ * reminder sweep runs repeatedly — every thirty minutes on the same schedule as
+ * compliance monitoring — and without this it would email the same laboratory
+ * on every pass. Claiming the milestone with an INSERT before sending means the
+ * database decides who sends, not the application, and two workers racing the
+ * same sweep cannot both win.
+ *
+ * A row that is claimed but whose send then fails is deleted again, so the next
+ * sweep retries it. Erring towards a missed reminder over a duplicated one is
+ * deliberate: one is a lapsed renewal you can still chase, the other is a
+ * customer being emailed every half hour.
+ */
+export const licenceReminder = pgTable(
+  "licence_reminder",
+  {
+    id: text("id").primaryKey(),
+    licenceId: text("licence_id")
+      .notNull()
+      .references(() => licence.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** How far out this reminder was: "T_60" | "T_30" | "T_7" | "EXPIRED". */
+    milestone: text("milestone").notNull(),
+    /** Who it actually reached, for answering "we were never told". */
+    sentTo: jsonb("sent_to").$type<string[]>().default([]).notNull(),
+
+    sentAt: timestamp("sent_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("licenceReminder_licence_milestone_unique").on(table.licenceId, table.milestone),
+    index("licenceReminder_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+/**
  * An attempt to buy a licence through a payment provider.
  *
  * Written before the customer is sent to the provider, and looked up again when
@@ -3139,6 +3178,17 @@ export const subscriptionRelations = relations(subscription, ({ one }) => ({
   }),
 }));
 
+export const licenceReminderRelations = relations(licenceReminder, ({ one }) => ({
+  licence: one(licence, {
+    fields: [licenceReminder.licenceId],
+    references: [licence.id],
+  }),
+  organization: one(organization, {
+    fields: [licenceReminder.organizationId],
+    references: [organization.id],
+  }),
+}));
+
 export const paymentOrderRelations = relations(paymentOrder, ({ one }) => ({
   organization: one(organization, {
     fields: [paymentOrder.organizationId],
@@ -3206,6 +3256,7 @@ export type StoredObject = typeof storedObject.$inferSelect;
 
 export type Licence = typeof licence.$inferSelect;
 export type Subscription = typeof subscription.$inferSelect;
+export type LicenceReminder = typeof licenceReminder.$inferSelect;
 export type PaymentOrder = typeof paymentOrder.$inferSelect;
 export type PilotCode = typeof pilotCode.$inferSelect;
 export type PilotRedemption = typeof pilotRedemption.$inferSelect;

@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { getPlatformContext } from "@/src/lib/auth/platform";
 import { getAllLabs, getPlatformTotals } from "@/src/lib/db/queries/platform";
 import { PlatformDashboard } from "@/src/components/platform/platform-dashboard";
+import { RenewalsPanel } from "@/src/components/platform/renewals-panel";
+import { getUpcomingRenewals } from "@/src/lib/licence/renewals";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Deployment" };
@@ -22,6 +24,14 @@ export default async function PlatformAdminPage() {
 
   const labs = await getAllLabs();
   const totals = await getPlatformTotals(labs);
+  const renewals = await getUpcomingRenewals();
 
-  return <PlatformDashboard labs={labs} totals={totals} adminName={ctx.userName} />;
+  return (
+    <div className="flex flex-col">
+      <PlatformDashboard labs={labs} totals={totals} adminName={ctx.userName} />
+      <div className="px-6 pb-6">
+        <RenewalsPanel renewals={renewals} />
+      </div>
+    </div>
+  );
 }

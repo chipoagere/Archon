@@ -92,6 +92,13 @@
       "when": 1786270816400,
       "tag": "0012_aspiring_terrax",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1786281627766,
+      "tag": "0013_special_deathbird",
+      "breakpoints": true
     }
   ]
 }

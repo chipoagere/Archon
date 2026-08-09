@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { runComplianceMonitorForAll } from "./monitor";
+import { sweepRenewals } from "@/src/lib/licence/renewals";
 import { env } from "@/src/lib/env";
 
 /**
@@ -86,12 +87,29 @@ async function tick(): Promise<void> {
       const assessed = results.filter((r) => !r.skipped);
       const drifted = assessed.filter((r) => r.drift.length > 0);
 
+      // Renewal reminders ride this schedule rather than owning a timer.
+      // They are already safe to run repeatedly — the milestone is claimed in
+      // the database before anything is sent — so the only thing a separate
+      // cadence would buy is a second thing to configure and a second thing to
+      // be silently dead.
+      //
+      // Isolated from the compliance result: a mail server being down must not
+      // stop compliance monitoring, which is the control an assessor asks about.
+      let renewals = { reminded: 0, failed: 0 };
+      try {
+        const swept = await sweepRenewals();
+        renewals = { reminded: swept.reminded, failed: swept.failed };
+      } catch (error) {
+        console.error("[Archon] Renewal reminder sweep failed:", error);
+      }
+
       return {
         durationMs: Date.now() - started,
         assessed: assessed.length,
         skipped: results.length - assessed.length,
         drifted: drifted.length,
         driftTotal: drifted.reduce((n, r) => n + r.drift.length, 0),
+        renewals,
       };
     });
 
@@ -117,6 +135,14 @@ async function tick(): Promise<void> {
       console.log(
         `[Archon] Compliance sweep: ${outcome.driftTotal} requirement(s) changed across ` +
           `${outcome.drifted} organization(s) in ${outcome.durationMs}ms.`,
+      );
+    }
+
+    // Renewals are money, so these are worth a line even on a quiet sweep.
+    if (outcome.renewals.reminded > 0 || outcome.renewals.failed > 0) {
+      console.log(
+        `[Archon] Renewal reminders: ${outcome.renewals.reminded} sent` +
+          (outcome.renewals.failed > 0 ? `, ${outcome.renewals.failed} failed` : "") + ".",
       );
     }
   } catch (error) {
