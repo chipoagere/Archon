@@ -293,6 +293,17 @@ export async function GET(request: NextRequest) {
         vercel: !!process.env.VERCEL,
         vercelEnv: process.env.VERCEL_ENV ?? null,
         nodeEnv: process.env.NODE_ENV,
+        /**
+         * Which commit is actually serving.
+         *
+         * Worth reporting because "I redeployed and nothing changed" is
+         * indistinguishable from "the change did not work" without it — and on
+         * Vercel the Redeploy button rebuilds the deployment you clicked,
+         * not the tip of the branch, so redeploying can quietly move
+         * production *backwards*. This is the field that says so in one look.
+         */
+        commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
+        branch: process.env.VERCEL_GIT_COMMIT_REF ?? null,
       },
       requestOrigin,
       trustedOrigins: authProbe.trustedOrigins,
