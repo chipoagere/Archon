@@ -217,6 +217,51 @@ async function probeAuth(requestOrigin: string): Promise<Probe & { trustedOrigin
  * the first attachment or dataset export — which reads as a bug in the feature
  * rather than as the configuration gap it is.
  */
+/**
+ * Actually write a file, read it back, and delete it.
+ *
+ * `probeStorage` below reports which backend the configuration *selects*. That
+ * is not the same question as whether saving works, and the difference is not
+ * academic: a deployment can select the database backend correctly and still
+ * fail every save because the table behind it was never migrated. Reporting the
+ * first as though it answered the second is how a green health check sits next
+ * to a user staring at "the file store is not writable".
+ *
+ * Fixed path, a few bytes, overwritten every call and deleted after — so this
+ * cannot be used to fill the store, and leaves nothing behind.
+ */
+async function probeStorageWrite(): Promise<Probe> {
+  const path = "__healthcheck__/probe.bin";
+  const payload = Buffer.from("archon-storage-probe");
+
+  try {
+    const { putObject, getObject, deleteObject } = await import("@/src/lib/storage");
+
+    await putObject(path, payload, "application/octet-stream");
+    const readBack = await getObject(path);
+    await deleteObject(path);
+
+    if (!readBack) {
+      return { ok: false, detail: "A file was written but could not be read back." };
+    }
+    if (!readBack.equals(payload)) {
+      return {
+        ok: false,
+        detail: "A file was written and read back, but the bytes did not match.",
+      };
+    }
+
+    return { ok: true, detail: "Wrote, read back and deleted a test file successfully." };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown";
+    // The cause is the useful part and is not sensitive — a missing table, a
+    // read-only disk, a rejected blob token all name themselves here.
+    const cause =
+      error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : "";
+    return { ok: false, detail: `Saving a file failed: ${message}${cause}` };
+  }
+}
+
 function probeStorage(): { ok: boolean; backend: string; detail: string } {
   const forced = process.env.STORAGE_BACKEND;
   const onVercel = !!process.env.VERCEL;
@@ -281,10 +326,11 @@ export async function GET(request: NextRequest) {
     ? `${forwardedProto}://${forwardedHost}`
     : new URL(request.url).origin;
 
-  const [envProbe, database, authProbe] = await Promise.all([
+  const [envProbe, database, authProbe, storageWrite] = await Promise.all([
     probeEnv(),
     probeDatabase(),
     probeAuth(requestOrigin),
+    probeStorageWrite(),
   ]);
 
   const storage = probeStorage();
@@ -295,6 +341,8 @@ export async function GET(request: NextRequest) {
     schema: database.schema,
     origin: { ok: authProbe.ok, detail: authProbe.detail },
     storage: { ok: storage.ok, detail: storage.detail },
+    // Configuration says which backend; this says whether it works.
+    storageWrite,
   };
 
   const healthy = Object.values(checks).every((check) => check.ok);
