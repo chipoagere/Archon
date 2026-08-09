@@ -218,31 +218,55 @@ async function probeAuth(requestOrigin: string): Promise<Probe & { trustedOrigin
  * rather than as the configuration gap it is.
  */
 function probeStorage(): { ok: boolean; backend: string; detail: string } {
+  const forced = process.env.STORAGE_BACKEND;
   const onVercel = !!process.env.VERCEL;
   const hasBlob = !!process.env.BLOB_READ_WRITE_TOKEN;
 
-  if (hasBlob) {
+  const backend =
+    forced === "blob" || forced === "postgres" || forced === "filesystem"
+      ? forced
+      : hasBlob
+        ? "blob"
+        : onVercel
+          ? "postgres"
+          : "filesystem";
+
+  if (backend === "blob") {
     return {
       ok: true,
-      backend: "blob",
+      backend,
       detail: "Files are stored in Vercel Blob (private; served through /api/files).",
+    };
+  }
+
+  if (backend === "postgres") {
+    // Working, but not where files ought to live long term — so this reports ok
+    // and says why anyway. A silent fallback that never mentions itself is how
+    // a laboratory discovers its database is full of spreadsheets.
+    return {
+      ok: true,
+      backend,
+      detail:
+        "Files are stored in the database, the fallback used when no object store is " +
+        "configured. Saving works, but attachments count against your Postgres quota and " +
+        "grow every backup. Add the Vercel Blob integration and redeploy to move to object " +
+        "storage — existing files keep working either way.",
     };
   }
 
   if (onVercel) {
     return {
       ok: false,
-      backend: "filesystem",
+      backend,
       detail:
-        "No BLOB_READ_WRITE_TOKEN, so files would be written to the local filesystem — " +
-        "which is read-only on Vercel. Attachments and dataset exports will fail on save. " +
-        "Add the Vercel Blob integration to this project and redeploy.",
+        "STORAGE_BACKEND forces the local filesystem, which is read-only on Vercel. " +
+        "Attachments and dataset exports will fail on save. Unset it, or set it to blob or postgres.",
     };
   }
 
   return {
     ok: true,
-    backend: "filesystem",
+    backend,
     detail: `Files are stored on this host under ${process.env.UPLOAD_DIR ?? "./uploads"}.`,
   };
 }

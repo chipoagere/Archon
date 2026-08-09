@@ -32,18 +32,43 @@ import { mkdir, writeFile, readFile, unlink, stat } from "fs/promises";
 import path from "path";
 import { env } from "@/src/lib/env";
 
-export type StorageBackend = "filesystem" | "blob";
+export type StorageBackend = "filesystem" | "blob" | "postgres";
 
 /**
  * Which backend is live.
  *
- * Presence of the token is the switch, because that is the thing that actually
- * determines whether blob calls can succeed. Deriving it from `VERCEL=1` or
- * `NODE_ENV` instead would let a deployment believe it had managed storage
- * while holding no credential for it.
+ * Resolved in order of preference, and each step asks about the thing that
+ * actually determines whether writes can succeed:
+ *
+ *   blob       — a token is present, so the managed store is reachable.
+ *                Deriving this from `VERCEL=1` instead would let a deployment
+ *                believe it had object storage while holding no credential.
+ *
+ *   postgres   — no token, and the disk is not writable. This is the fallback
+ *                that stops a serverless deployment failing at save time; see
+ *                `storedObject` in the schema for why it is a fallback and not
+ *                a destination.
+ *
+ *   filesystem — a real writable disk. The self-hosted path, and the whole
+ *                proposition for a laboratory that deployed Archon to keep its
+ *                data on its own hardware.
+ *
+ * `STORAGE_BACKEND` overrides the lot, for a deployment that knows better than
+ * this heuristic — a container with a mounted volume, say.
  */
 export function storageBackend(): StorageBackend {
-  return env.BLOB_READ_WRITE_TOKEN ? "blob" : "filesystem";
+  const forced = process.env.STORAGE_BACKEND;
+  if (forced === "blob" || forced === "postgres" || forced === "filesystem") {
+    return forced;
+  }
+
+  if (env.BLOB_READ_WRITE_TOKEN) return "blob";
+
+  // Vercel's filesystem is read-only outside /tmp, and /tmp does not survive
+  // between invocations — so there is no disk here worth writing a record to.
+  if (process.env.VERCEL) return "postgres";
+
+  return "filesystem";
 }
 
 /**
@@ -80,6 +105,27 @@ export async function putObject(
   body: Buffer,
   contentType: string,
 ): Promise<void> {
+  if (storageBackend() === "postgres") {
+    const { db } = await import("@/src/lib/db");
+    const { storedObject } = await import("@/src/lib/db/schema");
+    try {
+      await db
+        .insert(storedObject)
+        .values({ storagePath, bytes: body, contentType, size: body.byteLength })
+        // Same overwrite contract as the other two backends. Callers generate a
+        // UUID filename so this never fires in practice, but a backend that
+        // threw on collision where the others silently replaced would make the
+        // choice of backend observable to callers.
+        .onConflictDoUpdate({
+          target: storedObject.storagePath,
+          set: { bytes: body, contentType, size: body.byteLength },
+        });
+    } catch (error) {
+      throw new StorageError("Database object write failed", error);
+    }
+    return;
+  }
+
   if (storageBackend() === "blob") {
     const { put } = await import("@vercel/blob");
     try {
@@ -112,6 +158,22 @@ export async function putObject(
 
 /** Read the bytes at `storagePath`, or null when nothing is there. */
 export async function getObject(storagePath: string): Promise<Buffer | null> {
+  if (storageBackend() === "postgres") {
+    const { db } = await import("@/src/lib/db");
+    const { storedObject } = await import("@/src/lib/db/schema");
+    const { eq } = await import("drizzle-orm");
+    try {
+      const [row] = await db
+        .select({ bytes: storedObject.bytes })
+        .from(storedObject)
+        .where(eq(storedObject.storagePath, storagePath))
+        .limit(1);
+      return row?.bytes ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   if (storageBackend() === "blob") {
     const { get } = await import("@vercel/blob");
     try {
@@ -153,6 +215,18 @@ export async function getObject(storagePath: string): Promise<Buffer | null> {
  * would be a record the laboratory believes it deleted and has not.
  */
 export async function deleteObject(storagePath: string): Promise<void> {
+  if (storageBackend() === "postgres") {
+    const { db } = await import("@/src/lib/db");
+    const { storedObject } = await import("@/src/lib/db/schema");
+    const { eq } = await import("drizzle-orm");
+    try {
+      await db.delete(storedObject).where(eq(storedObject.storagePath, storagePath));
+    } catch {
+      // Already gone, or unreachable. The record is what matters.
+    }
+    return;
+  }
+
   if (storageBackend() === "blob") {
     const { del } = await import("@vercel/blob");
     try {

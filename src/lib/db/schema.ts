@@ -12,7 +12,18 @@ import {
   unique,
   bigserial,
   real,
+  customType,
 } from "drizzle-orm/pg-core";
+
+/**
+ * Raw bytes. Drizzle has no built-in `bytea`, and node-postgres hands them back
+ * as a Buffer, so the mapping is the identity in both directions.
+ */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 // Enums
 export const notebookStatusEnum = pgEnum("notebook_status", [
@@ -3018,6 +3029,40 @@ export const onboardingProgressRelations = relations(onboardingProgress, ({ one 
     references: [organization.id],
   }),
 }));
+
+/**
+ * Files, when there is nowhere else to put them.
+ *
+ * The fallback backend behind `src/lib/storage` — see `storageBackend()`. It
+ * exists because the two other backends each assume something a deployment may
+ * not have: object storage assumes a configured store, and the filesystem
+ * assumes a writable disk, which a serverless host does not provide. Between
+ * them they leave a gap where the application runs perfectly and then refuses
+ * the first file somebody tries to save, which is the worst moment to discover
+ * a missing piece of infrastructure.
+ *
+ * Keyed by the same `storagePath` string the other two backends use and that
+ * every referencing record already stores, so a file's identity does not depend
+ * on where its bytes happen to live.
+ *
+ * Deliberately not the preferred home for bytes. A database is a poor object
+ * store: the rows count against a Postgres quota that is usually smaller and
+ * dearer than object storage, backups grow by the size of every attachment, and
+ * large values are slower to stream than a purpose-built store. It is here so
+ * that no environment fails at save time — not so that a laboratory should run
+ * this way on purpose.
+ */
+export const storedObject = pgTable("stored_object", {
+  /** The file's identity, shared across all three backends. */
+  storagePath: text("storage_path").primaryKey(),
+  bytes: bytea("bytes").notNull(),
+  contentType: text("content_type").notNull(),
+  /** Denormalised so a size listing never has to read the bytes themselves. */
+  size: integer("size").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type StoredObject = typeof storedObject.$inferSelect;
 
 export type Licence = typeof licence.$inferSelect;
 export type Subscription = typeof subscription.$inferSelect;
