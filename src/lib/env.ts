@@ -279,11 +279,9 @@ export const env = {
 
   // ── Payments ───────────────────────────────────────────────────────────
   //
-  // Both optional and independent. A deployment with neither configured is a
-  // normal deployment — institutional laboratories buy by invoice and purchase
-  // order, and that path needs no provider at all.
-  STRIPE_SECRET_KEY: optional("STRIPE_SECRET_KEY"),
-  STRIPE_WEBHOOK_SECRET: optional("STRIPE_WEBHOOK_SECRET"),
+  // Optional. A deployment with these unset is a normal deployment —
+  // institutional laboratories buy by invoice and purchase order, and that path
+  // needs no provider at all.
   PAYNOW_INTEGRATION_ID: optional("PAYNOW_INTEGRATION_ID"),
   PAYNOW_INTEGRATION_KEY: optional("PAYNOW_INTEGRATION_KEY"),
 
@@ -375,17 +373,19 @@ export function getDeploymentReadiness() {
         "the issuing keypair (`npm run licence:keygen`).",
     },
     {
-      key: "stripe_webhook",
-      label: "Card payment fulfilment",
-      // Only meaningful once card payments are switched on at all.
-      ok: !env.STRIPE_SECRET_KEY || !!env.STRIPE_WEBHOOK_SECRET,
-      detail: env.STRIPE_SECRET_KEY
-        ? "Stripe webhooks are signed and verified before a licence is granted."
-        : "Card payments are not enabled on this deployment.",
+      key: "paynow_fulfilment",
+      label: "Online payment fulfilment",
+      // Only meaningful once online payments are switched on at all. Paynow
+      // authenticates its callbacks with the integration key, so an id without
+      // a key takes money and can never confirm it.
+      ok: !env.PAYNOW_INTEGRATION_ID || !!env.PAYNOW_INTEGRATION_KEY,
+      detail: env.PAYNOW_INTEGRATION_ID
+        ? "Paynow callbacks are hash-verified before a licence is granted."
+        : "Online payment is not enabled — licences are issued against invoices.",
       remediation:
-        "STRIPE_SECRET_KEY is set but STRIPE_WEBHOOK_SECRET is not, so payments will be " +
-        "taken and no licence will ever be issued for them. Set the endpoint's signing " +
-        "secret from the Stripe dashboard.",
+        "PAYNOW_INTEGRATION_ID is set but PAYNOW_INTEGRATION_KEY is not, so payments " +
+        "will be taken and no licence will ever be issued for them. Set the integration " +
+        "key from your Paynow merchant dashboard.",
     },
   ];
 }

@@ -2,20 +2,25 @@
  * The payment rail abstraction.
  *
  * Archon is sold from Zimbabwe to institutional laboratories, which produces an
- * awkward set of constraints: Stripe does not support Zimbabwean sellers, most
+ * awkward set of constraints: Stripe does not accept Zimbabwean sellers, most
  * institutional buyers pay by purchase order and bank transfer anyway, and the
  * customers who *can* pay by card are mostly outside the region. So there is no
- * single rail, and the design has to assume there never will be.
+ * single rail, and the design assumes there never will be.
  *
- * Hence: providers are configured independently, each is absent unless its
- * credentials are set, and the invoice path works with none of them configured
- * at all. A deployment with no payment provider is a normal deployment, not a
- * broken one.
+ * Paynow is currently the only one implemented. The registry is kept rather
+ * than collapsed into it because the constraint above has not gone away — a
+ * second rail (Pesepay, Paddle, or Stripe behind a foreign entity) is a new
+ * file implementing this interface, not a refactor of the checkout flow.
+ *
+ * Providers are configured independently, each is absent unless its credentials
+ * are set, and the invoice path works with none configured at all. A deployment
+ * with no payment provider is a normal deployment, not a broken one — at these
+ * prices most laboratories pay by purchase order regardless.
  */
 
 import type { Tier } from "@/src/lib/licence/types";
 
-export type ProviderId = "stripe" | "paynow";
+export type ProviderId = "paynow";
 
 export interface CheckoutRequest {
   /** Our order id. Round-trips through the provider and back on the callback. */
@@ -33,7 +38,6 @@ export interface CheckoutRequest {
   resultUrl: string;
   /** Prefilled on the checkout page where the provider supports it. */
   customerEmail?: string;
-  /** Required by Paynow; ignored by Stripe. */
   customerPhone?: string;
 }
 

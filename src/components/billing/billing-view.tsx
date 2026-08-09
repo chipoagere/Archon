@@ -89,7 +89,6 @@ const fmt = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : "â
 const SOURCE_LABELS: Record<string, string> = {
   manual: "Invoice / licence key",
   pilot: "Pilot programme",
-  stripe: "Card (Stripe)",
   paynow: "Paynow",
 };
 
@@ -475,7 +474,6 @@ export function BillingView({
                             key={provider.id}
                             onClick={() => buy(plan.id, provider.id)}
                             disabled={busy !== null}
-                            variant={provider.id === "stripe" ? "default" : "outline"}
                             className="w-full gap-2"
                           >
                             {busy === `${plan.id}:${provider.id}` ? (

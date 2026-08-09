@@ -14,16 +14,13 @@ import { licence, organization, paymentOrder, subscription } from "@/src/lib/db/
 import { issueLocalGrant } from "@/src/lib/licence/grant";
 import { buildLicencePayload } from "@/src/lib/licence/sign";
 import { normaliseTier } from "@/src/lib/licence/types";
-import { stripeProvider } from "./stripe";
 import { paynowProvider } from "./paynow";
 import type { PaymentProvider, ProviderId } from "./types";
 
 export * from "./types";
-export { stripeProvider, verifyStripeSignature, stripeWebhookSecret } from "./stripe";
 export { paynowProvider, readPaynowStatus, pollPaynow } from "./paynow";
 
 const PROVIDERS: Record<ProviderId, PaymentProvider> = {
-  stripe: stripeProvider,
   paynow: paynowProvider,
 };
 
@@ -52,11 +49,11 @@ export type FulfilResult =
 /**
  * Turn a paid order into an installed licence.
  *
- * Safe to call more than once for the same order, and it will be: Stripe
- * retries webhooks, Paynow posts a result callback *and* is polled, and a
- * customer refreshing the return page is normal. The guard is a conditional
- * UPDATE on the order row — it moves pending to paid and returns nothing if
- * somebody else already did, so only one caller ever proceeds to mint.
+ * Safe to call more than once for the same order, and it will be: Paynow posts
+ * a result callback *and* is polled on the customer's return, and a customer
+ * refreshing that page is normal. The guard is a conditional UPDATE on the
+ * order row — it moves pending to paid and returns nothing if somebody else
+ * already did, so only one caller ever proceeds to mint.
  */
 export async function fulfilOrder(
   orderId: string,

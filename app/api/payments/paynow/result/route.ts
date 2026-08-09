@@ -7,9 +7,10 @@ import { failOrder, fulfilOrder, pollPaynow, readPaynowStatus } from "@/src/lib/
 /**
  * Paynow result callback.
  *
- * Paynow posts here server-to-server when a transaction changes state. Like the
- * Stripe webhook this is unauthenticated at the transport level, and the SHA-512
- * hash over the payload is what stands in for authentication.
+ * Paynow posts here server-to-server when a transaction changes state. This is
+ * a public URL and unauthenticated at the transport level — Paynow cannot hold
+ * a session — so the SHA-512 hash over the payload *is* the authentication, and
+ * everything below it treats the request as hostile until it passes.
  *
  * The callback is then confirmed by polling Paynow directly. That is not
  * belt-and-braces for its own sake: the poll URL was handed to us over our own

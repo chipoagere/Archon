@@ -2924,7 +2924,7 @@ export const licence = pgTable(
     reference: text("reference"),
     note: text("note"),
 
-    /** How this licence arrived: "manual" | "paddle" | "stripe". */
+    /** How this licence arrived: "manual" | "pilot" | "paynow". */
     source: text("source").default("manual").notNull(),
 
     installedBy: text("installed_by").references(() => user.id),
@@ -2952,7 +2952,7 @@ export const subscription = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
 
-    provider: text("provider").notNull(), // "paddle" | "stripe"
+    provider: text("provider").notNull(), // "paynow"
     providerCustomerId: text("provider_customer_id"),
     providerSubscriptionId: text("provider_subscription_id").notNull(),
 
@@ -2997,7 +2997,7 @@ export const paymentOrder = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
 
-    provider: text("provider").notNull(), // "stripe" | "paynow"
+    provider: text("provider").notNull(), // "paynow"
     /** The tier this purchase grants on success. Never read from the callback. */
     tier: text("tier").notNull(),
     /** Licence term in months. */
@@ -3009,7 +3009,7 @@ export const paymentOrder = pgTable(
     /** pending | paid | failed | cancelled */
     status: text("status").default("pending").notNull(),
 
-    /** Provider-side identifier: Stripe session id, Paynow poll URL. */
+    /** Provider-side identifier — for Paynow, its poll URL. */
     providerReference: text("provider_reference"),
     /** Paynow requires polling its status URL to confirm a payment. */
     pollUrl: text("poll_url"),

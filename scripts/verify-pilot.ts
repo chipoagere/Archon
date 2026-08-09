@@ -1,5 +1,5 @@
 /**
- * Pilot codes, local grants and payment callback authentication.
+ * Pilot codes, local grants and Paynow callback authentication.
  *
  * Runs against a live database, like the other isolation checks, because the
  * redemption cap is enforced *in SQL* and a test that stubbed the database
@@ -16,8 +16,8 @@ import { licence, organization, pilotCode, pilotRedemption, user } from "../src/
 import { issueLocalGrant, verifyStoredLicence, isLocalGrant } from "../src/lib/licence/grant";
 import { buildLicencePayload } from "../src/lib/licence/sign";
 import { normalisePilotCode, PILOT_CODE, PILOT_MAX_REDEMPTIONS } from "../src/lib/licence/pilot";
-import { verifyStripeSignature } from "../src/lib/payments/stripe";
-import { createHmac } from "crypto";
+import { readPaynowStatus } from "../src/lib/payments/paynow";
+import { createHash, createHmac } from "crypto";
 
 let passed = 0;
 let failed = 0;
@@ -112,36 +112,74 @@ async function main() {
 
   if (savedSigningKey) process.env.LICENCE_SIGNING_KEY = savedSigningKey;
 
-  // ── Stripe signature ──────────────────────────────────────────────────
-  const secret = "whsec_verification_secret";
-  const rawBody = JSON.stringify({ id: "evt_1", type: "checkout.session.completed" });
-  const now = Math.floor(Date.now() / 1000);
-  const goodSig = createHmac("sha256", secret).update(`${now}.${rawBody}`).digest("hex");
+  // ── Paynow callback authentication ────────────────────────────────────
+  //
+  // The result endpoint is a public, unauthenticated URL, and this hash is the
+  // only thing standing between it and somebody simply asserting that an order
+  // was paid. It is now the sole payment rail, so it carries all of that
+  // weight on its own.
+  const paynowKey = "verification-integration-key";
+  process.env.PAYNOW_INTEGRATION_KEY = paynowKey;
+
+  const callbackFields = (status: string): Array<[string, string]> => [
+    ["reference", "order-under-test"],
+    ["paynowreference", "PN-12345"],
+    ["amount", "9000.00"],
+    ["status", status],
+    ["pollurl", "https://www.paynow.co.zw/interface/pollstatus/abc"],
+  ];
+
+  const paynowBody = (
+    fields: Array<[string, string]>,
+    opts: { key?: string; omitHash?: boolean } = {},
+  ) => {
+    const hash = createHash("sha512")
+      .update(fields.map(([, v]) => v).join("") + (opts.key ?? paynowKey), "utf8")
+      .digest("hex")
+      .toUpperCase();
+    const parts = fields.map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+    if (!opts.omitHash) parts.push(`hash=${hash}`);
+    return parts.join("&");
+  };
+
+  const paid = readPaynowStatus(paynowBody(callbackFields("Paid")));
+  check("a correctly hashed Paynow 'Paid' callback is accepted", paid.status === "paid");
+  check(
+    "the order reference is read from the callback",
+    paid.reference === "order-under-test",
+  );
 
   check(
-    "a correctly signed Stripe event is accepted",
-    verifyStripeSignature(rawBody, `t=${now},v1=${goodSig}`, secret).ok,
-  );
-  check(
-    "a Stripe event with a wrong signature is REJECTED",
-    !verifyStripeSignature(rawBody, `t=${now},v1=${"0".repeat(64)}`, secret).ok,
-  );
-  check(
-    "a Stripe event with a missing header is REJECTED",
-    !verifyStripeSignature(rawBody, null, secret).ok,
+    "a Paynow callback with no hash is REJECTED",
+    readPaynowStatus(paynowBody(callbackFields("Paid"), { omitHash: true })).status === "failed",
   );
 
-  const stale = now - 4000;
-  const staleSig = createHmac("sha256", secret).update(`${stale}.${rawBody}`).digest("hex");
   check(
-    "a replayed Stripe event outside the tolerance window is REJECTED",
-    !verifyStripeSignature(rawBody, `t=${stale},v1=${staleSig}`, secret).ok,
+    "a Paynow callback hashed with another integration key is REJECTED",
+    readPaynowStatus(paynowBody(callbackFields("Paid"), { key: "some-other-key" })).status ===
+      "failed",
   );
 
-  const tamperedBody = rawBody.replace("evt_1", "evt_2");
+  // The attack that matters: take a genuine "still pending" callback and edit
+  // the status to Paid without being able to recompute the hash.
+  const forgedStatus = paynowBody(callbackFields("Created")).replace("status=Created", "status=Paid");
+  const forgedResult = readPaynowStatus(forgedStatus);
   check(
-    "a Stripe event whose body was altered is REJECTED",
-    !verifyStripeSignature(tamperedBody, `t=${now},v1=${goodSig}`, secret).ok,
+    "a Paynow callback whose status was altered to Paid is REJECTED",
+    forgedResult.status === "failed" && !forgedResult.reference,
+  );
+
+  check(
+    "a cancelled Paynow payment does not grant a licence",
+    readPaynowStatus(paynowBody(callbackFields("Cancelled"))).status === "failed",
+  );
+  check(
+    "an in-flight Paynow payment reports pending rather than paid",
+    readPaynowStatus(paynowBody(callbackFields("Sent"))).status === "pending",
+  );
+  check(
+    "'Awaiting Delivery' counts as paid",
+    readPaynowStatus(paynowBody(callbackFields("Awaiting Delivery"))).status === "paid",
   );
 
   // ── Redemption cap, against the real database ─────────────────────────

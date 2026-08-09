@@ -12,9 +12,10 @@
  * nothing else, so the order below is deliberate and must match the order the
  * fields are sent in.
  *
- * As with Stripe, the customer is redirected to Paynow's own page — no script
- * from Paynow is ever loaded into an Archon page, so the Content Security
- * Policy stays closed.
+ * The flow is redirect-based: the customer's browser navigates to Paynow's own
+ * page, so no script from Paynow is ever loaded into an Archon page and the
+ * Content Security Policy stays closed. `connect-src 'self'` is load-bearing
+ * for the data-sovereignty guarantee and no payment rail is worth widening it.
  */
 
 import { createHash } from "crypto";
