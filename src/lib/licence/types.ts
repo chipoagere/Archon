@@ -224,6 +224,28 @@ export const COMMUNITY_ENTITLEMENTS: Entitlements = {
   reference: null,
 };
 
+/**
+ * Everything, to everyone, for nothing.
+ *
+ * Returned in place of a real licence lookup while `PAYWALL_ENFORCED` is false
+ * — see src/lib/licence/entitlements.ts. Presented as the top tier rather than
+ * as a special fourth state so that every consumer keeps working unchanged:
+ * `hasFeature` finds every capability, `TIER_ACTIVE_RESEARCH_LIMIT.max` is
+ * null so research capacity is unlimited, and nothing has to learn a new case.
+ *
+ * `expiresAt: null` matters — a non-null date would make the billing page
+ * count down towards an expiry that will never arrive.
+ */
+export const UNLOCKED_ENTITLEMENTS: Entitlements = {
+  tier: "max",
+  features: TIER_FEATURES.max,
+  expiresAt: null,
+  expired: false,
+  expiringSoon: false,
+  organizationName: null,
+  reference: null,
+};
+
 export function hasFeature(entitlements: Entitlements, feature: Feature): boolean {
   return entitlements.features.includes(feature);
 }

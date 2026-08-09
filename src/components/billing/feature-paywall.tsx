@@ -87,11 +87,6 @@ export function FeaturePaywall({ orgSlug, feature, requiredTier, children, isAdm
                       View plans
                     </Link>
                   </Button>
-                  <Button variant="outline" asChild className="gap-1.5">
-                    <Link href="/pricing" target="_blank">
-                      Compare tiers <IconArrowRight className="size-3.5" />
-                    </Link>
-                  </Button>
                 </>
               ) : (
                 <p className="text-sm text-muted-foreground">

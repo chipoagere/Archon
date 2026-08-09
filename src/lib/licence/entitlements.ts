@@ -15,6 +15,7 @@ import { licence, project } from "@/src/lib/db/schema";
 import { verifyLicence, licenceMatchesOrg } from "./sign";
 import {
   COMMUNITY_ENTITLEMENTS,
+  UNLOCKED_ENTITLEMENTS,
   TIER_ACTIVE_RESEARCH_LIMIT,
   TIER_FEATURES,
   normaliseTier,
@@ -24,6 +25,22 @@ import {
 } from "./types";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether licences gate anything at all.
+ *
+ * **Currently false: every deployment gets every capability, free.** This is the
+ * single switch for it — the licence system underneath is untouched and still
+ * signs, verifies and stores exactly as before, so restoring the paywall is
+ * this one line and nothing else.
+ *
+ * It is enforced here rather than by deleting the checks at each call site
+ * because the call sites are the security boundary: `requireEntitlement`,
+ * `guardFeature` and the rest keep running, they simply always find the
+ * capability present. Ripping them out and putting them back is how a feature
+ * silently ends up ungated after the paywall returns.
+ */
+export const PAYWALL_ENFORCED = false;
 
 /**
  * Current entitlements for an organization.
@@ -36,6 +53,11 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export const getEntitlements = cache(async function getEntitlements(
   organizationId: string,
 ): Promise<Entitlements> {
+  // No paywall: skip the lookup entirely. Returning early rather than
+  // overriding the result afterwards means an unlicensed deployment does not
+  // pay for a query whose answer is discarded.
+  if (!PAYWALL_ENFORCED) return UNLOCKED_ENTITLEMENTS;
+
   const [row] = await db
     .select()
     .from(licence)
@@ -115,6 +137,12 @@ export async function getResearchCapacity(organizationId: string): Promise<{
 export async function revalidateLicence(organizationId: string): Promise<
   { ok: true; entitlements: Entitlements } | { ok: false; reason: string }
 > {
+  // With no paywall there is nothing to re-verify, and attempting it would be
+  // actively harmful: a deployment with no LICENCE_PUBLIC_KEY set fails
+  // verification and *revokes* the stored licence as a side effect. That would
+  // quietly destroy a real licence the moment somebody opened the billing page.
+  if (!PAYWALL_ENFORCED) return { ok: true, entitlements: UNLOCKED_ENTITLEMENTS };
+
   const [row] = await db
     .select()
     .from(licence)
