@@ -14,6 +14,8 @@ import {
 } from "@/src/lib/db/queries/compliance";
 import { logAuditEvent } from "./audit";
 import type { FrameworkRequirement } from "@/src/lib/db/schema";
+import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { FEATURES } from "@/src/lib/licence/types";
 
 async function requireMember(orgSlug: string) {
   const session = await getSession();
@@ -22,6 +24,16 @@ async function requireMember(orgSlug: string) {
   if (!org) return { ok: false as const, error: "Organization not found" };
   const memberRecord = await getMember(org.id, session.user.id);
   if (!memberRecord) return { ok: false as const, error: "Not a member" };
+
+  // Compliance is a paid capability. The gate lives in this shared preamble so
+  // that an action added to this file later inherits it rather than having to
+  // remember it — the page guard only renders a paywall, and a server action is
+  // a network endpoint regardless of what the interface chose to show.
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { ok: false as const, error: access.error };
+  const gate = checkEntitlement(access.ctx, FEATURES.ACCREDITATION);
+  if (!gate.ok) return { ok: false as const, error: gate.error };
+
   return { ok: true as const, session, org, member: memberRecord };
 }
 

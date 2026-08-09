@@ -1,4 +1,6 @@
-import { guardLabWide } from "@/src/lib/auth/page-guard";
+import { guardFeature } from "@/src/lib/auth/page-guard";
+import { FeaturePaywall } from "@/src/components/billing/feature-paywall";
+import { FEATURES } from "@/src/lib/licence/types";
 import { ConnectedSystemsDocs } from "@/src/components/compliance/connected-systems-docs";
 import type { Metadata } from "next";
 
@@ -14,7 +16,18 @@ export default async function ConnectedSystemsAboutPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  await guardLabWide(orgSlug);
+  const { ctx, entitled } = await guardFeature(orgSlug, FEATURES.ACCREDITATION);
+
+  if (!entitled) {
+    return (
+      <FeaturePaywall
+        orgSlug={orgSlug}
+        feature={FEATURES.ACCREDITATION}
+        requiredTier="pro"
+        isAdmin={ctx.role === "owner" || ctx.role === "admin"}
+      />
+    );
+  }
 
   return <ConnectedSystemsDocs orgSlug={orgSlug} />;
 }

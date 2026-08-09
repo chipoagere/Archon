@@ -2,7 +2,9 @@ import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/src/lib/db";
 import { connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
-import { guardLabWide } from "@/src/lib/auth/page-guard";
+import { guardFeature } from "@/src/lib/auth/page-guard";
+import { FeaturePaywall } from "@/src/components/billing/feature-paywall";
+import { FEATURES } from "@/src/lib/licence/types";
 import { isAdmin } from "@/src/lib/auth/access";
 import { summariseAuth } from "@/src/lib/connectors/credentials";
 import { getCatalogueAction } from "@/src/lib/actions/connected-systems";
@@ -20,7 +22,18 @@ export default async function ConnectedSystemsPage({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const ctx = await guardLabWide(orgSlug);
+  const { ctx, entitled } = await guardFeature(orgSlug, FEATURES.ACCREDITATION);
+
+  if (!entitled) {
+    return (
+      <FeaturePaywall
+        orgSlug={orgSlug}
+        feature={FEATURES.ACCREDITATION}
+        requiredTier="pro"
+        isAdmin={ctx.role === "owner" || ctx.role === "admin"}
+      />
+    );
+  }
   if (!ctx) notFound();
 
   const [connectors, results, catalogue] = await Promise.all([

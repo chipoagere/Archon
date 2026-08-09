@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { IconCheck, IconTicket } from "@tabler/icons-react";
+import { IconCheck, IconTicket, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/src/lib/utils";
@@ -100,6 +100,12 @@ export default async function PricingPage() {
                     <li key={line} className="flex items-start gap-2 text-sm">
                       <IconCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
                       <span className="text-muted-foreground">{line}</span>
+                    </li>
+                  ))}
+                  {plan.excluded?.map((line) => (
+                    <li key={line} className="flex items-start gap-2 text-sm">
+                      <IconX className="mt-0.5 size-4 shrink-0 text-muted-foreground/50" />
+                      <span className="text-muted-foreground/60">{line}</span>
                     </li>
                   ))}
                 </ul>

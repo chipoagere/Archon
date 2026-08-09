@@ -12,6 +12,8 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
 import type { MonitorParameter } from "@/src/lib/db/schema";
+import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { FEATURES } from "@/src/lib/licence/types";
 
 // ─── Create Environment ───────────────────────────────────────────────────────
 
@@ -28,6 +30,9 @@ export async function createEnvironmentAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const gate = await requireMonitoring(orgSlug);
+  if (gate.error) return { error: gate.error };
 
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) return { error: "Organization not found" };
@@ -78,6 +83,9 @@ export async function updateEnvironmentAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const gate = await requireMonitoring(orgSlug);
+  if (gate.error) return { error: gate.error };
+
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) return { error: "Organization not found" };
 
@@ -104,6 +112,9 @@ export async function updateEnvironmentAction(
 export async function deleteEnvironmentAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const gate = await requireMonitoring(orgSlug);
+  if (gate.error) return { error: gate.error };
 
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) return { error: "Organization not found" };
@@ -134,6 +145,9 @@ export async function logReadingAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const gate = await requireMonitoring(orgSlug);
+  if (gate.error) return { error: gate.error };
 
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) return { error: "Organization not found" };
@@ -166,12 +180,40 @@ export async function acknowledgeAlertAction(alertId: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const gate = await requireMonitoring(orgSlug);
+  if (gate.error) return { error: gate.error };
+
+  const org = await getOrganizationBySlug(orgSlug);
+  if (!org) return { error: "Organization not found" };
+
   try {
-    const updated = await acknowledgeAlert(alertId, session.user.id);
+    // Scoped to this organization. Holding an alert id is not authorization to
+    // act on it — the id alone used to be enough here, across tenants.
+    const updated = await acknowledgeAlert(alertId, session.user.id, org.id);
+    if (!updated) return { error: "Alert not found" };
+
     revalidatePath(`/${orgSlug}/monitoring`);
     return { success: true, data: updated };
   } catch (err) {
     console.error("acknowledgeAlertAction error:", err);
     return { error: "Failed to acknowledge alert" };
   }
+}
+
+/**
+ * Live monitoring is a paid capability.
+ *
+ * Checked in every action, not only on the page. The page guard renders a
+ * paywall; this is what stops a caller who skips the page entirely — a server
+ * action is a network endpoint, and the UI having hidden a button is not an
+ * access control.
+ */
+async function requireMonitoring(orgSlug: string): Promise<{ error?: string }> {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
+  if (!gate.ok) return { error: gate.error };
+
+  return {};
 }

@@ -12,11 +12,22 @@ import "dotenv/config";
 import { randomUUID } from "crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../src/lib/db";
-import { licence, licenceReminder, organization, pilotCode, pilotRedemption, user } from "../src/lib/db/schema";
+import {
+  licence,
+  licenceReminder,
+  monitorAlert,
+  monitorEnvironment,
+  organization,
+  pilotCode,
+  pilotRedemption,
+  user,
+} from "../src/lib/db/schema";
 import { issueLocalGrant, verifyStoredLicence, isLocalGrant } from "../src/lib/licence/grant";
 import { buildLicencePayload } from "../src/lib/licence/sign";
 import { normalisePilotCode, PILOT_CODE, PILOT_MAX_REDEMPTIONS } from "../src/lib/licence/pilot";
 import { dueMilestone } from "../src/lib/licence/renewals";
+import { FEATURES, TIER_FEATURES } from "../src/lib/licence/types";
+import { acknowledgeAlert } from "../src/lib/db/queries/monitoring";
 import { readPaynowStatus } from "../src/lib/payments/paynow";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
 import { createHash, createHmac } from "crypto";
@@ -308,6 +319,90 @@ async function main() {
     await db.delete(pilotRedemption).where(eq(pilotRedemption.id, first));
   } else {
     console.log("  \x1b[33mSKIP\x1b[0m  one-pilot-per-laboratory (no organization in the database)");
+  }
+
+  // ── What each tier unlocks ────────────────────────────────────────────
+  //
+  // Compliance and live monitoring are paid. Asserted here rather than trusted
+  // to the map, because moving a capability between tiers is a one-line change
+  // that silently gives away — or silently withdraws — a whole feature.
+  check(
+    "Free grants no compliance/accreditation",
+    !TIER_FEATURES.free.includes(FEATURES.ACCREDITATION),
+  );
+  check(
+    "Free grants no real-time monitoring",
+    !TIER_FEATURES.free.includes(FEATURES.MONITORING),
+  );
+  check(
+    "Professional grants compliance/accreditation",
+    TIER_FEATURES.pro.includes(FEATURES.ACCREDITATION),
+  );
+  check(
+    "Professional grants real-time monitoring",
+    TIER_FEATURES.pro.includes(FEATURES.MONITORING),
+  );
+  check(
+    "Accredited inherits both",
+    TIER_FEATURES.max.includes(FEATURES.ACCREDITATION) &&
+      TIER_FEATURES.max.includes(FEATURES.MONITORING),
+  );
+  check(
+    "audit chain and e-signatures are still gated by nothing",
+    TIER_FEATURES.free.length === 0 &&
+      !Object.values(FEATURES).some((f) => String(f).includes("signature")),
+  );
+
+  // ── Alert acknowledgement is org-scoped ───────────────────────────────
+  //
+  // This updated on alert id alone, so any signed-in user could acknowledge any
+  // laboratory's alert — silencing a freezer excursion warning in somebody
+  // else's building. Possession of an id is never authorization.
+  if (anyOrg) {
+    // Build the fixture rather than hoping one exists — a security regression
+    // test that quietly no-ops is worse than none, because it reports green.
+    const envId = randomUUID();
+    const alertId = randomUUID();
+
+    await db.insert(monitorEnvironment).values({
+      id: envId,
+      organizationId: anyOrg.id,
+      name: "Verification freezer",
+      parameters: [],
+    });
+
+    await db.insert(monitorAlert).values({
+      id: alertId,
+      environmentId: envId,
+      parameter: "temperature",
+      value: "-12",
+      threshold: "-20",
+      direction: "above",
+      kind: "threshold",
+    });
+
+    const foreign = await acknowledgeAlert(alertId, "verification-user", randomUUID());
+    check("acknowledging another organization's alert is REFUSED", foreign === undefined);
+
+    const [stillUnacknowledged] = await db
+      .select({ acknowledged: monitorAlert.acknowledged })
+      .from(monitorAlert)
+      .where(eq(monitorAlert.id, alertId))
+      .limit(1);
+    check(
+      "the foreign attempt left the alert untouched",
+      stillUnacknowledged?.acknowledged === false,
+    );
+
+    // Needs a real user id — `acknowledged_by` is a foreign key. The refusal
+    // above never reaches the write, so it is unaffected by this.
+    if (anyUser) {
+      const own = await acknowledgeAlert(alertId, anyUser.id, anyOrg.id);
+      check("the owning organization can still acknowledge it", !!own);
+    }
+
+    await db.delete(monitorAlert).where(eq(monitorAlert.id, alertId));
+    await db.delete(monitorEnvironment).where(eq(monitorEnvironment.id, envId));
   }
 
   // ── Renewal reminders ─────────────────────────────────────────────────

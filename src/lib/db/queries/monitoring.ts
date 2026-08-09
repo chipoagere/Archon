@@ -5,7 +5,7 @@ import {
   monitorAlert,
   type MonitorParameter,
 } from "../schema";
-import { eq, desc, and, gte, count, isNull, sql } from "drizzle-orm";
+import { eq, desc, and, gte, count, isNull, inArray, sql } from "drizzle-orm";
 
 // ─── Environments ────────────────────────────────────────────────────────────
 
@@ -200,7 +200,21 @@ export async function getMonitorAlerts(orgId: string, unacknowledgedOnly = false
   return alerts.filter((a) => envIds.includes(a.environmentId));
 }
 
-export async function acknowledgeAlert(id: string, userId: string) {
+/**
+ * Acknowledge an alert, scoped to the organization that owns it.
+ *
+ * `organizationId` is not optional and the subquery is not decorative. This
+ * previously updated on `id` alone, which meant any signed-in user could
+ * acknowledge any laboratory's alert by guessing or observing an id —
+ * suppressing a freezer excursion warning in somebody else's building. An alert
+ * carries no organization of its own; it belongs to the organization that owns
+ * its environment, so that is the join the check has to make.
+ *
+ * Returns undefined when the alert is not this organization's, which the caller
+ * reports as "not found" rather than "forbidden" — a cross-tenant probe should
+ * not be able to confirm that an id exists.
+ */
+export async function acknowledgeAlert(id: string, userId: string, organizationId: string) {
   const [updated] = await db
     .update(monitorAlert)
     .set({
@@ -208,7 +222,18 @@ export async function acknowledgeAlert(id: string, userId: string) {
       acknowledgedBy: userId,
       acknowledgedAt: new Date(),
     })
-    .where(eq(monitorAlert.id, id))
+    .where(
+      and(
+        eq(monitorAlert.id, id),
+        inArray(
+          monitorAlert.environmentId,
+          db
+            .select({ id: monitorEnvironment.id })
+            .from(monitorEnvironment)
+            .where(eq(monitorEnvironment.organizationId, organizationId)),
+        ),
+      ),
+    )
     .returning();
   return updated;
 }

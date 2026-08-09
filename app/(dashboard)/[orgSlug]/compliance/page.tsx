@@ -1,5 +1,7 @@
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
-import { guardLabWide } from "@/src/lib/auth/page-guard";
+import { guardFeature } from "@/src/lib/auth/page-guard";
+import { FeaturePaywall } from "@/src/components/billing/feature-paywall";
+import { FEATURES } from "@/src/lib/licence/types";
 import {
   getFrameworksForOrg,
   getAllComplianceChecksForOrg,
@@ -21,8 +23,19 @@ export default async function CompliancePage({
 }) {
   const { orgSlug } = await params;
   // Verifies membership of this organization, not merely that the caller is
-  // signed in. Authorization must not depend on the layout above this page.
-  const ctx = await guardLabWide(orgSlug);
+  // signed in, and reports whether the licence covers compliance.
+  const { ctx, entitled } = await guardFeature(orgSlug, FEATURES.ACCREDITATION);
+
+  if (!entitled) {
+    return (
+      <FeaturePaywall
+        orgSlug={orgSlug}
+        feature={FEATURES.ACCREDITATION}
+        requiredTier="pro"
+        isAdmin={ctx.role === "owner" || ctx.role === "admin"}
+      />
+    );
+  }
 
   const org = await getOrganizationBySlug(orgSlug);
   if (!org) notFound();

@@ -50,8 +50,18 @@ export function normaliseTier(value: string | null | undefined): Tier | null {
 export const FEATURES = {
   /** Audit chain verification UI and chain-head export. */
   INTEGRITY: "integrity",
-  /** Accreditation readiness dashboard. */
+  /**
+   * Accreditation readiness *and* the compliance framework workspace.
+   *
+   * One flag rather than two, because they are two views of a single sellable
+   * thing: `/compliance` is where a laboratory adopts a standard and works its
+   * requirements, `/accreditation` is the score derived from that same data.
+   * Splitting them would mean two flags always sold together and kept in sync
+   * by hand — and eventually one of them gated and the other not.
+   */
   ACCREDITATION: "accreditation",
+  /** Live environmental monitoring: sensor environments, readings and alerts. */
+  MONITORING: "monitoring",
   /** Assessor evidence pack generation. */
   EVIDENCE_PACKS: "evidence_packs",
   /** Nonconformity/CAPA, competency matrix, calibration schedule. */
@@ -87,6 +97,7 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
   pro: [
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
+    FEATURES.MONITORING,
     FEATURES.EVIDENCE_PACKS,
     FEATURES.QUALITY,
     FEATURES.API,
@@ -94,6 +105,7 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
   max: [
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
+    FEATURES.MONITORING,
     FEATURES.EVIDENCE_PACKS,
     FEATURES.QUALITY,
     FEATURES.API,
@@ -154,9 +166,14 @@ export const FEATURE_DESCRIPTIONS: Record<Feature, { title: string; blurb: strin
       "Re-verify the full hash chain on demand and export the chain head, so you can demonstrate to an assessor that no record has been altered.",
   },
   [FEATURES.ACCREDITATION]: {
-    title: "Accreditation readiness",
+    title: "Compliance and accreditation readiness",
     blurb:
-      "Continuous, clause-by-clause assessment against ISO/IEC 17025, 21 CFR Part 11, GLP, ALCOA+ and more — derived from your live data, not a questionnaire.",
+      "Adopt ISO/IEC 17025, 21 CFR Part 11, GLP, ALCOA+ and more, work their requirements in one place, and see a continuous clause-by-clause readiness score derived from your live data rather than from a questionnaire.",
+  },
+  [FEATURES.MONITORING]: {
+    title: "Real-time environmental monitoring",
+    blurb:
+      "Live temperature, humidity and other sensor readings from your storage and instruments, with excursion alerts and the continuous record an assessor expects for sample integrity.",
   },
   [FEATURES.EVIDENCE_PACKS]: {
     title: "Assessor evidence packs",

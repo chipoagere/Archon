@@ -49,6 +49,14 @@ export interface Plan {
   pitch: string;
   /** Bullets unique to this plan, above the inherited capability list. */
   highlights: readonly string[];
+  /**
+   * Notable things this plan does *not* include.
+   *
+   * Only used on Free. A laboratory that discovers the boundary after adopting
+   * the product feels misled even when nothing was hidden, so the two
+   * capabilities most likely to be assumed free are named on the card.
+   */
+  excluded?: readonly string[];
   /** The plan whose contents this one includes, for "Everything in X, plus". */
   inherits: PlanId | null;
   /** Whether a customer can buy this without talking to us. */
@@ -82,6 +90,11 @@ export const PLANS: readonly Plan[] = [
       "Electronic signatures with re-authentication — permanently",
       researchLimitLine("free"),
     ],
+    /** Named so the boundary is visible before purchase, not discovered after. */
+    excluded: [
+      "Compliance frameworks and accreditation readiness",
+      "Real-time environmental monitoring",
+    ],
     inherits: null,
     selfServe: true,
     featured: false,
@@ -100,8 +113,10 @@ export const PLANS: readonly Plan[] = [
     pitch:
       "Everything needed to assess your own compliance continuously and prove it to an assessor.",
     highlights: [
+      "Compliance frameworks — adopt ISO/IEC 17025, 21 CFR Part 11, GLP and ALCOA+ and work their requirements",
+      "Continuous accreditation readiness, scored from your live data",
+      "Real-time environmental monitoring with excursion alerts",
       "Audit trail verification and chain-head export",
-      "Continuous accreditation readiness against ISO/IEC 17025, 21 CFR Part 11, GLP and ALCOA+",
       "One-click assessor evidence packs",
       "Quality management — nonconformity and CAPA, competency matrix, calibration scheduling",
       "REST API with scoped keys, and HMAC-signed outbound webhooks",

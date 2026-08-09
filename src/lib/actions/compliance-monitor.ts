@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { tryOrgAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
 import { runComplianceMonitor, type MonitorResult } from "@/src/lib/compliance/monitor";
 import { getRecentComplianceScans } from "@/src/lib/db/queries/compliance";
 import { logAuditEvent } from "./audit";
+import { FEATURES } from "@/src/lib/licence/types";
 
 /**
  * Manual compliance sweep.
@@ -25,6 +26,9 @@ export async function runComplianceSweepAction(orgSlug: string): Promise<
 > {
   const auth = await tryOrgAccess(orgSlug);
   if (!auth.ok) return { success: false, error: auth.error };
+
+  const gate = checkEntitlement(auth.ctx, FEATURES.ACCREDITATION);
+  if (!gate.ok) return { success: false, error: gate.error };
   const { ctx } = auth;
 
   try {
@@ -73,5 +77,11 @@ export async function runComplianceSweepAction(orgSlug: string): Promise<
 export async function getComplianceSweepsAction(orgSlug: string, limit = 20) {
   const auth = await tryOrgAccess(orgSlug);
   if (!auth.ok) return [];
+
+  // Returns empty rather than an error to match this action's existing shape —
+  // it feeds a list, and an unlicensed laboratory has no sweep history to show.
+  const gate = checkEntitlement(auth.ctx, FEATURES.ACCREDITATION);
+  if (!gate.ok) return [];
+
   return getRecentComplianceScans(auth.ctx.organizationId, limit);
 }

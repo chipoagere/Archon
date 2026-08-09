@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { monitorDevice, monitorEnvironment } from "@/src/lib/db/schema";
-import { tryOrgAccess, tryResourceAccess, isAdmin } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceAccess, isAdmin, checkEntitlement } from "@/src/lib/auth/access";
+import { FEATURES } from "@/src/lib/licence/types";
 import { generateDeviceToken } from "@/src/lib/monitoring/device-auth";
 import { runOfflineWatchdog } from "@/src/lib/monitoring/ingest";
 import { logAuditEvent } from "./audit";
@@ -54,6 +55,9 @@ export interface DeviceSummary {
 export async function listDevicesAction(orgSlug: string) {
   const access = await tryOrgAccess(orgSlug);
   if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
+  if (!gate.ok) return { error: gate.error };
 
   // Checking for silent devices as the page loads means a deployment with no
   // scheduler still surfaces outages. It is not a substitute for the cron —
@@ -142,6 +146,9 @@ export async function registerDeviceAction(input: {
 }) {
   const access = await tryOrgAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
+  if (!gate.ok) return { error: gate.error };
   const { ctx } = access;
 
   if (input.environmentId) {
@@ -410,6 +417,9 @@ export async function listEnvironmentsForDeviceAction(orgSlug: string) {
   const access = await tryOrgAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
+  const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
+  if (!gate.ok) return { error: gate.error };
+
   const rows = await db.query.monitorEnvironment.findMany({
     where: and(
       eq(monitorEnvironment.organizationId, access.ctx.organizationId),
@@ -434,6 +444,9 @@ export async function listEnvironmentsForDeviceAction(orgSlug: string) {
 async function guardDevice(deviceId: string, orgSlug: string) {
   const access = await tryOrgAccess(orgSlug);
   if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
+  if (!gate.ok) return { error: gate.error };
 
   const device = await db.query.monitorDevice.findFirst({
     where: eq(monitorDevice.id, deviceId),
