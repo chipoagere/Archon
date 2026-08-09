@@ -1,14 +1,12 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import {
   IconCheck,
   IconLoader2,
   IconAlertTriangle,
   IconKey,
   IconCircleCheck,
-  IconExternalLink,
   IconTrash,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
@@ -287,13 +285,10 @@ export function BillingView({
                       ))}
                   </ul>
 
-                  {tier !== "free" && !isCurrent && isAdmin && (
-                    <Button asChild variant={tier === "pro" ? "default" : "outline"} className="w-full gap-1.5">
-                      <Link href={`/pricing?tier=${tier}&org=${encodeURIComponent(organizationId)}`} target="_blank">
-                        Get {TIER_LABELS[tier]} <IconExternalLink className="size-3.5" />
-                      </Link>
-                    </Button>
-                  )}
+                  {/* No purchase path while the paywall is off — every tier's
+                      capabilities are already granted, and the page this
+                      button pointed at no longer exists. Restore it alongside
+                      `PAYWALL_ENFORCED` if tiers ever come back. */}
                 </CardContent>
               </Card>
             );

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { IconLock, IconCheck, IconArrowRight, IconSparkles } from "@tabler/icons-react";
+import { IconLock, IconCheck, IconSparkles } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/src/lib/utils";
@@ -80,14 +80,12 @@ export function FeaturePaywall({ orgSlug, feature, requiredTier, children, isAdm
 
             <div className="mt-6 flex flex-wrap gap-2">
               {isAdmin ? (
-                <>
-                  <Button asChild className="gap-2">
-                    <Link href={`/${orgSlug}/settings/billing`}>
-                      <IconSparkles className="size-4" />
-                      View plans
-                    </Link>
-                  </Button>
-                </>
+                <Button asChild className="gap-2">
+                  <Link href={`/${orgSlug}/settings/billing`}>
+                    <IconSparkles className="size-4" />
+                    View plans
+                  </Link>
+                </Button>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Ask an owner or administrator of this laboratory to enable{" "}
