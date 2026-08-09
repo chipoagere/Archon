@@ -33,7 +33,8 @@
     "test:watch": "vitest",
     "test:audit": "vitest run tests/audit/chain-tamper.test.ts tests/audit/chain-canonical.test.ts tests/audit/chain-concurrency.test.ts",
     "test:audit:perf": "vitest run tests/audit/chain-performance.test.ts",
-    "verify:security": "npm run licence:verify && npm run verify:isolation && npm run verify:entitlements && npm run verify:queries && npm run verify:actions && npm run test:audit && npm run test:audit:perf",
+    "verify:pilot": "npx tsx scripts/verify-pilot.ts",
+    "verify:security": "npm run licence:verify && npm run verify:pilot && npm run verify:isolation && npm run verify:entitlements && npm run verify:queries && npm run verify:actions && npm run test:audit && npm run test:audit:perf",
     "verify": "npm run typecheck && npm run lint && npm run build"
   },
   "dependencies": {

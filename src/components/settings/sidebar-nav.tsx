@@ -14,6 +14,7 @@ import {
   IconGitBranch,
   IconKey,
   IconFileDescription,
+  IconCreditCard,
 } from "@tabler/icons-react";
 import {
   Tooltip,
@@ -34,6 +35,11 @@ const navItems = [
     title: "Members",
     href: "/members",
     icon: IconUsers,
+  },
+  {
+    title: "Billing",
+    href: "/billing",
+    icon: IconCreditCard,
   },
   {
     title: "Integrations",

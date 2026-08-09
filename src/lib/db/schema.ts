@@ -2975,6 +2975,123 @@ export const subscription = pgTable(
 );
 
 /**
+ * An attempt to buy a licence through a payment provider.
+ *
+ * Written before the customer is sent to the provider, and looked up again when
+ * the provider calls back. It exists because a webhook arrives with a payment
+ * reference and nothing else — without a local record there is no trustworthy
+ * way to know which organization and which tier a payment was for. Taking that
+ * from the callback body instead would let anyone who can reach the endpoint
+ * name their own tier.
+ *
+ * It also leaves a trail of abandoned and failed checkouts, which is the first
+ * thing worth looking at when somebody says they tried to pay and nothing
+ * happened.
+ */
+export const paymentOrder = pgTable(
+  "payment_order",
+  {
+    /** Also the reference sent to the provider. */
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    provider: text("provider").notNull(), // "stripe" | "paynow"
+    /** The tier this purchase grants on success. Never read from the callback. */
+    tier: text("tier").notNull(),
+    /** Licence term in months. */
+    months: integer("months").default(12).notNull(),
+
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").default("USD").notNull(),
+
+    /** pending | paid | failed | cancelled */
+    status: text("status").default("pending").notNull(),
+
+    /** Provider-side identifier: Stripe session id, Paynow poll URL. */
+    providerReference: text("provider_reference"),
+    /** Paynow requires polling its status URL to confirm a payment. */
+    pollUrl: text("poll_url"),
+
+    /** The licence minted when this order was fulfilled. */
+    licenceId: text("licence_id"),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    paidAt: timestamp("paid_at"),
+    failureReason: text("failure_reason"),
+  },
+  (table) => [
+    index("paymentOrder_organizationId_idx").on(table.organizationId),
+    index("paymentOrder_status_idx").on(table.status),
+  ],
+);
+
+/**
+ * A published pilot code and how many times it has been taken up.
+ *
+ * The row is the counter. Redemption increments it in a single conditional
+ * UPDATE guarded by `redemption_count < max_redemptions`, so two laboratories
+ * racing for the last slot cannot both win — the check and the increment are
+ * the same statement, which is the only way to get this right under
+ * concurrency.
+ */
+export const pilotCode = pgTable(
+  "pilot_code",
+  {
+    id: text("id").primaryKey(),
+    /** Normalised (upper case, separators stripped) so lookup is exact. */
+    code: text("code").notNull().unique(),
+    /** Shown to people; the punctuated form of the same code. */
+    displayCode: text("display_code").notNull(),
+
+    maxRedemptions: integer("max_redemptions").notNull(),
+    redemptionCount: integer("redemption_count").default(0).notNull(),
+
+    /** Tier and term the redeemed licence carries. */
+    tier: text("tier").notNull(),
+    durationDays: integer("duration_days").notNull(),
+
+    note: text("note"),
+    /** Set to withdraw the code without deleting the redemption history. */
+    disabledAt: timestamp("disabled_at"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("pilotCode_code_idx").on(table.code)],
+);
+
+/**
+ * A single laboratory's use of a pilot code.
+ *
+ * `organizationId` is unique across the whole table, not just per code: one
+ * pilot per laboratory. Without that, codes could be chained to extend an
+ * evaluation indefinitely, and the cap would count redemptions rather than
+ * laboratories.
+ */
+export const pilotRedemption = pgTable(
+  "pilot_code_redemption",
+  {
+    id: text("id").primaryKey(),
+    pilotCodeId: text("pilot_code_id")
+      .notNull()
+      .references(() => pilotCode.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** The licence this redemption minted. */
+    licenceId: text("licence_id"),
+    redeemedBy: text("redeemed_by").references(() => user.id),
+    redeemedAt: timestamp("redeemed_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("pilotRedemption_organization_unique").on(table.organizationId),
+    index("pilotRedemption_pilotCodeId_idx").on(table.pilotCodeId),
+  ],
+);
+
+/**
  * First-run onboarding progress, per user per organization.
  *
  * Held server-side rather than in localStorage so that a user who signs in on a
@@ -3022,6 +3139,29 @@ export const subscriptionRelations = relations(subscription, ({ one }) => ({
   }),
 }));
 
+export const paymentOrderRelations = relations(paymentOrder, ({ one }) => ({
+  organization: one(organization, {
+    fields: [paymentOrder.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export const pilotCodeRelations = relations(pilotCode, ({ many }) => ({
+  redemptions: many(pilotRedemption),
+}));
+
+export const pilotRedemptionRelations = relations(pilotRedemption, ({ one }) => ({
+  pilotCode: one(pilotCode, {
+    fields: [pilotRedemption.pilotCodeId],
+    references: [pilotCode.id],
+  }),
+  organization: one(organization, {
+    fields: [pilotRedemption.organizationId],
+    references: [organization.id],
+  }),
+  redeemer: one(user, { fields: [pilotRedemption.redeemedBy], references: [user.id] }),
+}));
+
 export const onboardingProgressRelations = relations(onboardingProgress, ({ one }) => ({
   user: one(user, { fields: [onboardingProgress.userId], references: [user.id] }),
   organization: one(organization, {
@@ -3066,6 +3206,9 @@ export type StoredObject = typeof storedObject.$inferSelect;
 
 export type Licence = typeof licence.$inferSelect;
 export type Subscription = typeof subscription.$inferSelect;
+export type PaymentOrder = typeof paymentOrder.$inferSelect;
+export type PilotCode = typeof pilotCode.$inferSelect;
+export type PilotRedemption = typeof pilotRedemption.$inferSelect;
 export type OnboardingProgress = typeof onboardingProgress.$inferSelect;
 
 // Convenience type exports for the accreditation layer.

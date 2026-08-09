@@ -268,6 +268,25 @@ export const env = {
   /** Some local runtimes are put behind an auth proxy; most need nothing. */
   LOCAL_AI_API_KEY: optional("LOCAL_AI_API_KEY"),
 
+  // ── Licensing ──────────────────────────────────────────────────────────
+  //
+  // The public key ships with every deployment and verifies licence keys
+  // offline. The signing key belongs on the issuing machine only — a web server
+  // holding it can mint an unlimited licence for the whole field. Pilot
+  // redemptions and card payments do not need it: they fall back to a
+  // deployment-local grant, see src/lib/licence/grant.ts.
+  LICENCE_PUBLIC_KEY: optional("LICENCE_PUBLIC_KEY"),
+
+  // ── Payments ───────────────────────────────────────────────────────────
+  //
+  // Both optional and independent. A deployment with neither configured is a
+  // normal deployment — institutional laboratories buy by invoice and purchase
+  // order, and that path needs no provider at all.
+  STRIPE_SECRET_KEY: optional("STRIPE_SECRET_KEY"),
+  STRIPE_WEBHOOK_SECRET: optional("STRIPE_WEBHOOK_SECRET"),
+  PAYNOW_INTEGRATION_ID: optional("PAYNOW_INTEGRATION_ID"),
+  PAYNOW_INTEGRATION_KEY: optional("PAYNOW_INTEGRATION_KEY"),
+
   // Outbound webhooks may be restricted to an allowlist of hosts.
   WEBHOOK_ALLOWED_HOSTS: (process.env.WEBHOOK_ALLOWED_HOSTS || "")
     .split(",")
@@ -344,6 +363,29 @@ export function getDeploymentReadiness() {
         "AI_MODE=cloud sends sample, notebook and protocol data to OpenRouter, and on " +
         "to whichever model provider it routes to. Set AI_MODE=local (with " +
         "LOCAL_AI_BASE_URL) or AI_MODE=off for full sovereignty.",
+    },
+    {
+      key: "licence_public_key",
+      label: "Licence verification",
+      ok: !!env.LICENCE_PUBLIC_KEY,
+      detail: "Licence keys can be verified offline against the configured public key.",
+      remediation:
+        "Without LICENCE_PUBLIC_KEY no licence key can be verified, so paid capabilities " +
+        "stay locked even for a laboratory that has paid. Set it to the public half of " +
+        "the issuing keypair (`npm run licence:keygen`).",
+    },
+    {
+      key: "stripe_webhook",
+      label: "Card payment fulfilment",
+      // Only meaningful once card payments are switched on at all.
+      ok: !env.STRIPE_SECRET_KEY || !!env.STRIPE_WEBHOOK_SECRET,
+      detail: env.STRIPE_SECRET_KEY
+        ? "Stripe webhooks are signed and verified before a licence is granted."
+        : "Card payments are not enabled on this deployment.",
+      remediation:
+        "STRIPE_SECRET_KEY is set but STRIPE_WEBHOOK_SECRET is not, so payments will be " +
+        "taken and no licence will ever be issued for them. Set the endpoint's signing " +
+        "secret from the Stripe dashboard.",
     },
   ];
 }

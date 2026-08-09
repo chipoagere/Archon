@@ -104,7 +104,22 @@ export function signLicence(payload: LicencePayload, privateKeyB64?: string): st
 
 export type VerifyResult =
   | { valid: true; payload: LicencePayload }
-  | { valid: false; reason: string };
+  | {
+      valid: false;
+      reason: string;
+      /**
+       * True when verification could not be *attempted* because this deployment
+       * is misconfigured — as opposed to a licence that was actually checked and
+       * found bad.
+       *
+       * The distinction is load-bearing. Callers revoke a licence that fails
+       * verification, and an unset LICENCE_PUBLIC_KEY would otherwise make them
+       * destroy a perfectly valid licence the first time anybody opened the
+       * billing page. A configuration fault is ours to fix, not grounds to
+       * revoke a customer's key.
+       */
+      configurationError?: boolean;
+    };
 
 /**
  * Verify a licence token offline.
@@ -118,6 +133,7 @@ export function verifyLicence(token: string, publicKeyB64?: string): VerifyResul
   if (!keyB64) {
     return {
       valid: false,
+      configurationError: true,
       reason:
         "No licence public key is configured on this deployment. Set LICENCE_PUBLIC_KEY.",
     };
@@ -146,11 +162,19 @@ export function verifyLicence(token: string, publicKeyB64?: string): VerifyResul
   try {
     const raw = Buffer.from(keyB64, "base64");
     if (raw.length !== 32) {
-      return { valid: false, reason: "The configured licence public key is invalid." };
+      return {
+        valid: false,
+        configurationError: true,
+        reason: "The configured licence public key is invalid.",
+      };
     }
     publicKey = publicKeyFromRaw(raw);
   } catch {
-    return { valid: false, reason: "The configured licence public key is invalid." };
+    return {
+      valid: false,
+      configurationError: true,
+      reason: "The configured licence public key is invalid.",
+    };
   }
 
   if (!edVerify(null, body, publicKey, signature)) {

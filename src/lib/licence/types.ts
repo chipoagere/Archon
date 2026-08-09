@@ -102,10 +102,18 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
   ],
 };
 
+/**
+ * Customer-facing tier names.
+ *
+ * The internal identifiers stay `free`/`pro`/`max` because they are inside
+ * signed licence payloads — renaming an identifier would invalidate every key
+ * already issued. Only the labels change, and `normaliseTier` above absorbs the
+ * older spellings that are still in the field.
+ */
 export const TIER_LABELS: Record<Tier, string> = {
   free: "Free",
-  pro: "Pro",
-  max: "Max",
+  pro: "Professional",
+  max: "Accredited",
 };
 
 export const TIER_ORDER: Record<Tier, number> = {

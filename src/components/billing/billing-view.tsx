@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   IconCheck,
   IconLoader2,
@@ -8,9 +10,13 @@ import {
   IconKey,
   IconCircleCheck,
   IconTrash,
+  IconTicket,
+  IconCreditCard,
+  IconFileInvoice,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,13 +33,21 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/src/lib/utils";
 import { installLicenceAction, removeLicenceAction } from "@/src/lib/actions/licence";
+import { redeemPilotCodeAction } from "@/src/lib/actions/pilot";
+import { startCheckoutAction, confirmPendingOrderAction } from "@/src/lib/actions/checkout";
+import { PLANS, addedFeatures, type PlanId } from "@/src/lib/licence/plans";
 import {
   FEATURE_DESCRIPTIONS,
-  TIER_FEATURES,
   TIER_LABELS,
   type Entitlements,
-  type Tier,
 } from "@/src/lib/licence/types";
+import type { ProviderId } from "@/src/lib/payments/types";
+
+interface ProviderSummary {
+  id: ProviderId;
+  label: string;
+  blurb: string;
+}
 
 interface Props {
   orgSlug: string;
@@ -49,29 +63,35 @@ interface Props {
     note: string | null;
     source: string;
   } | null;
+  providers: ProviderSummary[];
+  pilot: {
+    code: string;
+    remaining: number;
+    total: number;
+    durationDays: number;
+    available: boolean;
+    alreadyRedeemed: boolean;
+  };
+  latestOrder: {
+    id: string;
+    status: string;
+    provider: string;
+    failureReason: string | null;
+  } | null;
+  returnedOrderId: string | null;
+  returnedStatus: string | null;
   isOwner: boolean;
   isAdmin: boolean;
 }
 
-const PRICING: Record<Tier, { price: string; cadence: string; pitch: string }> = {
-  free: {
-    price: "Free",
-    cadence: "self-hosted, unlimited users",
-    pitch: "The full electronic lab notebook, sample pipeline and inventory. Yours permanently.",
-  },
-  pro: {
-    price: "$600",
-    cadence: "per laboratory / month",
-    pitch: "Everything needed to assess and demonstrate compliance to an assessor.",
-  },
-  max: {
-    price: "$2,200",
-    cadence: "per laboratory / month",
-    pitch: "Adds the validation documentation regulated buyers are required to hold.",
-  },
-};
-
 const fmt = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : "—");
+
+const SOURCE_LABELS: Record<string, string> = {
+  manual: "Invoice / licence key",
+  pilot: "Pilot programme",
+  stripe: "Card (Stripe)",
+  paynow: "Paynow",
+};
 
 export function BillingView({
   orgSlug,
@@ -80,16 +100,53 @@ export function BillingView({
   entitlements,
   verificationError,
   licence,
+  providers,
+  pilot,
+  latestOrder,
+  returnedOrderId,
+  returnedStatus,
   isOwner,
   isAdmin,
 }: Props) {
+  const router = useRouter();
   const [token, setToken] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  const [pilotInput, setPilotInput] = React.useState("");
+  const [busy, setBusy] = React.useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
+  const currentTier = entitlements.tier;
+  const onFreeTier = currentTier === "free";
+
+  /**
+   * Confirm a payment the customer has just returned from.
+   *
+   * Paynow's result callback can be delayed, or blocked entirely by a firewall
+   * in front of a self-hosted deployment — in which case the customer is
+   * looking at a page that says Free immediately after paying. Polling on
+   * return closes that window. Idempotent server-side, so it cannot double-grant.
+   */
+  React.useEffect(() => {
+    if (!returnedOrderId || returnedStatus === "cancelled") return;
+    if (latestOrder?.status === "paid") return;
+
+    let cancelled = false;
+    void (async () => {
+      const result = await confirmPendingOrderAction(orgSlug, returnedOrderId);
+      if (cancelled) return;
+      if ("success" in result && result.status === "paid") {
+        toast.success("Payment confirmed — your licence is active.");
+        router.refresh();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgSlug, returnedOrderId, returnedStatus, latestOrder?.status, router]);
+
   const install = async () => {
-    setBusy(true);
+    setBusy("install");
     try {
       const result = await installLicenceAction(orgSlug, token);
       if ("error" in result) {
@@ -100,23 +157,60 @@ export function BillingView({
         description: `Valid until ${result.expiresAt.slice(0, 10)}.`,
       });
       setToken("");
+      router.refresh();
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const redeemPilot = async () => {
+    setBusy("pilot");
+    try {
+      const result = await redeemPilotCodeAction(orgSlug, pilotInput);
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${result.tierLabel} unlocked for ${result.durationDays} days`, {
+        description: `Your pilot runs until ${result.expiresAt.slice(0, 10)}, then returns to Free.`,
+      });
+      setPilotInput("");
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const buy = async (planId: PlanId, providerId: ProviderId) => {
+    setBusy(`${planId}:${providerId}`);
+    try {
+      const result = await startCheckoutAction(orgSlug, planId, providerId);
+      if ("error" in result) {
+        toast.error(result.error);
+        setBusy(null);
+        return;
+      }
+      // Leaving the app entirely — keep the spinner until navigation happens.
+      window.location.href = result.redirectUrl;
+    } catch {
+      toast.error("Could not start checkout.");
+      setBusy(null);
     }
   };
 
   const remove = async () => {
-    setBusy(true);
+    setBusy("remove");
     try {
       const result = await removeLicenceAction(orgSlug);
       if ("error" in result) {
         toast.error(result.error);
         return;
       }
-      toast.success("Licence removed. This laboratory is now on the Community tier.");
+      toast.success("Licence removed. This laboratory is now on the Free tier.");
       setConfirmRemove(false);
+      router.refresh();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -127,60 +221,75 @@ export function BillingView({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const currentTier = entitlements.tier;
-
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
+    <div className="flex max-w-4xl flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Licence and billing</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {organizationName}
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{organizationName}</p>
       </div>
 
+      {/* ── Alerts ─────────────────────────────────────────────────────── */}
+
+      {returnedStatus === "cancelled" && (
+        <Notice tone="muted">
+          Checkout was cancelled. Nothing has been charged and your laboratory is unchanged.
+        </Notice>
+      )}
+
+      {latestOrder?.status === "pending" && returnedStatus !== "cancelled" && (
+        <Notice tone="amber" icon>
+          <p className="text-sm font-medium">A payment is still being confirmed</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Your {SOURCE_LABELS[latestOrder.provider] ?? latestOrder.provider} payment has not been
+            confirmed yet. Mobile money can take a few minutes. This page updates itself when it
+            arrives, and your licence activates automatically.
+          </p>
+        </Notice>
+      )}
+
+      {latestOrder?.status === "failed" && (
+        <Notice tone="red" icon>
+          <p className="text-sm font-medium">The last payment attempt did not complete</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {latestOrder.failureReason ?? "No further detail was returned."} Nothing has been
+            charged. You can try again below, or pay by invoice.
+          </p>
+        </Notice>
+      )}
+
       {verificationError && (
-        <Card className="border-red-500/30 bg-red-500/[0.03]">
-          <CardContent className="flex items-start gap-3 py-4">
-            <IconAlertTriangle className="size-5 mt-0.5 shrink-0 text-red-500" />
-            <div>
-              <p className="font-medium text-sm">This licence could not be verified</p>
-              <p className="text-sm text-muted-foreground mt-0.5">{verificationError}</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                The laboratory has been returned to the Community tier. Your records are unaffected.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <Notice tone="red" icon>
+          <p className="text-sm font-medium">This licence could not be verified</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{verificationError}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            The laboratory is running on the Free tier meanwhile. Your records are unaffected.
+          </p>
+        </Notice>
       )}
 
       {entitlements.expired && (
-        <Card className="border-amber-500/30 bg-amber-500/[0.04]">
-          <CardContent className="flex items-start gap-3 py-4">
-            <IconAlertTriangle className="size-5 mt-0.5 shrink-0 text-amber-500" />
-            <div>
-              <p className="font-medium text-sm">Your licence expired on {fmt(entitlements.expiresAt)}</p>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                Compliance features are paused. Every record, the audit trail and all signatures
-                remain intact and fully accessible &mdash; renew whenever you are ready.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <Notice tone="amber" icon>
+          <p className="text-sm font-medium">
+            Your licence expired on {fmt(entitlements.expiresAt)}
+          </p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Compliance features are paused. Every record, the audit trail and all signatures remain
+            intact and fully accessible &mdash; renew whenever you are ready.
+          </p>
+        </Notice>
       )}
 
       {entitlements.expiringSoon && !entitlements.expired && (
-        <Card className="border-amber-500/25 bg-amber-500/[0.03]">
-          <CardContent className="flex items-center gap-3 py-3.5">
-            <IconAlertTriangle className="size-4 shrink-0 text-amber-500" />
-            <p className="text-sm">
-              Your licence expires on <strong>{fmt(entitlements.expiresAt)}</strong>. Renew to avoid
-              interruption to compliance reporting.
-            </p>
-          </CardContent>
-        </Card>
+        <Notice tone="amber" icon>
+          <p className="text-sm">
+            Your licence expires on <strong>{fmt(entitlements.expiresAt)}</strong>. Renew to avoid
+            interruption to compliance reporting.
+          </p>
+        </Notice>
       )}
 
-      {/* Current plan */}
+      {/* ── Current plan ───────────────────────────────────────────────── */}
+
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -192,9 +301,9 @@ export function BillingView({
               variant="outline"
               className={cn(
                 "text-xs",
-                currentTier === "free"
-                  ? "bg-slate-500/10 text-slate-500 border-slate-500/25"
-                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
+                onFreeTier
+                  ? "border-slate-500/25 bg-slate-500/10 text-slate-500"
+                  : "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
               )}
             >
               {TIER_LABELS[currentTier]}
@@ -207,21 +316,23 @@ export function BillingView({
               <Row label="Issued" value={fmt(licence.issuedAt)} />
               <Row label="Expires" value={fmt(licence.expiresAt)} />
               {licence.reference && <Row label="Reference" value={licence.reference} />}
-              <Row
-                label="Source"
-                value={licence.source === "manual" ? "Invoice / manual" : licence.source}
-              />
+              <Row label="Source" value={SOURCE_LABELS[licence.source] ?? licence.source} />
               {licence.note && <Row label="Note" value={licence.note} />}
             </dl>
           ) : (
             <p className="text-sm text-muted-foreground">
-              This laboratory is running the free Community tier. The notebook, samples, protocols,
-              inventory, audit trail and electronic signatures are all fully available.
+              This laboratory is running the Free tier. The notebook, samples, protocols, inventory,
+              audit trail and electronic signatures are all fully available and always will be.
             </p>
           )}
 
           {isOwner && licence && !entitlements.expired && (
-            <Button variant="outline" size="sm" onClick={() => setConfirmRemove(true)} className="gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmRemove(true)}
+              className="gap-1.5"
+            >
               <IconTrash className="size-3.5" />
               Remove licence
             </Button>
@@ -229,66 +340,163 @@ export function BillingView({
         </CardContent>
       </Card>
 
-      {/* Plans */}
+      {/* ── Pilot programme ────────────────────────────────────────────── */}
+
+      {isAdmin && onFreeTier && !pilot.alreadyRedeemed && pilot.available && (
+        <Card className="border-2 border-dashed">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <IconTicket className="size-4 text-primary" />
+              Have a pilot code?
+              <Badge variant="outline" className="ml-1 text-[10px]">
+                {pilot.remaining} of {pilot.total} left
+              </Badge>
+            </CardTitle>
+            <CardDescription>
+              Unlocks every capability for {pilot.durationDays} days, free. It expires on its own and
+              returns this laboratory to Free &mdash; nothing is lost and nothing auto-renews.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Input
+                value={pilotInput}
+                onChange={(e) => setPilotInput(e.target.value)}
+                placeholder={pilot.code}
+                disabled={busy !== null}
+                className="max-w-xs font-mono"
+                aria-label="Pilot code"
+              />
+              <Button onClick={redeemPilot} disabled={busy !== null || !pilotInput.trim()} className="gap-2">
+                {busy === "pilot" && <IconLoader2 className="size-4 animate-spin" />}
+                Redeem
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              One pilot per laboratory. Codes are published on our{" "}
+              <Link href="/pricing" className="underline underline-offset-4">
+                pricing page
+              </Link>
+              .
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {pilot.alreadyRedeemed && onFreeTier && (
+        <Notice tone="muted">
+          This laboratory has already used its pilot. To continue with the paid capabilities, choose
+          a plan below or ask us for an invoice.
+        </Notice>
+      )}
+
+      {/* ── Plans ──────────────────────────────────────────────────────── */}
+
       <div>
-        <h2 className="text-lg font-semibold tracking-tight mb-3">Plans</h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          {(["free", "pro", "max"] as Tier[]).map((tier) => {
-            const isCurrent = tier === currentTier;
+        <h2 className="mb-1 text-lg font-semibold tracking-tight">Plans</h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Unlimited users at every tier. Priced per laboratory, per year.
+        </p>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {PLANS.map((plan) => {
+            const isCurrent = plan.tier === currentTier && plan.selfServe;
+            const added = addedFeatures(plan);
+
             return (
               <Card
-                key={tier}
+                key={plan.id}
                 className={cn(
                   "flex flex-col",
                   isCurrent && "border-2 border-primary/40",
-                  tier === "pro" && !isCurrent && "border-primary/20",
+                  plan.featured && !isCurrent && "border-primary/25",
                 )}
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="text-base">{TIER_LABELS[tier]}</CardTitle>
+                    <CardTitle className="text-base">{plan.name}</CardTitle>
                     {isCurrent && (
                       <Badge variant="outline" className="text-[10px]">
                         Current
                       </Badge>
                     )}
+                    {!plan.selfServe && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Quotation
+                      </Badge>
+                    )}
                   </div>
                   <div className="mt-2">
-                    <span className="text-2xl font-bold tracking-tight">{PRICING[tier].price}</span>
-                    <span className="text-xs text-muted-foreground ml-1.5">
-                      {PRICING[tier].cadence}
-                    </span>
+                    <span className="text-2xl font-bold tracking-tight">{plan.price}</span>
+                    <span className="ml-1.5 text-xs text-muted-foreground">{plan.cadence}</span>
                   </div>
-                  <CardDescription className="mt-1.5">{PRICING[tier].pitch}</CardDescription>
+                  <CardDescription className="mt-1.5">{plan.pitch}</CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-1 flex-col justify-between gap-4">
+
+                <CardContent className="flex flex-1 flex-col gap-4">
                   <ul className="space-y-2">
-                    <li className="flex items-start gap-2 text-sm">
-                      <IconCheck className="size-4 mt-0.5 shrink-0 text-emerald-500" />
-                      <span>
-                        {tier === "free"
-                          ? "ELN, samples, protocols, SOPs, inventory"
-                          : "Everything in " + TIER_LABELS[tier === "pro" ? "free" : "pro"]}
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2 text-sm">
-                      <IconCheck className="size-4 mt-0.5 shrink-0 text-emerald-500" />
-                      <span>Tamper-evident audit trail &amp; e-signatures</span>
-                    </li>
-                    {TIER_FEATURES[tier]
-                      .filter((f) => !TIER_FEATURES[tier === "max" ? "pro" : "free"].includes(f))
-                      .map((f) => (
-                        <li key={f} className="flex items-start gap-2 text-sm">
-                          <IconCheck className="size-4 mt-0.5 shrink-0 text-emerald-500" />
-                          <span>{FEATURE_DESCRIPTIONS[f].title}</span>
-                        </li>
-                      ))}
+                    {plan.inherits && (
+                      <li className="text-sm font-medium">
+                        Everything in {PLANS.find((p) => p.id === plan.inherits)?.name}, plus
+                      </li>
+                    )}
+                    {added.map((f) => (
+                      <li key={f} className="flex items-start gap-2 text-sm">
+                        <IconCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                        <span>{FEATURE_DESCRIPTIONS[f].title}</span>
+                      </li>
+                    ))}
+                    {added.length === 0 && (
+                      <li className="flex items-start gap-2 text-sm">
+                        <IconCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                        <span>{plan.highlights[0]}</span>
+                      </li>
+                    )}
                   </ul>
 
-                  {/* No purchase path while the paywall is off — every tier's
-                      capabilities are already granted, and the page this
-                      button pointed at no longer exists. Restore it alongside
-                      `PAYWALL_ENFORCED` if tiers ever come back. */}
+                  <div className="mt-auto space-y-2 border-t pt-4">
+                    {!plan.selfServe ? (
+                      <p className="text-xs text-muted-foreground">
+                        Multi-site pricing is set by quotation. Send us your organization ID below
+                        and the number of sites.
+                      </p>
+                    ) : plan.annualUsdCents === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Always available. Nothing to buy.
+                      </p>
+                    ) : isCurrent ? (
+                      <p className="text-xs text-muted-foreground">
+                        This is your current plan. Renew with a licence key or by paying again below.
+                      </p>
+                    ) : providers.length > 0 ? (
+                      <>
+                        {providers.map((provider) => (
+                          <Button
+                            key={provider.id}
+                            onClick={() => buy(plan.id, provider.id)}
+                            disabled={busy !== null}
+                            variant={provider.id === "stripe" ? "default" : "outline"}
+                            className="w-full gap-2"
+                          >
+                            {busy === `${plan.id}:${provider.id}` ? (
+                              <IconLoader2 className="size-4 animate-spin" />
+                            ) : (
+                              <IconCreditCard className="size-4" />
+                            )}
+                            {provider.label}
+                          </Button>
+                        ))}
+                        <p className="text-[11px] leading-snug text-muted-foreground">
+                          {providers.map((p) => p.blurb).join(" ")}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Online payment is not configured on this deployment. Request an invoice
+                        below &mdash; it is how most institutional laboratories buy anyway.
+                      </p>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             );
@@ -296,17 +504,19 @@ export function BillingView({
         </div>
       </div>
 
-      {/* Licence key entry */}
+      {/* ── Invoice / licence key ──────────────────────────────────────── */}
+
       {isAdmin && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <IconKey className="size-4 text-muted-foreground" />
-              Activate a licence key
+            <CardTitle className="flex items-center gap-2 text-base">
+              <IconFileInvoice className="size-4 text-muted-foreground" />
+              Paying by invoice or purchase order
             </CardTitle>
             <CardDescription>
-              Paid by invoice or purchase order? Paste the licence key you were sent. It is verified
-              offline &mdash; this deployment makes no outbound connection to activate.
+              Most institutional laboratories cannot pay by card, and Archon is built for that.
+              Quote the identifier below when requesting a quotation &mdash; licences are bound to
+              it.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -314,51 +524,69 @@ export function BillingView({
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Your organization ID
               </p>
-              <div className="flex items-center gap-2 mt-1.5">
-                <code className="font-mono text-xs break-all">{organizationId}</code>
-                <Button variant="ghost" size="sm" onClick={copyOrgId} className="h-6 shrink-0 px-2 text-xs">
+              <div className="mt-1.5 flex items-center gap-2">
+                <code className="break-all font-mono text-xs">{organizationId}</code>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={copyOrgId}
+                  className="h-6 shrink-0 px-2 text-xs"
+                >
                   {copied ? <IconCircleCheck className="size-3.5" /> : "Copy"}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground mt-1.5">
-                Quote this when requesting a quotation &mdash; licences are bound to it.
-              </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="licence-key">Licence key</Label>
+              <Label htmlFor="licence-key" className="flex items-center gap-1.5">
+                <IconKey className="size-3.5 text-muted-foreground" />
+                Activate a licence key
+              </Label>
               <Textarea
                 id="licence-key"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 rows={4}
-                disabled={busy}
+                disabled={busy !== null}
                 placeholder="eyJ2IjoxLCJvcmciOiJvcmdf…"
                 className="font-mono text-xs"
               />
+              <p className="text-xs text-muted-foreground">
+                Verified offline &mdash; this deployment makes no outbound connection to activate.
+              </p>
             </div>
 
-            <Button onClick={install} disabled={busy || !token.trim()} className="gap-2">
-              {busy && <IconLoader2 className="size-4 animate-spin" />}
+            <Button onClick={install} disabled={busy !== null || !token.trim()} className="gap-2">
+              {busy === "install" && <IconLoader2 className="size-4 animate-spin" />}
               Activate
             </Button>
           </CardContent>
         </Card>
       )}
 
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        An expired or removed licence returns this laboratory to the Free tier. It never removes
+        access to your records: every entry, sample, protocol, dataset, audit entry and signature
+        stays readable and exportable, indefinitely. See our{" "}
+        <Link href="/legal/terms" className="underline underline-offset-4">
+          terms
+        </Link>
+        .
+      </p>
+
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this licence?</AlertDialogTitle>
             <AlertDialogDescription>
-              This laboratory will return to the Community tier and compliance features will be
-              paused. No records, audit entries or signatures are deleted, and you can re-activate
-              the same key at any time before it expires.
+              This laboratory will return to the Free tier and compliance features will be paused. No
+              records, audit entries or signatures are deleted, and you can re-activate the same key
+              at any time before it expires.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={remove} disabled={busy}>
+            <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={remove} disabled={busy !== null}>
               Remove licence
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -371,8 +599,35 @@ export function BillingView({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-3 sm:block">
-      <dt className="text-muted-foreground text-xs uppercase tracking-wider">{label}</dt>
+      <dt className="text-xs uppercase tracking-wider text-muted-foreground">{label}</dt>
       <dd className="font-medium sm:mt-0.5">{value}</dd>
     </div>
+  );
+}
+
+function Notice({
+  tone,
+  icon,
+  children,
+}: {
+  tone: "amber" | "red" | "muted";
+  icon?: boolean;
+  children: React.ReactNode;
+}) {
+  const tones = {
+    amber: "border-amber-500/30 bg-amber-500/[0.04] text-amber-500",
+    red: "border-red-500/30 bg-red-500/[0.03] text-red-500",
+    muted: "border-border bg-muted/30 text-muted-foreground",
+  } as const;
+
+  return (
+    <Card className={cn("border", tones[tone].split(" ").slice(0, 2).join(" "))}>
+      <CardContent className="flex items-start gap-3 py-4">
+        {icon && (
+          <IconAlertTriangle className={cn("mt-0.5 size-5 shrink-0", tones[tone].split(" ")[2])} />
+        )}
+        <div className="min-w-0 text-sm">{children}</div>
+      </CardContent>
+    </Card>
   );
 }

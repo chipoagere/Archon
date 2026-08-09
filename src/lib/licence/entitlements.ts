@@ -12,7 +12,8 @@ import { cache } from "react";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { licence, project } from "@/src/lib/db/schema";
-import { verifyLicence, licenceMatchesOrg } from "./sign";
+import { licenceMatchesOrg } from "./sign";
+import { verifyStoredLicence } from "./grant";
 import {
   COMMUNITY_ENTITLEMENTS,
   UNLOCKED_ENTITLEMENTS,
@@ -29,18 +30,21 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * Whether licences gate anything at all.
  *
- * **Currently false: every deployment gets every capability, free.** This is the
- * single switch for it — the licence system underneath is untouched and still
- * signs, verifies and stores exactly as before, so restoring the paywall is
- * this one line and nothing else.
+ * **Currently true: capabilities follow the installed licence.** This is the
+ * single switch — setting it false returns every deployment to the top tier
+ * without touching a single call site, which is how it was run while the
+ * commercial layer was being rebuilt.
  *
- * It is enforced here rather than by deleting the checks at each call site
- * because the call sites are the security boundary: `requireEntitlement`,
- * `guardFeature` and the rest keep running, they simply always find the
- * capability present. Ripping them out and putting them back is how a feature
- * silently ends up ungated after the paywall returns.
+ * It is enforced here rather than at each call site because the call sites are
+ * the security boundary: `requireEntitlement`, `guardFeature` and the rest keep
+ * running either way, they simply always find the capability present when this
+ * is off. Ripping them out and putting them back is how a feature silently ends
+ * up ungated.
+ *
+ * Typed as `boolean` rather than left to infer the literal, so both branches
+ * below stay type-checked and the switch keeps working in either position.
  */
-export const PAYWALL_ENFORCED = false;
+export const PAYWALL_ENFORCED: boolean = true;
 
 /**
  * Current entitlements for an organization.
@@ -137,10 +141,7 @@ export async function getResearchCapacity(organizationId: string): Promise<{
 export async function revalidateLicence(organizationId: string): Promise<
   { ok: true; entitlements: Entitlements } | { ok: false; reason: string }
 > {
-  // With no paywall there is nothing to re-verify, and attempting it would be
-  // actively harmful: a deployment with no LICENCE_PUBLIC_KEY set fails
-  // verification and *revokes* the stored licence as a side effect. That would
-  // quietly destroy a real licence the moment somebody opened the billing page.
+  // With no paywall there is nothing to re-verify.
   if (!PAYWALL_ENFORCED) return { ok: true, entitlements: UNLOCKED_ENTITLEMENTS };
 
   const [row] = await db
@@ -152,9 +153,19 @@ export async function revalidateLicence(organizationId: string): Promise<
 
   if (!row) return { ok: true, entitlements: COMMUNITY_ENTITLEMENTS };
 
-  const result = verifyLicence(row.token);
+  // Accepts both a vendor-issued key and a grant this deployment minted for
+  // itself on pilot redemption or successful payment.
+  const result = verifyStoredLicence(row.token);
 
   if (!result.valid) {
+    // A deployment that cannot verify *anything* — no LICENCE_PUBLIC_KEY — must
+    // not treat that as evidence against the customer's licence. Revoking here
+    // would destroy a valid, paid-for key the first time somebody opened the
+    // billing page, and the fault is in our configuration, not their token.
+    if (result.configurationError) {
+      return { ok: false, reason: result.reason };
+    }
+
     await db
       .update(licence)
       .set({ revokedAt: new Date(), revokedReason: `Failed verification: ${result.reason}` })
