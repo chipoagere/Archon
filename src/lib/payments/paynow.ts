@@ -1,9 +1,14 @@
 /**
  * Paynow (Zimbabwe).
  *
- * The rail that actually works for a Zimbabwean seller. Stripe does not support
- * Zimbabwean sellers at all, so for a customer paying in-region — or paying by
- * EcoCash rather than by card — this is the path.
+ * The local rail. Stripe reaches the international customers once the company
+ * is an Estonian entity, but it does not reach a Zimbabwean laboratory paying
+ * by EcoCash from a phone, which is how a great deal of money actually moves
+ * here. That is what this is for.
+ *
+ * It needs Zimbabwean business registration to enable, so it may sit
+ * unconfigured for a while. That is fine — providers are independent and this
+ * one simply does not appear until its credentials are set.
  *
  * Paynow's protocol is form-encoded requests and SHA-512 hashes rather than
  * JSON and HMAC. The hash is computed over the concatenation of the field

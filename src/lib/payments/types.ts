@@ -1,26 +1,30 @@
 /**
  * The payment rail abstraction.
  *
- * Archon is sold from Zimbabwe to institutional laboratories, which produces an
- * awkward set of constraints: Stripe does not accept Zimbabwean sellers, most
- * institutional buyers pay by purchase order and bank transfer anyway, and the
- * customers who *can* pay by card are mostly outside the region. So there is no
- * single rail, and the design assumes there never will be.
+ * Archon is sold to institutional laboratories, mostly outside the seller's own
+ * country, which produces an awkward set of constraints: card processors accept
+ * sellers by jurisdiction rather than by merit, mobile money is the practical
+ * rail in the home market, and most institutional buyers pay by purchase order
+ * and bank transfer regardless of what a checkout page offers.
  *
- * Paynow is currently the only one implemented. The registry is kept rather
- * than collapsed into it because the constraint above has not gone away — a
- * second rail (Pesepay, Paddle, or Stripe behind a foreign entity) is a new
- * file implementing this interface, not a refactor of the checkout flow.
+ * So there is no single rail and the design assumes there never will be:
  *
- * Providers are configured independently, each is absent unless its credentials
- * are set, and the invoice path works with none configured at all. A deployment
- * with no payment provider is a normal deployment, not a broken one — at these
- * prices most laboratories pay by purchase order regardless.
+ *   - **Stripe** — reachable once the company is an Estonian OÜ. Cards, the
+ *     international customers, and the ones who want to pay without a
+ *     procurement cycle.
+ *   - **Paynow** — Zimbabwean mobile money and local cards. Needs Zimbabwean
+ *     business registration, so it may sit unconfigured for a while.
+ *
+ * Providers are configured independently and each is absent unless its own
+ * credentials are set, so either can go live without the other. The invoice
+ * path works with none configured at all — a deployment with no payment
+ * provider is a normal deployment, not a broken one, and at these prices most
+ * laboratories buy that way.
  */
 
 import type { Tier } from "@/src/lib/licence/types";
 
-export type ProviderId = "paynow";
+export type ProviderId = "stripe" | "paynow";
 
 export interface CheckoutRequest {
   /** Our order id. Round-trips through the provider and back on the callback. */
@@ -38,6 +42,7 @@ export interface CheckoutRequest {
   resultUrl: string;
   /** Prefilled on the checkout page where the provider supports it. */
   customerEmail?: string;
+  /** Used by Paynow; ignored by Stripe. */
   customerPhone?: string;
 }
 

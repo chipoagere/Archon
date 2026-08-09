@@ -1,5 +1,5 @@
 /**
- * Pilot codes, local grants and Paynow callback authentication.
+ * Pilot codes, local grants and payment callback authentication.
  *
  * Runs against a live database, like the other isolation checks, because the
  * redemption cap is enforced *in SQL* and a test that stubbed the database
@@ -17,6 +17,7 @@ import { issueLocalGrant, verifyStoredLicence, isLocalGrant } from "../src/lib/l
 import { buildLicencePayload } from "../src/lib/licence/sign";
 import { normalisePilotCode, PILOT_CODE, PILOT_MAX_REDEMPTIONS } from "../src/lib/licence/pilot";
 import { readPaynowStatus } from "../src/lib/payments/paynow";
+import { verifyStripeSignature } from "../src/lib/payments/stripe";
 import { createHash, createHmac } from "crypto";
 
 let passed = 0;
@@ -112,12 +113,44 @@ async function main() {
 
   if (savedSigningKey) process.env.LICENCE_SIGNING_KEY = savedSigningKey;
 
-  // ── Paynow callback authentication ────────────────────────────────────
+  // ── Stripe webhook signature ──────────────────────────────────────────
   //
-  // The result endpoint is a public, unauthenticated URL, and this hash is the
-  // only thing standing between it and somebody simply asserting that an order
-  // was paid. It is now the sole payment rail, so it carries all of that
-  // weight on its own.
+  // Both payment endpoints are public and unauthenticated at the transport
+  // level — neither provider can hold a session — so in each case the
+  // signature or hash *is* the authentication, and it is the only thing
+  // standing between the endpoint and somebody asserting that an order was
+  // paid. Both get checked here.
+  const secret = "whsec_verification_secret";
+  const rawBody = JSON.stringify({ id: "evt_1", type: "checkout.session.completed" });
+  const now = Math.floor(Date.now() / 1000);
+  const goodSig = createHmac("sha256", secret).update(`${now}.${rawBody}`).digest("hex");
+
+  check(
+    "a correctly signed Stripe event is accepted",
+    verifyStripeSignature(rawBody, `t=${now},v1=${goodSig}`, secret).ok,
+  );
+  check(
+    "a Stripe event with a wrong signature is REJECTED",
+    !verifyStripeSignature(rawBody, `t=${now},v1=${"0".repeat(64)}`, secret).ok,
+  );
+  check(
+    "a Stripe event with a missing header is REJECTED",
+    !verifyStripeSignature(rawBody, null, secret).ok,
+  );
+
+  const stale = now - 4000;
+  const staleSig = createHmac("sha256", secret).update(`${stale}.${rawBody}`).digest("hex");
+  check(
+    "a replayed Stripe event outside the tolerance window is REJECTED",
+    !verifyStripeSignature(rawBody, `t=${stale},v1=${staleSig}`, secret).ok,
+  );
+
+  check(
+    "a Stripe event whose body was altered is REJECTED",
+    !verifyStripeSignature(rawBody.replace("evt_1", "evt_2"), `t=${now},v1=${goodSig}`, secret).ok,
+  );
+
+  // ── Paynow callback authentication ────────────────────────────────────
   const paynowKey = "verification-integration-key";
   process.env.PAYNOW_INTEGRATION_KEY = paynowKey;
 

@@ -279,9 +279,13 @@ export const env = {
 
   // ── Payments ───────────────────────────────────────────────────────────
   //
-  // Optional. A deployment with these unset is a normal deployment —
+  // Two independent rails, both optional. Stripe needs the Estonian entity;
+  // Paynow needs Zimbabwean business registration. Either can go live without
+  // the other, and a deployment with neither is a normal deployment —
   // institutional laboratories buy by invoice and purchase order, and that path
   // needs no provider at all.
+  STRIPE_SECRET_KEY: optional("STRIPE_SECRET_KEY"),
+  STRIPE_WEBHOOK_SECRET: optional("STRIPE_WEBHOOK_SECRET"),
   PAYNOW_INTEGRATION_ID: optional("PAYNOW_INTEGRATION_ID"),
   PAYNOW_INTEGRATION_KEY: optional("PAYNOW_INTEGRATION_KEY"),
 
@@ -372,16 +376,29 @@ export function getDeploymentReadiness() {
         "stay locked even for a laboratory that has paid. Set it to the public half of " +
         "the issuing keypair (`npm run licence:keygen`).",
     },
+    // Each rail is checked for the same failure: credentials present to *take*
+    // a payment, but the secret that authenticates the provider's callback
+    // missing. That combination charges the customer and can never issue their
+    // licence, and it is silent — nothing fails until somebody has paid.
+    {
+      key: "stripe_fulfilment",
+      label: "Card payment fulfilment",
+      ok: !env.STRIPE_SECRET_KEY || !!env.STRIPE_WEBHOOK_SECRET,
+      detail: env.STRIPE_SECRET_KEY
+        ? "Stripe webhooks are signature-verified before a licence is granted."
+        : "Card payment is not enabled on this deployment.",
+      remediation:
+        "STRIPE_SECRET_KEY is set but STRIPE_WEBHOOK_SECRET is not, so payments will be " +
+        "taken and no licence will ever be issued for them. Set the endpoint's signing " +
+        "secret from the Stripe dashboard.",
+    },
     {
       key: "paynow_fulfilment",
-      label: "Online payment fulfilment",
-      // Only meaningful once online payments are switched on at all. Paynow
-      // authenticates its callbacks with the integration key, so an id without
-      // a key takes money and can never confirm it.
+      label: "Paynow payment fulfilment",
       ok: !env.PAYNOW_INTEGRATION_ID || !!env.PAYNOW_INTEGRATION_KEY,
       detail: env.PAYNOW_INTEGRATION_ID
         ? "Paynow callbacks are hash-verified before a licence is granted."
-        : "Online payment is not enabled — licences are issued against invoices.",
+        : "Paynow is not enabled on this deployment.",
       remediation:
         "PAYNOW_INTEGRATION_ID is set but PAYNOW_INTEGRATION_KEY is not, so payments " +
         "will be taken and no licence will ever be issued for them. Set the integration " +
