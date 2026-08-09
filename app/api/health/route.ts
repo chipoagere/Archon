@@ -326,11 +326,49 @@ export async function GET(request: NextRequest) {
     ? `${forwardedProto}://${forwardedHost}`
     : new URL(request.url).origin;
 
-  const [envProbe, database, authProbe, storageWrite] = await Promise.all([
+  /**
+   * Can this deployment honour a licence anybody buys?
+   *
+   * Only a failure when the paywall is actually enforced. A deployment running
+   * everything unlocked has nothing to verify and is not broken for lacking a
+   * key. But with the paywall on and no public key, every activation attempt
+   * fails and tells the customer their key is invalid — which sends the
+   * investigation after the key instead of after the missing variable. This
+   * check exists to say so in one look.
+   */
+  async function probeLicensing(): Promise<{ ok: boolean; detail: string }> {
+    // Imported here, not at module scope, for the reason given at the top of
+    // this file: a module that throws on import is exactly the fault this
+    // endpoint has to stay alive to report.
+    let paywallEnforced = true;
+    try {
+      ({ PAYWALL_ENFORCED: paywallEnforced } = await import("@/src/lib/licence/entitlements"));
+    } catch {
+      return { ok: false, detail: "The licensing module could not be loaded." };
+    }
+
+    if (!paywallEnforced) {
+      return { ok: true, detail: "Licence enforcement is off — every capability is unlocked." };
+    }
+    if (!process.env.LICENCE_PUBLIC_KEY) {
+      return {
+        ok: false,
+        detail:
+          "LICENCE_PUBLIC_KEY is not set, so no licence key can be verified on this " +
+          "deployment. Paid capabilities stay locked even for a laboratory that has paid, " +
+          "and activation reports the key as invalid. Set it to the public half of your " +
+          "issuing keypair and redeploy.",
+      };
+    }
+    return { ok: true, detail: "Licence keys can be verified offline against the public key." };
+  }
+
+  const [envProbe, database, authProbe, storageWrite, licensing] = await Promise.all([
     probeEnv(),
     probeDatabase(),
     probeAuth(requestOrigin),
     probeStorageWrite(),
+    probeLicensing(),
   ]);
 
   const storage = probeStorage();
@@ -343,6 +381,7 @@ export async function GET(request: NextRequest) {
     storage: { ok: storage.ok, detail: storage.detail },
     // Configuration says which backend; this says whether it works.
     storageWrite,
+    licensing,
   };
 
   const healthy = Object.values(checks).every((check) => check.ok);
@@ -359,6 +398,24 @@ export async function GET(request: NextRequest) {
         ENCRYPTION_KEY: !!process.env.ENCRYPTION_KEY,
         SMTP_HOST: !!process.env.SMTP_HOST,
         BLOB_READ_WRITE_TOKEN: !!process.env.BLOB_READ_WRITE_TOKEN,
+        /**
+         * Without this, no licence key can be verified — so a laboratory that
+         * has paid stays on the Free tier and the error they see says their
+         * key is invalid, which points the investigation at the key rather
+         * than at the deployment missing a variable. Reported here because
+         * that failure is otherwise indistinguishable from a bad key.
+         */
+        LICENCE_PUBLIC_KEY: !!process.env.LICENCE_PUBLIC_KEY,
+        /**
+         * Should be false in production. The private half belongs on the
+         * issuing machine, not on an internet-facing server — anything holding
+         * it can mint an unlimited licence for the entire field.
+         */
+        LICENCE_SIGNING_KEY: !!process.env.LICENCE_SIGNING_KEY,
+        STRIPE_SECRET_KEY: !!process.env.STRIPE_SECRET_KEY,
+        STRIPE_WEBHOOK_SECRET: !!process.env.STRIPE_WEBHOOK_SECRET,
+        PAYNOW_INTEGRATION_ID: !!process.env.PAYNOW_INTEGRATION_ID,
+        PAYNOW_INTEGRATION_KEY: !!process.env.PAYNOW_INTEGRATION_KEY,
       },
       storageBackend: storage.backend,
       platform: {
