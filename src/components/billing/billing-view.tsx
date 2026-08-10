@@ -44,7 +44,7 @@ import {
 } from "@/src/lib/licence/types";
 import type { ProviderId } from "@/src/lib/payments/types";
 import { COMPANY } from "@/src/lib/legal/company";
-import { QuoteRequestDialog } from "./quote-request-dialog";
+import { QuoteContactDialog } from "./quote-contact-dialog";
 
 interface ProviderSummary {
   id: ProviderId;
@@ -522,12 +522,11 @@ export function BillingView({
                       </>
                     ) : (
                       <>
-                        <QuoteRequestDialog
-                          planId={plan.id}
+                        <QuoteContactDialog
                           planName={plan.name}
-                          orgSlug={orgSlug}
-                          salesEmail={SALES_EMAIL || undefined}
-                          defaults={{ laboratory: organizationName }}
+                          salesEmail={SALES_EMAIL}
+                          organizationName={organizationName}
+                          organizationId={organizationId}
                         >
                           <Button
                             className="w-full gap-2"
@@ -536,7 +535,7 @@ export function BillingView({
                             <IconMail className="size-4" />
                             Request a quotation
                           </Button>
-                        </QuoteRequestDialog>
+                        </QuoteContactDialog>
                         <p className="text-[11px] leading-snug text-muted-foreground">
                           We reply with a quotation and an invoice. Once it is settled we send a
                           licence key you paste in below.

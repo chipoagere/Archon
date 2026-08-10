@@ -13,7 +13,7 @@ import {
 import { getSession } from "@/src/lib/auth/get-session";
 import { COMPANY } from "@/src/lib/legal/company";
 import { LegalEmail } from "@/src/components/legal/legal-shell";
-import { QuoteRequestDialog } from "@/src/components/billing/quote-request-dialog";
+import { QuoteContactDialog } from "@/src/components/billing/quote-contact-dialog";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -130,15 +130,14 @@ export default async function PricingPage() {
                   <Link href={session ? "/" : "/signup"}>Get started</Link>
                 </Button>
               ) : (
-                <QuoteRequestDialog
-                  planId={plan.id}
+                <QuoteContactDialog
                   planName={plan.name}
-                  salesEmail={COMPANY.email.sales.value ?? undefined}
+                  salesEmail={COMPANY.email.sales.value ?? ""}
                 >
                   <Button variant={plan.featured ? "default" : "outline"} className="w-full">
                     Request a quotation
                   </Button>
-                </QuoteRequestDialog>
+                </QuoteContactDialog>
               )}
 
               {!plan.selfServe && (

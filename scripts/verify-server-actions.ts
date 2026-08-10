@@ -45,12 +45,6 @@ const ACCEPTED: Record<string, string> = {
     "Returns the static connector catalogue. No secrets, no per-org state, no database read.",
   "src/lib/actions/signatures.ts:hashContent":
     "Pure SHA-256 of a caller-supplied string. Reads nothing and writes nothing.",
-  "src/lib/actions/quotes.ts:submitQuoteRequestAction":
-    "Deliberately public — a prospective customer has no account, and requiring one to ask " +
-    "for a price would end the conversation. Carries its own defences instead of the " +
-    "authorization chokepoint: per-IP rate limit, field length caps, a honeypot, and an " +
-    "organizationId resolved from the session rather than taken from the caller. Writes only " +
-    "to quote_request and reads nothing.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
