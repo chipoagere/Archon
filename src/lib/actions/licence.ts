@@ -203,88 +203,19 @@ export async function getBillingStateAction(orgSlug: string) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Issuance (vendor side)
+// Issuance is deliberately absent
 //
-// Runs only where LICENCE_SIGNING_KEY is present — i.e. Sarah's own instance,
-// never a customer's. On any deployment without the private key these actions
-// fail closed with a clear message rather than silently doing nothing.
+// There is no action here that mints a licence, and that is the design rather
+// than an omission. Keys are signed offline by `npm run licence:issue` on the
+// machine holding the Ed25519 private key, and pasted in by the customer.
+//
+// An in-app issuing endpoint used to exist, guarded by the platform-admin role
+// and by the private key's absence. Both guards held, but the code path did
+// not need to exist: it turned "is the signing key on this server?" from a
+// question with one permanent answer into a configuration mistake somebody
+// could make. The key that can mint an unlimited licence for every deployment
+// in the field should have no reachable caller inside an internet-facing
+// application at all.
+//
+// The air gap is therefore enforced in code, not merely in configuration.
 // ──────────────────────────────────────────────────────────────────────────────
-
-/**
- * True when this deployment holds the issuing private key.
- *
- * Behind the platform-admin guard because to an unauthenticated caller the
- * answer is simply "is this the vendor's machine?", which is the first thing
- * worth knowing before attacking it.
- */
-export async function canIssueLicencesAction(): Promise<boolean> {
-  const admin = await tryPlatformAdmin();
-  if (!admin.ok) return false;
-  return !!process.env.LICENCE_SIGNING_KEY;
-}
-
-/**
- * Issue a licence key for a customer.
- *
- * This is the first revenue path and it works with no payment provider
- * configured at all: raise an invoice, get paid by bank transfer, issue the
- * key here, email it to the customer. Most institutional buyers cannot pay any
- * other way.
- */
-export async function issueLicenceAction(input: {
-  /** The *customer's* organization id, from their deployment. "*" for any. */
-  organizationId: string;
-  organizationName: string;
-  tier: Tier;
-  months: number;
-  reference?: string;
-  note?: string;
-  extraFeatures?: Feature[];
-}) {
-  // On a customer deployment there is no signing key, so this already failed
-  // closed. On the *issuing* instance there is one — and without this guard
-  // that made minting licences an unauthenticated operation: any visitor could
-  // request a `max` tier key, or a wildcard ("*") key valid against every
-  // deployment in the field. The entitlement system is only worth as much as
-  // the access control in front of the thing that signs for it.
-  const admin = await tryPlatformAdmin();
-  if (!admin.ok) return { error: admin.error };
-
-  if (!process.env.LICENCE_SIGNING_KEY) {
-    return {
-      error:
-        "This deployment cannot issue licences — LICENCE_SIGNING_KEY is not set. " +
-        "Run `npm run licence:keygen` on your issuing machine.",
-    };
-  }
-
-  if (!input.organizationId?.trim()) return { error: "The customer's organization id is required." };
-  if (!input.organizationName?.trim()) return { error: "The laboratory name is required." };
-  if (!Number.isFinite(input.months) || input.months < 1 || input.months > 60) {
-    return { error: "Term must be between 1 and 60 months." };
-  }
-
-  try {
-    const payload = buildLicencePayload({
-      organizationId: input.organizationId.trim(),
-      organizationName: input.organizationName.trim(),
-      tier: input.tier,
-      months: input.months,
-      reference: input.reference?.trim() || undefined,
-      note: input.note?.trim() || undefined,
-      extraFeatures: input.extraFeatures,
-    });
-
-    const token = signLicence(payload);
-
-    return {
-      success: true as const,
-      token,
-      payload,
-      expiresAt: new Date(payload.exp * 1000).toISOString(),
-    };
-  } catch (error) {
-    console.error("issueLicenceAction failed:", error);
-    return { error: error instanceof Error ? error.message : "Could not issue the licence." };
-  }
-}

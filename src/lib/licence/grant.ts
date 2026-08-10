@@ -67,10 +67,15 @@ export function isLocalGrant(token: string): boolean {
  * Otherwise it falls back to a deployment-local HMAC grant.
  */
 export function issueLocalGrant(payload: LicencePayload): string {
-  if (process.env.LICENCE_SIGNING_KEY) {
-    return signLicence(payload);
-  }
-
+  // Always the deployment-local MAC, never the Ed25519 key — even if that key
+  // happens to be present in the environment.
+  //
+  // This previously preferred a real signature when `LICENCE_SIGNING_KEY` was
+  // set, which made the running application a caller of the key that can mint
+  // an unlimited licence for every deployment in the field. Nothing in the
+  // product needs that: a grant this server issues to itself has no business
+  // being valid anywhere else, and the MAC says so precisely. The private key
+  // is now reachable only from the offline issuing CLI.
   const body = Buffer.from(JSON.stringify(payload), "utf8");
   return `${GRANT_PREFIX}${b64urlEncode(body)}.${b64urlEncode(grantMac(body))}`;
 }

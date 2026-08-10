@@ -29,6 +29,7 @@ import { db } from "@/src/lib/db";
 import { licence, licenceReminder, member, organization, user } from "@/src/lib/db/schema";
 import { env } from "@/src/lib/env";
 import { sendEmail, licenceRenewalEmailHtml } from "@/src/lib/email/mailer";
+import { appendAuditEntry } from "@/src/lib/audit/chain";
 import { TIER_LABELS, normaliseTier } from "./types";
 
 /**
@@ -91,6 +92,86 @@ async function billingContacts(
   return rows
     .filter((row) => row.role === "owner" || row.role === "admin")
     .map((row) => ({ email: row.email, name: row.name }));
+}
+
+/**
+ * Write the moment a licence lapsed into the laboratory's audit chain.
+ *
+ * Two things make this awkward, and both are worth stating rather than papering
+ * over:
+ *
+ * **It cannot go through `logAuditEvent`.** That helper reads the session and
+ * returns silently when there is none — correct for a server action, useless
+ * here, because this sweep runs on a background timer with no request behind
+ * it. Routing through it would have produced code that looked like it logged
+ * and never wrote a row. It calls `appendAuditEntry` directly instead, which is
+ * the chain writer everything else ends at, so the hash chain is unbroken.
+ *
+ * **Nobody performed this action.** A licence expiring is the passage of time,
+ * not a person's doing, but `audit_log.user_id` is non-nullable — attribution
+ * is the point of the chain, and making it optional to fit one system event
+ * would weaken every other entry. So the entry is attributed to whoever
+ * installed the key, falling back to an owner, and the metadata says plainly
+ * that the actor was the system and what triggered it. An assessor reading it
+ * sees "the key this person installed reached the end of its term", which is
+ * true, rather than an implied action they did not take.
+ */
+async function recordExpiry(row: {
+  id: string;
+  organizationId: string;
+  tier: string;
+  expiresAt: Date;
+  reference: string | null;
+}): Promise<void> {
+  const [installer] = await db
+    .select({ userId: licence.installedBy })
+    .from(licence)
+    .where(eq(licence.id, row.id))
+    .limit(1);
+
+  let userId = installer?.userId ?? null;
+
+  if (!userId) {
+    const [owner] = await db
+      .select({ userId: member.userId })
+      .from(member)
+      .where(and(eq(member.organizationId, row.organizationId), eq(member.role, "owner")))
+      .limit(1);
+    userId = owner?.userId ?? null;
+  }
+
+  // No installer and no owner leaves nobody to attribute it to. Skip rather
+  // than invent an identity — a fabricated actor in an audit chain is worse
+  // than a missing entry, and the licence row still records the expiry date.
+  if (!userId) {
+    console.warn(
+      `[Archon] Licence ${row.id} expired but no user could be attributed; audit entry skipped.`,
+    );
+    return;
+  }
+
+  try {
+    await appendAuditEntry({
+      organizationId: row.organizationId,
+      userId,
+      action: "LICENCE_EXPIRED",
+      resourceType: "LICENCE",
+      resourceId: row.id,
+      metadata: {
+        actor: "system",
+        trigger: "scheduled renewal sweep",
+        tier: row.tier,
+        expiredAt: row.expiresAt.toISOString(),
+        reference: row.reference,
+        // Answers, inside the record, the question a reader will actually have.
+        effect:
+          "Paid capabilities degraded to Free. No records, audit entries or signatures affected.",
+      },
+    });
+  } catch (error) {
+    // An unwritable audit entry must not stop the reminder going out.
+    console.error(`[Archon] Could not record expiry of licence ${row.id}:`, error);
+  }
 }
 
 export interface RenewalSweepOutcome {
@@ -162,6 +243,21 @@ export async function sweepRenewals(): Promise<RenewalSweepOutcome> {
     if (!claim) {
       outcome.skippedAlreadySent++;
       continue;
+    }
+
+    // Expiry is otherwise invisible in the record.
+    //
+    // A licence lapsing is a derived state — nothing writes a row when the
+    // clock passes `expiresAt`, so an assessor reading the audit trail would
+    // see the key installed and then, months later, capabilities simply absent,
+    // with nothing explaining when or why. Installation is logged; the end of
+    // the term deserves the same treatment.
+    //
+    // Written here because the milestone claim above already makes this run
+    // exactly once per licence, so the entry cannot be duplicated by a sweep
+    // that runs every half hour.
+    if (milestone === EXPIRED_MILESTONE) {
+      await recordExpiry(row);
     }
 
     try {
