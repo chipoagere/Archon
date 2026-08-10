@@ -2975,6 +2975,59 @@ export const subscription = pgTable(
 );
 
 /**
+ * Somebody asking to be sold something.
+ *
+ * Every paid plan is quotation-only, so this table is the top of the sales
+ * funnel and the only durable record that a prospect ever made contact.
+ *
+ * It is written *before* any notification is attempted, and the notification is
+ * allowed to fail without failing the request. A `mailto:` link — which this
+ * replaced — depended on the visitor having a mail client configured, silently
+ * did nothing on the machines that do not, and left no trace either way. A lead
+ * lost to a misconfigured mail handler is indistinguishable from no interest at
+ * all, which is the worst possible failure for the only revenue path there is.
+ *
+ * `organizationId` is set only when the request came from inside a deployment,
+ * where we know which laboratory is asking. A visitor on the public pricing
+ * page has no account yet, which is the ordinary case.
+ */
+export const quoteRequest = pgTable(
+  "quote_request",
+  {
+    id: text("id").primaryKey(),
+
+    /** Plan identifier as sold: free | pro | max | network. */
+    plan: text("plan").notNull(),
+
+    contactName: text("contact_name").notNull(),
+    email: text("email").notNull(),
+    laboratory: text("laboratory").notNull(),
+    country: text("country"),
+    /** Free text — sites, timelines, accreditation target, procurement notes. */
+    message: text("message"),
+
+    /** Present when the request came from a signed-in deployment. */
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
+
+    /** new | contacted | quoted | won | lost */
+    status: text("status").default("new").notNull(),
+    /** Whether the notification email actually went out. */
+    notified: boolean("notified").default(false).notNull(),
+    /** Internal note added while working the lead. */
+    note: text("note"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("quoteRequest_status_idx").on(table.status),
+    index("quoteRequest_createdAt_idx").on(table.createdAt),
+  ],
+);
+
+/**
  * A renewal reminder that has been sent, so it is never sent twice.
  *
  * The unique constraint on (licence, milestone) is the whole mechanism. A
@@ -3178,6 +3231,13 @@ export const subscriptionRelations = relations(subscription, ({ one }) => ({
   }),
 }));
 
+export const quoteRequestRelations = relations(quoteRequest, ({ one }) => ({
+  organization: one(organization, {
+    fields: [quoteRequest.organizationId],
+    references: [organization.id],
+  }),
+}));
+
 export const licenceReminderRelations = relations(licenceReminder, ({ one }) => ({
   licence: one(licence, {
     fields: [licenceReminder.licenceId],
@@ -3257,6 +3317,7 @@ export type StoredObject = typeof storedObject.$inferSelect;
 export type Licence = typeof licence.$inferSelect;
 export type Subscription = typeof subscription.$inferSelect;
 export type LicenceReminder = typeof licenceReminder.$inferSelect;
+export type QuoteRequest = typeof quoteRequest.$inferSelect;
 export type PaymentOrder = typeof paymentOrder.$inferSelect;
 export type PilotCode = typeof pilotCode.$inferSelect;
 export type PilotRedemption = typeof pilotRedemption.$inferSelect;

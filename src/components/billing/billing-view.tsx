@@ -44,6 +44,7 @@ import {
 } from "@/src/lib/licence/types";
 import type { ProviderId } from "@/src/lib/payments/types";
 import { COMPANY } from "@/src/lib/legal/company";
+import { QuoteRequestDialog } from "./quote-request-dialog";
 
 interface ProviderSummary {
   id: ProviderId;
@@ -219,31 +220,7 @@ export function BillingView({
     }
   };
 
-  /**
-   * A quotation request that already contains what we need to act on it.
-   *
-   * The organization identifier is the important part. A licence is bound to
-   * it, so without it the first reply is always "what is your organization ID",
-   * and a two-email round trip gets added to every sale. Putting it in the body
-   * means the key can be issued the moment payment clears.
-   */
-  const quotationMailto = (planName: string) => {
-    const subject = `Archon ${planName} — quotation request (${organizationName})`;
-    const body = [
-      `Please send a quotation for Archon ${planName}.`,
-      ``,
-      `Laboratory:        ${organizationName}`,
-      `Organization ID:   ${organizationId}`,
-      ``,
-      `Number of sites:`,
-      `Purchase order required (yes/no):`,
-      `Billing contact:`,
-      ``,
-      `Anything else we should know:`,
-    ].join("\n");
 
-    return `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  };
 
   const copyOrgId = async () => {
     await navigator.clipboard.writeText(organizationId);
@@ -524,16 +501,21 @@ export function BillingView({
                       </>
                     ) : (
                       <>
-                        <Button
-                          asChild
-                          className="w-full gap-2"
-                          variant={plan.featured ? "default" : "outline"}
+                        <QuoteRequestDialog
+                          planId={plan.id}
+                          planName={plan.name}
+                          orgSlug={orgSlug}
+                          salesEmail={SALES_EMAIL || undefined}
+                          defaults={{ laboratory: organizationName }}
                         >
-                          <a href={quotationMailto(plan.name)}>
+                          <Button
+                            className="w-full gap-2"
+                            variant={plan.featured ? "default" : "outline"}
+                          >
                             <IconMail className="size-4" />
                             Request a quotation
-                          </a>
-                        </Button>
+                          </Button>
+                        </QuoteRequestDialog>
                         <p className="text-[11px] leading-snug text-muted-foreground">
                           We reply with a quotation and an invoice. Once it is settled we send a
                           licence key you paste in below.

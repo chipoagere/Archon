@@ -13,6 +13,7 @@ import {
 import { getSession } from "@/src/lib/auth/get-session";
 import { COMPANY } from "@/src/lib/legal/company";
 import { LegalEmail } from "@/src/components/legal/legal-shell";
+import { QuoteRequestDialog } from "@/src/components/billing/quote-request-dialog";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -23,32 +24,6 @@ export const metadata: Metadata = {
 /** Pilot availability is a live count — this page must not be cached. */
 export const dynamic = "force-dynamic";
 
-/**
- * A quotation request with the plan already filled in.
- *
- * Every paid plan is sold by quotation, so this button is the top of the sales
- * funnel rather than a fallback. Prefilling the subject and the questions we
- * would otherwise have to ask means the first reply can contain an actual
- * quotation instead of a request for more information.
- */
-function quotationMailto(planName: string): string {
-  const to = COMPANY.email.sales.value ?? "";
-  const subject = `Archon ${planName} — quotation request`;
-  const body = [
-    `Please send a quotation for Archon ${planName}.`,
-    ``,
-    `Laboratory / institution:`,
-    `Country:`,
-    `Approximate number of staff who would use it:`,
-    `Number of sites:`,
-    `Accreditation you are working to (ISO/IEC 17025, GLP, other):`,
-    `Preferred payment method (bank transfer / purchase order):`,
-    ``,
-    `Anything else we should know:`,
-  ].join("\n");
-
-  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
 
 export default async function PricingPage() {
   const [pilot, session] = await Promise.all([getPilotAvailability(), getSession()]);
@@ -150,17 +125,21 @@ export default async function PricingPage() {
 
               <div className="mt-6 flex-1" />
 
-              <Button
-                asChild
-                variant={plan.featured ? "default" : "outline"}
-                className="w-full"
-              >
-                {plan.selfServe ? (
+              {plan.selfServe ? (
+                <Button asChild variant={plan.featured ? "default" : "outline"} className="w-full">
                   <Link href={session ? "/" : "/signup"}>Get started</Link>
-                ) : (
-                  <a href={quotationMailto(plan.name)}>Request a quotation</a>
-                )}
-              </Button>
+                </Button>
+              ) : (
+                <QuoteRequestDialog
+                  planId={plan.id}
+                  planName={plan.name}
+                  salesEmail={COMPANY.email.sales.value ?? undefined}
+                >
+                  <Button variant={plan.featured ? "default" : "outline"} className="w-full">
+                    Request a quotation
+                  </Button>
+                </QuoteRequestDialog>
+              )}
 
               {!plan.selfServe && (
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">

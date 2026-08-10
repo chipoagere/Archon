@@ -30,6 +30,14 @@ interface SendEmailOptions {
   subject: string;
   html: string;
   text?: string;
+  /**
+   * Where a reply should go, when that is not the sending address.
+   *
+   * Used for quotation requests: the notification is sent from the deployment's
+   * own mailbox, but hitting reply should reach the prospect who asked, not
+   * bounce off a noreply address.
+   */
+  replyTo?: string;
 }
 
 /**
@@ -98,6 +106,7 @@ export async function sendEmail(opts: SendEmailOptions): Promise<{ ok: boolean; 
     await transporter.sendMail({
       from,
       to: opts.to,
+      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
       subject: opts.subject,
       html: opts.html,
       text: opts.text,
