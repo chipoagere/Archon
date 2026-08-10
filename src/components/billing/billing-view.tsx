@@ -287,7 +287,22 @@ export function BillingView({
         </Notice>
       )}
 
-      {entitlements.expiringSoon && !entitlements.expired && (
+      {entitlements.inGrace && (
+        <Notice tone="amber" icon>
+          <p className="text-sm font-medium">
+            Your licence expired on {fmt(entitlements.expiresAt)} — everything still works until{" "}
+            {fmt(entitlements.graceEndsAt)}
+          </p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            We hold capabilities open for a short grace period so a renewal moving through
+            procurement does not interrupt your work. Request a quotation below and we will invoice
+            you. After {fmt(entitlements.graceEndsAt)} the laboratory returns to Free &mdash; your
+            records, audit trail and signatures are unaffected either way.
+          </p>
+        </Notice>
+      )}
+
+      {entitlements.expiringSoon && !entitlements.expired && !entitlements.inGrace && (
         <Notice tone="amber" icon>
           <p className="text-sm">
             Your licence expires on <strong>{fmt(entitlements.expiresAt)}</strong>. Renew to avoid
@@ -322,7 +337,13 @@ export function BillingView({
           {licence && !entitlements.expired ? (
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <Row label="Issued" value={fmt(licence.issuedAt)} />
-              <Row label="Expires" value={fmt(licence.expiresAt)} />
+              <Row
+                label={entitlements.inGrace ? "Expired" : "Expires"}
+                value={fmt(licence.expiresAt)}
+              />
+              {entitlements.inGrace && (
+                <Row label="Grace ends" value={fmt(entitlements.graceEndsAt)} />
+              )}
               {licence.reference && <Row label="Reference" value={licence.reference} />}
               <Row label="Source" value={SOURCE_LABELS[licence.source] ?? licence.source} />
               {licence.note && <Row label="Note" value={licence.note} />}

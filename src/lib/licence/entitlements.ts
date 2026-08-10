@@ -16,6 +16,7 @@ import { licenceMatchesOrg } from "./sign";
 import { verifyStoredLicence } from "./grant";
 import {
   COMMUNITY_ENTITLEMENTS,
+  GRACE_PERIOD_MS,
   UNLOCKED_ENTITLEMENTS,
   TIER_ACTIVE_RESEARCH_LIMIT,
   TIER_FEATURES,
@@ -71,30 +72,86 @@ export const getEntitlements = cache(async function getEntitlements(
 
   if (!row) return COMMUNITY_ENTITLEMENTS;
 
-  const now = Date.now();
-  const expiresAt = new Date(row.expiresAt);
-  const expired = expiresAt.getTime() < now;
+  return resolveTerm({
+    tier: normaliseTier(row.tier) ?? "free",
+    features: row.features as Feature[],
+    expiresAt: new Date(row.expiresAt),
+    reference: row.reference,
+    organizationName: null,
+    source: row.source,
+  });
+});
 
-  if (expired) {
+/**
+ * Turn a licence's stated term into what the laboratory may actually do today.
+ *
+ * The single place the grace period is applied, so the billing page, the
+ * capability guards and the renewal sweep cannot disagree about whether a
+ * laboratory has lapsed.
+ *
+ * Three states, in order:
+ *
+ *   before `expiresAt`            → tier granted, normal
+ *   within GRACE_PERIOD_DAYS      → tier still granted, `inGrace` set
+ *   beyond that                   → Free, `expired` set
+ *
+ * **Pilot grants get no grace.** Grace exists to absorb the lag between a
+ * renewal being agreed and the money arriving; a pilot has no invoice in
+ * flight, so extending it would simply make the evaluation 74 days instead of
+ * the 60 it was offered as.
+ */
+function resolveTerm(input: {
+  tier: Tier;
+  features: Feature[];
+  expiresAt: Date;
+  reference: string | null;
+  organizationName: string | null;
+  source: string;
+}): Entitlements {
+  const now = Date.now();
+  const expiry = input.expiresAt.getTime();
+
+  if (expiry >= now) {
     return {
-      ...COMMUNITY_ENTITLEMENTS,
-      expiresAt,
-      expired: true,
-      organizationName: null,
-      reference: row.reference,
+      tier: input.tier,
+      features: input.features,
+      expiresAt: input.expiresAt,
+      expired: false,
+      expiringSoon: expiry - now < THIRTY_DAYS_MS,
+      inGrace: false,
+      graceEndsAt: null,
+      organizationName: input.organizationName,
+      reference: input.reference,
+    };
+  }
+
+  const graceEndsAt = new Date(expiry + GRACE_PERIOD_MS);
+  const inGrace = input.source !== "pilot" && graceEndsAt.getTime() > now;
+
+  if (inGrace) {
+    return {
+      // Capabilities continue unchanged — that is the entire point. A grace
+      // period that quietly withdrew half the features would be worse than
+      // none, because the laboratory would discover it mid-assessment.
+      tier: input.tier,
+      features: input.features,
+      expiresAt: input.expiresAt,
+      expired: false,
+      expiringSoon: true,
+      inGrace: true,
+      graceEndsAt,
+      organizationName: input.organizationName,
+      reference: input.reference,
     };
   }
 
   return {
-    tier: normaliseTier(row.tier) ?? "free",
-    features: row.features as Feature[],
-    expiresAt,
-    expired: false,
-    expiringSoon: expiresAt.getTime() - now < THIRTY_DAYS_MS,
-    organizationName: null,
-    reference: row.reference,
+    ...COMMUNITY_ENTITLEMENTS,
+    expiresAt: input.expiresAt,
+    expired: true,
+    reference: input.reference,
   };
-});
+}
 
 /**
  * How many researches this laboratory may run at once, and how many it is
@@ -204,22 +261,18 @@ export async function revalidateLicence(organizationId: string): Promise<
       .where(eq(licence.id, row.id));
   }
 
-  const now = Date.now();
-  const expired = signedExpiry.getTime() < now;
-
+  // Same resolution as the read path, so the billing page and the capability
+  // guards can never disagree about whether a laboratory has lapsed.
   return {
     ok: true,
-    entitlements: expired
-      ? { ...COMMUNITY_ENTITLEMENTS, expiresAt: signedExpiry, expired: true, reference: payload.ref ?? null }
-      : {
-          tier: payload.tier,
-          features: payload.features,
-          expiresAt: signedExpiry,
-          expired: false,
-          expiringSoon: signedExpiry.getTime() - now < THIRTY_DAYS_MS,
-          organizationName: payload.name,
-          reference: payload.ref ?? null,
-        },
+    entitlements: resolveTerm({
+      tier: payload.tier,
+      features: payload.features,
+      expiresAt: signedExpiry,
+      reference: payload.ref ?? null,
+      organizationName: payload.name,
+      source: row.source,
+    }),
   };
 }
 

@@ -16,6 +16,8 @@ import "dotenv/config";
 import { buildLicencePayload, signLicence, verifyLicence } from "../src/lib/licence/sign";
 import {
   COMMUNITY_ENTITLEMENTS,
+  GRACE_PERIOD_DAYS,
+  GRACE_PERIOD_MS,
   TIER_FEATURES,
   TIER_LABELS,
   normaliseTier,
@@ -60,11 +62,18 @@ function resolve(token: string, at: Date): Entitlements & { signatureValid: bool
   }
 
   const expiresAt = new Date(result.payload.exp * 1000);
-  const expired = expiresAt.getTime() < at.getTime();
   const tier = normaliseTier(result.payload.tier) ?? "free";
+  const past = expiresAt.getTime() < at.getTime();
+  const graceEndsAt = new Date(expiresAt.getTime() + GRACE_PERIOD_MS);
+  const inGrace = past && graceEndsAt.getTime() > at.getTime();
 
-  if (expired) {
-    return { ...COMMUNITY_ENTITLEMENTS, expiresAt, expired: true, signatureValid: true };
+  if (past && !inGrace) {
+    return {
+      ...COMMUNITY_ENTITLEMENTS,
+      expiresAt,
+      expired: true,
+      signatureValid: true,
+    };
   }
 
   return {
@@ -72,7 +81,9 @@ function resolve(token: string, at: Date): Entitlements & { signatureValid: bool
     features: result.payload.features,
     expiresAt,
     expired: false,
-    expiringSoon: expiresAt.getTime() - at.getTime() < 30 * 24 * 60 * 60 * 1000,
+    expiringSoon: inGrace || expiresAt.getTime() - at.getTime() < 30 * 24 * 60 * 60 * 1000,
+    inGrace,
+    graceEndsAt: inGrace ? graceEndsAt : null,
     organizationName: result.payload.name,
     reference: result.payload.ref ?? null,
     signatureValid: true,
@@ -86,7 +97,7 @@ function report(title: string, token: string, at: Date) {
      evaluated at   ${at.toISOString().slice(0, 10)}
      signature      ${e.signatureValid ? "valid" : "INVALID"}
      expires        ${e.expiresAt ? e.expiresAt.toISOString().slice(0, 10) : "—"}
-     status         ${e.expired ? "EXPIRED" : "active"}
+     status         ${e.expired ? "EXPIRED" : e.inGrace ? `IN GRACE — ends ${e.graceEndsAt?.toISOString().slice(0, 10)}` : "active"}
      tier in force  ${TIER_LABELS[e.tier]}
      capabilities   ${e.features.length ? e.features.join(", ") : "(none — Free)"}`);
   return e;
@@ -120,12 +131,29 @@ async function main() {
   check("flagged as expiring soon, to drive the renewal prompt", dayBefore.expiringSoon);
 
   const dayAfter = report("The day after it expires", shortKey, new Date("2027-02-01T12:00:00Z"));
-  check("expired once the date passes", dayAfter.expired);
-  check("degrades to Free — not locked out, not an error", dayAfter.tier === "free");
-  check("grants no paid capability", dayAfter.features.length === 0);
+  check("still working the day after — inside the grace period", !dayAfter.expired);
+  check("flagged as in grace, not silently fine", dayAfter.inGrace);
+  check("keeps the full Professional set during grace", dayAfter.tier === "pro");
+
+  const lastGraceDay = report(
+    `Day ${GRACE_PERIOD_DAYS - 1} of grace`,
+    shortKey,
+    new Date("2027-02-13T12:00:00Z"),
+  );
+  check("still working on the last day of grace", lastGraceDay.inGrace && !lastGraceDay.expired);
+
+  const afterGrace = report(
+    `Day ${GRACE_PERIOD_DAYS + 1} — grace exhausted`,
+    shortKey,
+    new Date("2027-02-16T12:00:00Z"),
+  );
+  check("expired once grace runs out", afterGrace.expired);
+  check("degrades to Free — not locked out, not an error", afterGrace.tier === "free");
+  check("grants no paid capability", afterGrace.features.length === 0);
+  check("no longer in grace", !afterGrace.inGrace);
   check(
     "the signature is still cryptographically valid — it expired, it was not forged",
-    dayAfter.signatureValid,
+    afterGrace.signatureValid,
   );
 
   const yearsAfter = report("Three years after expiry", shortKey, new Date("2030-01-01T12:00:00Z"));

@@ -364,6 +364,15 @@ export function licenceRenewalEmailHtml(opts: {
   daysRemaining: number;
   billingUrl: string;
   reference?: string | null;
+  /**
+   * Set while the licence has passed its date but capabilities still run.
+   *
+   * The distinction matters more than any other wording in this template: a
+   * laboratory inside its grace period has lost nothing yet and needs a
+   * deadline, while one past it has had capabilities stop and needs to know
+   * exactly what did and did not change.
+   */
+  graceEndsAt?: Date | null;
 }): { html: string; text: string; subject: string } {
   const orgName = escapeHtml(opts.organizationName);
   const tierLabel = escapeHtml(opts.tierLabel);
@@ -374,18 +383,33 @@ export function licenceRenewalEmailHtml(opts: {
     year: "numeric",
   });
 
-  const lapsed = opts.daysRemaining < 0;
+  const inGrace = !!opts.graceEndsAt && opts.graceEndsAt.getTime() > Date.now();
+  const lapsed = opts.daysRemaining < 0 && !inGrace;
   const days = Math.abs(opts.daysRemaining);
+  const graceDays = opts.graceEndsAt
+    ? Math.max(0, Math.ceil((opts.graceEndsAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+    : 0;
+  const graceDate = opts.graceEndsAt
+    ? opts.graceEndsAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+    : "";
 
-  const subject = lapsed
-    ? `${orgName}: your Archon ${tierLabel} licence has expired`
-    : `${orgName}: your Archon ${tierLabel} licence expires in ${days} day${days === 1 ? "" : "s"}`;
+  const subject = inGrace
+    ? `${orgName}: Archon ${tierLabel} licence expired — ${graceDays} day${graceDays === 1 ? "" : "s"} of grace remaining`
+    : lapsed
+      ? `${orgName}: your Archon ${tierLabel} licence has expired`
+      : `${orgName}: your Archon ${tierLabel} licence expires in ${days} day${days === 1 ? "" : "s"}`;
 
-  const heading = lapsed ? "Your licence has expired" : "Time to renew";
+  const heading = inGrace
+    ? "Your licence has expired — still running for now"
+    : lapsed
+      ? "Your licence has expired"
+      : "Time to renew";
 
-  const lede = lapsed
-    ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>. The laboratory is now running on the Free tier.`
-    : `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expires on <strong>${expiry}</strong> — ${days} day${days === 1 ? "" : "s"} from now.`;
+  const lede = inGrace
+    ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>. Everything is still working: we hold capabilities open for a short grace period, which ends on <strong>${graceDate}</strong> — ${graceDays} day${graceDays === 1 ? "" : "s"} from now.`
+    : lapsed
+      ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>, and the grace period has now ended. The laboratory is running on the Free tier.`
+      : `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expires on <strong>${expiry}</strong> — ${days} day${days === 1 ? "" : "s"} from now.`;
 
   const paused = lapsed ? "are paused" : "will pause";
 
@@ -462,9 +486,11 @@ export function licenceRenewalEmailHtml(opts: {
   const text = [
     subject,
     ``,
-    lapsed
-      ? `The ${tierLabel} licence for ${orgName} expired on ${expiry}. The laboratory is now on the Free tier.`
-      : `The ${tierLabel} licence for ${orgName} expires on ${expiry} — ${days} day${days === 1 ? "" : "s"} from now.`,
+    inGrace
+      ? `The ${tierLabel} licence for ${orgName} expired on ${expiry}. Everything still works until ${graceDate} — ${graceDays} day${graceDays === 1 ? "" : "s"} of grace remaining.`
+      : lapsed
+        ? `The ${tierLabel} licence for ${orgName} expired on ${expiry} and the grace period has ended. The laboratory is on the Free tier.`
+        : `The ${tierLabel} licence for ${orgName} expires on ${expiry} — ${days} day${days === 1 ? "" : "s"} from now.`,
     ``,
     `YOUR RECORDS ARE NOT AFFECTED. Every notebook entry, sample, protocol, dataset,`,
     `audit entry and signature stays exactly where it is, readable and exportable.`,

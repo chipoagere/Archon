@@ -30,7 +30,7 @@ import { licence, licenceReminder, member, organization, user } from "@/src/lib/
 import { env } from "@/src/lib/env";
 import { sendEmail, licenceRenewalEmailHtml } from "@/src/lib/email/mailer";
 import { appendAuditEntry } from "@/src/lib/audit/chain";
-import { TIER_LABELS, normaliseTier } from "./types";
+import { GRACE_PERIOD_DAYS, TIER_LABELS, normaliseTier } from "./types";
 
 /**
  * When to remind, in days before expiry.
@@ -45,8 +45,21 @@ export const REMINDER_MILESTONES = [
   { key: "T_7", days: 7 },
 ] as const;
 
-/** Sent once after the licence has actually lapsed. */
+/**
+ * Sent once at the stated expiry, when the grace period begins.
+ *
+ * The laboratory is still fully working at this point — the message is "your
+ * licence has run out and you have N days", not "you have lost access".
+ */
 const EXPIRED_MILESTONE = "EXPIRED";
+
+/**
+ * Sent once when grace runs out and capabilities actually stop.
+ *
+ * This, not `EXPIRED`, is the moment worth writing into the audit chain: it is
+ * when what the laboratory can do actually changed.
+ */
+const GRACE_ENDED_MILESTONE = "GRACE_ENDED";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -64,9 +77,16 @@ function daysUntil(date: Date): number {
  * by. A reminder that arrives describing the wrong horizon reads as a system
  * that is not paying attention.
  */
-export function dueMilestone(expiresAt: Date): string | null {
+export function dueMilestone(expiresAt: Date, hasGrace = true): string | null {
   const remaining = daysUntil(expiresAt);
-  if (remaining < 0) return EXPIRED_MILESTONE;
+
+  if (remaining < 0) {
+    const daysSince = -remaining;
+    // A pilot has no grace, so it goes straight from running to stopped and
+    // there is only one moment to report.
+    if (!hasGrace) return GRACE_ENDED_MILESTONE;
+    return daysSince >= GRACE_PERIOD_DAYS ? GRACE_ENDED_MILESTONE : EXPIRED_MILESTONE;
+  }
 
   // Ascending by days, so the *tightest* milestone still ahead of the licence
   // wins. Walking the list in its declared (descending) order would match 60
@@ -210,6 +230,7 @@ export async function sweepRenewals(): Promise<RenewalSweepOutcome> {
       tier: licence.tier,
       expiresAt: licence.expiresAt,
       reference: licence.reference,
+      source: licence.source,
       organizationName: organization.name,
       organizationSlug: organization.slug,
     })
@@ -220,7 +241,7 @@ export async function sweepRenewals(): Promise<RenewalSweepOutcome> {
   for (const row of rows) {
     outcome.considered++;
 
-    const milestone = dueMilestone(row.expiresAt);
+    const milestone = dueMilestone(row.expiresAt, row.source !== "pilot");
     if (!milestone) continue;
 
     // Claim it first. `onConflictDoNothing` returns nothing when another sweep
@@ -256,7 +277,9 @@ export async function sweepRenewals(): Promise<RenewalSweepOutcome> {
     // Written here because the milestone claim above already makes this run
     // exactly once per licence, so the entry cannot be duplicated by a sweep
     // that runs every half hour.
-    if (milestone === EXPIRED_MILESTONE) {
+    // Logged when capabilities actually stop, not when the date passes —
+    // during grace nothing has changed for the laboratory yet.
+    if (milestone === GRACE_ENDED_MILESTONE) {
       await recordExpiry(row);
     }
 
@@ -279,6 +302,10 @@ export async function sweepRenewals(): Promise<RenewalSweepOutcome> {
         daysRemaining: daysUntil(row.expiresAt),
         billingUrl: `${env.APP_URL}/${row.organizationSlug}/settings/billing`,
         reference: row.reference,
+        graceEndsAt:
+          milestone === EXPIRED_MILESTONE
+            ? new Date(row.expiresAt.getTime() + GRACE_PERIOD_DAYS * DAY_MS)
+            : null,
       });
 
       const result = await sendEmail({

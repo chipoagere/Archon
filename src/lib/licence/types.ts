@@ -225,15 +225,52 @@ export interface LicencePayload {
   note?: string;
 }
 
+/**
+ * How long paid capabilities continue after a licence's stated expiry.
+ *
+ * Institutional renewals are slow for reasons that have nothing to do with
+ * willingness to pay: a purchase order clears a finance office when it clears.
+ * Without a grace period a laboratory can lose its accreditation tooling in the
+ * week it is being assessed, because an invoice was still moving between desks
+ * — which is a bad outcome for them and an unnecessary one for us.
+ *
+ * Fourteen days is deliberately modest. It is enough to absorb an
+ * administrative overrun, not enough to be a free extension of the term.
+ *
+ * This is applied when a licence is *read*, not baked into the signature. The
+ * signed expiry is the date that was sold and never moves; grace is a policy of
+ * the deployment interpreting it. That means changing this number takes effect
+ * immediately for every laboratory, with no keys reissued.
+ */
+export const GRACE_PERIOD_DAYS = 14;
+
+export const GRACE_PERIOD_MS = GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+
 export interface Entitlements {
   tier: Tier;
   features: readonly Feature[];
   /** Null when running unlicensed on the Community tier. */
   expiresAt: Date | null;
-  /** True once past expiry — capabilities have dropped back to Community. */
+  /**
+   * True once capabilities have actually dropped back to Community.
+   *
+   * Note this is *not* simply "past `expiresAt`" — a licence inside its grace
+   * period has passed its expiry date and is still granting its tier. Anything
+   * deciding what a laboratory may do should read `features`, and anything
+   * telling a human what is going on should read `inGrace` too.
+   */
   expired: boolean;
   /** Set when the licence expires within 30 days, to drive a renewal prompt. */
   expiringSoon: boolean;
+  /**
+   * Past the stated expiry, still granting capabilities, counting down.
+   *
+   * Mutually exclusive with `expired`: a licence is in grace, or it has lapsed,
+   * never both.
+   */
+  inGrace: boolean;
+  /** When grace runs out and capabilities stop. Null unless `inGrace`. */
+  graceEndsAt: Date | null;
   organizationName: string | null;
   reference: string | null;
 }
@@ -245,6 +282,8 @@ export const COMMUNITY_ENTITLEMENTS: Entitlements = {
   expiresAt: null,
   expired: false,
   expiringSoon: false,
+  inGrace: false,
+  graceEndsAt: null,
   organizationName: null,
   reference: null,
 };
@@ -267,6 +306,8 @@ export const UNLOCKED_ENTITLEMENTS: Entitlements = {
   expiresAt: null,
   expired: false,
   expiringSoon: false,
+  inGrace: false,
+  graceEndsAt: null,
   organizationName: null,
   reference: null,
 };

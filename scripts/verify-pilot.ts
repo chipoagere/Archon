@@ -26,7 +26,7 @@ import { issueLocalGrant, verifyStoredLicence, isLocalGrant } from "../src/lib/l
 import { buildLicencePayload } from "../src/lib/licence/sign";
 import { normalisePilotCode, PILOT_CODE, PILOT_MAX_REDEMPTIONS } from "../src/lib/licence/pilot";
 import { dueMilestone } from "../src/lib/licence/renewals";
-import { FEATURES, TIER_FEATURES } from "../src/lib/licence/types";
+import { FEATURES, GRACE_PERIOD_DAYS, TIER_FEATURES } from "../src/lib/licence/types";
 import { acknowledgeAlert } from "../src/lib/db/queries/monitoring";
 import { readPaynowStatus } from "../src/lib/payments/paynow";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
@@ -404,6 +404,32 @@ async function main() {
     await db.delete(monitorAlert).where(eq(monitorAlert.id, alertId));
     await db.delete(monitorEnvironment).where(eq(monitorEnvironment.id, envId));
   }
+
+  // ── Grace period ──────────────────────────────────────────────────────
+  //
+  // Grace is applied when a licence is read, not baked into the signature, so
+  // these assertions guard the boundary a customer actually experiences.
+  const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+
+  check("a licence 1 day past expiry is in grace, not expired", dueMilestone(daysAgo(1)) === "EXPIRED");
+  check(
+    `a licence ${GRACE_PERIOD_DAYS - 1} days past expiry is still in grace`,
+    dueMilestone(daysAgo(GRACE_PERIOD_DAYS - 1)) === "EXPIRED",
+  );
+  check(
+    `grace ends exactly at day ${GRACE_PERIOD_DAYS}`,
+    dueMilestone(daysAgo(GRACE_PERIOD_DAYS)) === "GRACE_ENDED",
+  );
+  check(
+    "well past grace stays ended",
+    dueMilestone(daysAgo(400)) === "GRACE_ENDED",
+  );
+  // A pilot has no invoice in flight, so it gets no grace — it would otherwise
+  // silently become a 74-day evaluation instead of the 60 it was offered as.
+  check(
+    "a pilot gets no grace — it stops the day it expires",
+    dueMilestone(daysAgo(1), false) === "GRACE_ENDED",
+  );
 
   // ── Renewal reminders ─────────────────────────────────────────────────
   //
