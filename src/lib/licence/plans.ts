@@ -19,7 +19,7 @@
  * No card checkout is offered. A laboratory asks for a quotation, we invoice,
  * they pay by bank transfer, and we issue a signed licence key by hand. That is
  * how institutional laboratories buy at these prices anyway — a ministry
- * reference lab does not put $28,000 on a card, it raises a purchase order.
+ * reference lab does not put $18,000 on a card, it raises a purchase order.
  *
  * The payment adapters in `src/lib/payments/` are untouched and still work.
  * Turning self-serve back on is setting these flags to true once there is an
@@ -147,9 +147,9 @@ export const PLANS: readonly Plan[] = [
     id: "max",
     name: TIER_LABELS.max,
     tier: "max",
-    price: "$28,000",
+    price: "$18,000",
     cadence: "per laboratory / year",
-    annualUsdCents: 28_000_00,
+    annualUsdCents: 18_000_00,
     pitch:
       "For laboratories under formal qualification obligations, and the buyers who audit them.",
     highlights: [
