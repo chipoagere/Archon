@@ -64,13 +64,24 @@ export const COMPANY = {
    * support ticket should not land in the same inbox, because one of them has a
    * statutory response deadline.
    */
+  /**
+   * Contact addresses.
+   *
+   * All six currently point at one mailbox, which is honest for a company of
+   * this size — a separate address that nobody monitors is worse than a shared
+   * one that somebody reads. Split them when there is a person behind each.
+   *
+   * Replace with addresses on Quorin's own domain when there is one: an invoice
+   * for $9,000 from a free-mail address is a harder sell to a procurement
+   * officer than the same invoice from a company domain.
+   */
   email: {
-    general: fact("General contact email", null),
-    legal: fact("Legal / contracts email", null),
-    privacy: fact("Data protection email", null),
-    security: fact("Security disclosure email", null),
-    support: fact("Support email", null),
-    sales: fact("Sales / quotations email", null),
+    general: fact("General contact email", "quorinstartup@proton.me"),
+    legal: fact("Legal / contracts email", "quorinstartup@proton.me"),
+    privacy: fact("Data protection email", "quorinstartup@proton.me"),
+    security: fact("Security disclosure email", "quorinstartup@proton.me"),
+    support: fact("Support email", "quorinstartup@proton.me"),
+    sales: fact("Sales / quotations email", "quorinstartup@proton.me"),
   },
 } as const;
 

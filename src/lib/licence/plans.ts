@@ -13,6 +13,19 @@
  *      shared logins, shared logins destroy attribution, and attribution is the
  *      product. There is no seat field anywhere in this file, deliberately.
  *   2. **Prices are per laboratory per year.** Not per user, not per month.
+ *
+ * ## Every paid plan is currently `selfServe: false`
+ *
+ * No card checkout is offered. A laboratory asks for a quotation, we invoice,
+ * they pay by bank transfer, and we issue a signed licence key by hand. That is
+ * how institutional laboratories buy at these prices anyway — a ministry
+ * reference lab does not put $28,000 on a card, it raises a purchase order.
+ *
+ * The payment adapters in `src/lib/payments/` are untouched and still work.
+ * Turning self-serve back on is setting these flags to true once there is an
+ * entity a processor will accept; nothing else has to change, and the checkout
+ * action refuses non-self-serve plans on the server so the flag is a real gate
+ * rather than a hidden button.
  */
 
 import {
@@ -123,9 +136,12 @@ export const PLANS: readonly Plan[] = [
       researchLimitLine("pro"),
     ],
     inherits: "free",
-    selfServe: true,
+    selfServe: false,
     featured: true,
-    notes: ["Unlimited users. Priced per laboratory, not per person."],
+    notes: [
+      "Unlimited users. Priced per laboratory, not per person.",
+      "Sold by quotation and invoice — see the note on self-serve below.",
+    ],
   },
   {
     id: "max",
@@ -142,9 +158,12 @@ export const PLANS: readonly Plan[] = [
       researchLimitLine("max"),
     ],
     inherits: "pro",
-    selfServe: true,
+    selfServe: false,
     featured: false,
-    notes: ["Unlimited users. Priced per laboratory, not per person."],
+    notes: [
+      "Unlimited users. Priced per laboratory, not per person.",
+      "Sold by quotation and invoice — see the note on self-serve below.",
+    ],
   },
   {
     id: "network",

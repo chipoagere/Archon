@@ -13,6 +13,7 @@ import {
   IconTicket,
   IconCreditCard,
   IconFileInvoice,
+  IconMail,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +43,7 @@ import {
   type Entitlements,
 } from "@/src/lib/licence/types";
 import type { ProviderId } from "@/src/lib/payments/types";
+import { COMPANY } from "@/src/lib/legal/company";
 
 interface ProviderSummary {
   id: ProviderId;
@@ -83,6 +85,9 @@ interface Props {
   isOwner: boolean;
   isAdmin: boolean;
 }
+
+/** Where every quotation request goes. One place to change it. */
+const SALES_EMAIL = COMPANY.email.sales.value ?? "";
 
 const fmt = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : "—");
 
@@ -212,6 +217,32 @@ export function BillingView({
     } finally {
       setBusy(null);
     }
+  };
+
+  /**
+   * A quotation request that already contains what we need to act on it.
+   *
+   * The organization identifier is the important part. A licence is bound to
+   * it, so without it the first reply is always "what is your organization ID",
+   * and a two-email round trip gets added to every sale. Putting it in the body
+   * means the key can be issued the moment payment clears.
+   */
+  const quotationMailto = (planName: string) => {
+    const subject = `Archon ${planName} — quotation request (${organizationName})`;
+    const body = [
+      `Please send a quotation for Archon ${planName}.`,
+      ``,
+      `Laboratory:        ${organizationName}`,
+      `Organization ID:   ${organizationId}`,
+      ``,
+      `Number of sites:`,
+      `Purchase order required (yes/no):`,
+      `Billing contact:`,
+      ``,
+      `Anything else we should know:`,
+    ].join("\n");
+
+    return `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
   const copyOrgId = async () => {
@@ -395,7 +426,8 @@ export function BillingView({
       <div>
         <h2 className="mb-1 text-lg font-semibold tracking-tight">Plans</h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Unlimited users at every tier. Priced per laboratory, per year.
+          Unlimited users at every tier, priced per laboratory per year. Paid plans are sold by
+          quotation &mdash; request one and we will invoice you, then send a licence key.
         </p>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -455,20 +487,20 @@ export function BillingView({
                   </ul>
 
                   <div className="mt-auto space-y-2 border-t pt-4">
-                    {!plan.selfServe ? (
-                      <p className="text-xs text-muted-foreground">
-                        Multi-site pricing is set by quotation. Send us your organization ID below
-                        and the number of sites.
-                      </p>
-                    ) : plan.annualUsdCents === 0 ? (
+                    {plan.annualUsdCents === 0 ? (
                       <p className="text-xs text-muted-foreground">
                         Always available. Nothing to buy.
                       </p>
                     ) : isCurrent ? (
                       <p className="text-xs text-muted-foreground">
-                        This is your current plan. Renew with a licence key or by paying again below.
+                        This is your current plan. To renew, request a quotation and we will send a
+                        fresh licence key.
                       </p>
-                    ) : providers.length > 0 ? (
+                    ) : plan.selfServe && providers.length > 0 ? (
+                      /* Card checkout, shown only when the plan is sold self-serve
+                         *and* a provider is configured. Both are currently false, so
+                         this branch is dormant — flipping `selfServe` in plans.ts
+                         brings it back with no code change here. */
                       <>
                         {providers.map((provider) => (
                           <Button
@@ -491,10 +523,22 @@ export function BillingView({
                         </p>
                       </>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Online payment is not configured on this deployment. Request an invoice
-                        below &mdash; it is how most institutional laboratories buy anyway.
-                      </p>
+                      <>
+                        <Button
+                          asChild
+                          className="w-full gap-2"
+                          variant={plan.featured ? "default" : "outline"}
+                        >
+                          <a href={quotationMailto(plan.name)}>
+                            <IconMail className="size-4" />
+                            Request a quotation
+                          </a>
+                        </Button>
+                        <p className="text-[11px] leading-snug text-muted-foreground">
+                          We reply with a quotation and an invoice. Once it is settled we send a
+                          licence key you paste in below.
+                        </p>
+                      </>
                     )}
                   </div>
                 </CardContent>
@@ -511,12 +555,12 @@ export function BillingView({
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <IconFileInvoice className="size-4 text-muted-foreground" />
-              Paying by invoice or purchase order
+              Activating a licence you have been sent
             </CardTitle>
             <CardDescription>
-              Most institutional laboratories cannot pay by card, and Archon is built for that.
-              Quote the identifier below when requesting a quotation &mdash; licences are bound to
-              it.
+              Every paid plan is sold by quotation and invoice. Once payment clears we email you a
+              licence key &mdash; paste it below. Licences are bound to the identifier here, so
+              quote it in any correspondence.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

@@ -23,6 +23,33 @@ export const metadata: Metadata = {
 /** Pilot availability is a live count — this page must not be cached. */
 export const dynamic = "force-dynamic";
 
+/**
+ * A quotation request with the plan already filled in.
+ *
+ * Every paid plan is sold by quotation, so this button is the top of the sales
+ * funnel rather than a fallback. Prefilling the subject and the questions we
+ * would otherwise have to ask means the first reply can contain an actual
+ * quotation instead of a request for more information.
+ */
+function quotationMailto(planName: string): string {
+  const to = COMPANY.email.sales.value ?? "";
+  const subject = `Archon ${planName} — quotation request`;
+  const body = [
+    `Please send a quotation for Archon ${planName}.`,
+    ``,
+    `Laboratory / institution:`,
+    `Country:`,
+    `Approximate number of staff who would use it:`,
+    `Number of sites:`,
+    `Accreditation you are working to (ISO/IEC 17025, GLP, other):`,
+    `Preferred payment method (bank transfer / purchase order):`,
+    ``,
+    `Anything else we should know:`,
+  ].join("\n");
+
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export default async function PricingPage() {
   const [pilot, session] = await Promise.all([getPilotAvailability(), getSession()]);
 
@@ -129,17 +156,15 @@ export default async function PricingPage() {
                 className="w-full"
               >
                 {plan.selfServe ? (
-                  <Link href={session ? "/" : "/signup"}>
-                    {plan.id === "free" ? "Get started" : `Choose ${plan.name}`}
-                  </Link>
+                  <Link href={session ? "/" : "/signup"}>Get started</Link>
                 ) : (
-                  <a href={`mailto:${COMPANY.email.sales.value ?? ""}`}>Request a quotation</a>
+                  <a href={quotationMailto(plan.name)}>Request a quotation</a>
                 )}
               </Button>
 
-              {plan.selfServe && plan.id !== "free" && (
+              {!plan.selfServe && (
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">
-                  Purchased in Settings &rarr; Billing
+                  We reply with an invoice, then your licence key
                 </p>
               )}
             </div>
@@ -192,17 +217,56 @@ export default async function PricingPage() {
       </section>
 
       <section className="mt-16 border-t pt-10">
-        <h2 className="text-xl font-semibold tracking-tight">Paying by invoice or purchase order</h2>
+        <h2 className="text-xl font-semibold tracking-tight">How buying works</h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          Most institutional laboratories cannot pay by card, and Archon is built for that: licences
-          are offline-verifiable signed keys, so we can raise an invoice, you can pay by bank
-          transfer, and we send you a key you paste into Settings &rarr; Billing. No payment
-          provider is involved and nothing about your deployment changes.
+          Every paid plan is sold by quotation and invoice. There is no card checkout, and that is
+          deliberate rather than a gap — institutional laboratories buy by purchase order and bank
+          transfer, and a licence you can only obtain through a card form is a licence a ministry
+          laboratory cannot buy at all.
         </p>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Quote your organization identifier — it is on your billing page — and write to{" "}
-          <LegalEmail fact={COMPANY.email.sales} />.
-        </p>
+
+        <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              t: "You ask",
+              d: "Write to us, or use the quotation button on any plan above. Tell us the laboratory, the country and how many sites.",
+            },
+            {
+              t: "We quote",
+              d: "A written quotation, priced per laboratory per year, with the terms attached. No obligation and no account needed.",
+            },
+            {
+              t: "You pay",
+              d: "We invoice; you pay by bank transfer or against a purchase order. Payment terms are 30 days unless we agree otherwise.",
+            },
+            {
+              t: "We issue the key",
+              d: "A signed licence key, emailed to you. Paste it at Settings → Billing and the capabilities unlock immediately.",
+            },
+          ].map((step, i) => (
+            <li key={step.t} className="rounded-lg border bg-muted/20 p-5">
+              <p className="font-mono text-xs text-muted-foreground">
+                {String(i + 1).padStart(2, "0")}
+              </p>
+              <p className="mt-2 text-sm font-semibold">{step.t}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{step.d}</p>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-8 rounded-lg border bg-muted/20 p-6">
+          <p className="text-sm font-semibold">Talk to us</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            Quotations, purchase orders, procurement paperwork and technical questions all go to the
+            same place. If you already have an Archon deployment, include your organization
+            identifier from Settings &rarr; Billing — licences are bound to it, and quoting it means
+            your key can be issued the moment payment clears.
+          </p>
+          <p className="mt-4 text-sm">
+            <LegalEmail fact={COMPANY.email.sales} />
+            <span className="text-muted-foreground"> &middot; {COMPANY.name}</span>
+          </p>
+        </div>
       </section>
     </div>
   );
