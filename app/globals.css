@@ -4,7 +4,22 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
+/*
+ * `.theme-light` re-declares the light palette on a subtree.
+ *
+ * The application honours the visitor's system theme, but the public face of
+ * the product does not: the landing page is a document about a laboratory
+ * records system, and it is designed, proofed and screenshotted in one
+ * appearance. Because these are custom properties, a `.theme-light` element
+ * deep inside a `.dark` document re-establishes the light values for
+ * everything below it — including any shadcn component that reads them — so
+ * nothing has to be restyled by hand.
+ *
+ * It shares this block with `:root` rather than restating the values, so the
+ * two can never drift apart.
+ */
+:root,
+.theme-light {
   --radius: 0.45rem;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -38,6 +53,11 @@
   --sidebar-ring: oklch(0.708 0 0);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
+}
+
+/* Keeps scrollbars and native form controls light inside the subtree too. */
+.theme-light {
+  color-scheme: light;
 }
 
 .dark {
