@@ -24,6 +24,9 @@
  *              signed, so it cannot be edited after issue.
  *   --tier     free | pro | max          (default: pro)
  *   --months   Term length, 1–60         (default: 12)
+ *   --until    Fixed end date, YYYY-MM-DD. Use instead of --months when the
+ *              agreement ends on a stated day — a grant closing, a financial
+ *              year end — rather than after a duration.
  *   --ref      Invoice or purchase-order number. Signed, so a dispute two
  *              years later can be settled from the key itself.
  *   --note     Free text, also signed.
@@ -73,10 +76,49 @@ if (!process.env.LICENCE_SIGNING_KEY) {
 const organizationId = one("org")?.trim();
 const organizationName = one("name")?.trim();
 const tier = (one("tier")?.trim() ?? "pro") as Tier;
-const months = Number(one("months") ?? 12);
+const monthsArg = one("months");
+const untilArg = one("until")?.trim();
+const months = Number(monthsArg ?? 12);
 const reference = one("ref")?.trim();
 const note = one("note")?.trim();
 const extraFeatures = (args.feature ?? []) as Feature[];
+
+/**
+ * Fixed expiry date, as an alternative to a term in months.
+ *
+ * Institutional agreements end on a date, not after a duration: a grant closes
+ * on 31 March, a financial year ends on 30 June, a framework agreement runs to
+ * a stated day. Issuing "12 months from whenever I ran the command" against a
+ * contract like that produces a licence that expires at the wrong time, and the
+ * expiry is inside the signature so it cannot be nudged afterwards.
+ */
+function parseUntil(value: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    fail(`--until must be a date in YYYY-MM-DD form (got "${value}").`);
+  }
+
+  // End of the stated day, UTC. A licence dated "to 31 March" is understood by
+  // both parties to cover the whole of the 31st, not to lapse at midnight as it
+  // begins.
+  const date = new Date(`${value}T23:59:59Z`);
+  if (Number.isNaN(date.getTime())) fail(`--until is not a real date: "${value}".`);
+
+  if (date.getTime() <= Date.now()) {
+    fail(`--until is in the past (${value}). A licence that has already expired is not useful.`);
+  }
+
+  const fiveYears = new Date();
+  fiveYears.setFullYear(fiveYears.getFullYear() + 5);
+  if (date.getTime() > fiveYears.getTime()) {
+    fail(
+      `--until is more than five years away (${value}).\n\n` +
+        "Long-dated keys are a support trap: rotating the signing key invalidates\n" +
+        "them, and nothing prompts a renewal conversation in the meantime.",
+    );
+  }
+
+  return date;
+}
 
 if (!organizationId) {
   fail("--org is required. Get it from the customer's Settings → Billing page.");
@@ -87,7 +129,14 @@ if (!organizationName) {
 if (!["free", "pro", "max"].includes(tier)) {
   fail(`--tier must be free, pro or max (got "${tier}").`);
 }
-if (!Number.isFinite(months) || months < 1 || months > 60) {
+if (monthsArg !== undefined && untilArg !== undefined) {
+  fail(
+    "Use either --months or --until, not both.\n\n" +
+      "  --months 12            a term measured from today\n" +
+      "  --until 2027-03-31     a fixed end date, to match a contract",
+  );
+}
+if (untilArg === undefined && (!Number.isFinite(months) || months < 1 || months > 60)) {
   fail("--months must be a whole number between 1 and 60.");
 }
 
@@ -108,6 +157,12 @@ const payload = buildLicencePayload({
   extraFeatures,
 });
 
+// A fixed end date overrides the computed term. Set before signing, so the date
+// the customer was sold is the date inside the signature.
+if (untilArg) {
+  payload.exp = Math.floor(parseUntil(untilArg).getTime() / 1000);
+}
+
 const token = signLicence(payload);
 
 // Verify what we just signed, with the same code path a customer's deployment
@@ -123,6 +178,15 @@ if (!check.valid) {
 }
 
 const expires = new Date(payload.exp * 1000);
+/**
+ * Rendered in UTC, not local time.
+ *
+ * `--until 2027-03-31` stores end-of-day UTC, which in a UTC+2 office prints as
+ * 1 April in local time — so a key sold against a contract ending 31 March
+ * would be handed over described as expiring the following day. The date on the
+ * invoice and the date in the signature have to read the same.
+ */
+const expiresUtc = expires.toISOString().slice(0, 10);
 const wildcard = organizationId === "*";
 
 console.log(`
@@ -133,7 +197,11 @@ ${line}
   Laboratory   ${payload.name}
   Organization ${payload.org}${wildcard ? "   ← valid on ANY deployment" : ""}
   Tier         ${TIER_LABELS[tier]}
-  Term         ${months} month${months === 1 ? "" : "s"}, expires ${expires.toDateString()}
+  Term         ${
+    untilArg
+      ? `fixed end date, expires ${expiresUtc} 23:59:59 UTC`
+      : `${months} month${months === 1 ? "" : "s"}, expires ${expiresUtc} UTC`
+  }
   Capabilities ${payload.features.length ? payload.features.join(", ") : "(none — free tier)"}${
     extraFeatures.length ? `\n               includes extras: ${extraFeatures.join(", ")}` : ""
   }${reference ? `\n  Reference    ${reference}` : ""}${note ? `\n  Note         ${note}` : ""}

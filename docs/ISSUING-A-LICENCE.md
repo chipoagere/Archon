@@ -64,10 +64,51 @@ on the customer's machine never leaves yours.
 | `--org` | yes | Their organization ID. `"*"` makes a key valid on *any* deployment — demos only, see warning below |
 | `--name` | yes | Laboratory name. Signed, so it cannot be edited afterwards |
 | `--tier` | no | `free`, `pro`, `max`. Default `pro` |
-| `--months` | no | 1–60. Default 12 |
+| `--months` | no | Term in months, 1–60. Default 12 |
+| `--until` | no | Fixed end date, `YYYY-MM-DD`. Use *instead of* `--months` |
 | `--ref` | no | Invoice or PO number. Signed, so a dispute in two years is settled from the key itself |
 | `--note` | no | Free text, also signed |
 | `--feature` | no | Grant one capability beyond the tier. Repeatable |
+
+### Setting the expiry
+
+Two ways, and they are mutually exclusive — the script refuses both together.
+
+**A term from today.** The normal case for a straightforward annual sale.
+
+```bash
+--months 12        # expires twelve months from the moment you run it
+```
+
+**A fixed end date.** Use this whenever the agreement ends on a stated day: a
+grant closing, a financial year end, a framework agreement running to a set
+date. Issuing "12 months from whenever I ran the command" against a contract
+like that produces a licence that expires at the wrong time — and because the
+expiry sits inside the signature, it cannot be adjusted afterwards. Reissuing is
+the only remedy.
+
+```bash
+--until 2027-03-31   # expires at 23:59:59 UTC on 31 March 2027
+```
+
+Dates are handled in **UTC** and the printed confirmation says so. A licence
+dated "to 31 March" covers the whole of the 31st rather than lapsing as it
+begins. Maximum five years out; the script refuses anything longer, because a
+long-dated key dies the moment the signing key is rotated and nothing prompts a
+renewal conversation in the meantime.
+
+### What happens at expiry
+
+Nothing is lost. The laboratory drops to the **Free** tier: paid capabilities
+pause, and every record, audit entry and signature stays readable and
+exportable. Renewal reminders go automatically to the laboratory's owners and
+administrators at **60, 30 and 7 days** before expiry, and once after it lapses.
+The 60-day notice is the one that matters for institutional buyers — a purchase
+order can take two months to clear a finance office.
+
+Your own renewals list is on the deployment console at `/admin`, ordered by
+expiry date and showing which reminders have already gone out, so a chase-up
+call is not made to somebody who has heard nothing.
 
 ### Tier names
 
@@ -97,6 +138,12 @@ npm run licence:issue -- --org PASTE-ID --name "PASTE LAB NAME" --tier pro --mon
 
 ```bash
 npm run licence:issue -- --org PASTE-ID --name "PASTE LAB NAME" --tier max --months 12 --ref "INV-000"
+```
+
+**Contract-aligned term, ending on a fixed date**
+
+```bash
+npm run licence:issue -- --org PASTE-ID --name "PASTE LAB NAME" --tier pro --until 2027-03-31 --ref "PO-000"
 ```
 
 **Renewal** — identical to the original, with a new `--ref`. Installing it
