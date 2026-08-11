@@ -73,7 +73,6 @@ export default async function BillingPage({
       }
       providers={providerSummaries()}
       pilot={{
-        code: pilot.code,
         remaining: pilot.remaining,
         total: pilot.total,
         durationDays: pilot.durationDays,

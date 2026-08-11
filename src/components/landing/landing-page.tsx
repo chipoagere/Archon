@@ -514,6 +514,8 @@ function Sovereignty() {
 /* -------------------------------------------------------------------------- */
 
 function Commercials({ pilot }: { pilot: PilotAvailability }) {
+  const sales = COMPANY.email.sales.value;
+
   return (
     <section className="border-b">
       <div className="mx-auto w-full max-w-6xl px-6 py-16 lg:py-20">
@@ -563,13 +565,20 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
                   </span>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  One code, {pilot.total} laboratories, {pilot.durationDays} days of the full
-                  Accredited tier — no card and no conversation. Create your laboratory, then
-                  redeem it under Settings &rarr; Billing. It expires on its own and drops back to
+                  {pilot.total} laboratories, {pilot.durationDays} days of the full Accredited
+                  tier — no card and nothing to cancel. It expires on its own and drops back to
                   Free; nothing is lost and nothing auto-renews.
                 </p>
-                <p className="mt-4 font-mono text-lg font-semibold tracking-wider">
-                  <span className="select-all">{pilot.code}</span>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  Places are given out directly rather than published. Ask us for one{" "}
+                  {sales ? (
+                    <>
+                      at <span className="font-medium text-foreground">{sales}</span>
+                    </>
+                  ) : (
+                    "and we will send you a code"
+                  )}
+                  , then redeem it under Settings &rarr; Billing.
                 </p>
               </div>
 

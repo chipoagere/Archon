@@ -47,8 +47,16 @@ export async function ensurePilotCodeRow() {
     .onConflictDoNothing({ target: pilotCode.code });
 }
 
+/**
+ * What may be said about the pilot in public.
+ *
+ * There is deliberately **no `code` field**. The pricing page, the landing page
+ * and the billing page all render from this shape, and the first two are served
+ * to anybody — so the type is the thing that stops the code being printed by
+ * accident. Counts and term are fine to publish; the code is not. See
+ * `PILOT_CODE`.
+ */
 export interface PilotAvailability {
-  code: string;
   total: number;
   used: number;
   remaining: number;
@@ -56,7 +64,12 @@ export interface PilotAvailability {
   available: boolean;
 }
 
-/** How many pilot places are left. Public information — it is on the pricing page. */
+/**
+ * How many pilot places are left.
+ *
+ * The count is public information — it is on the pricing page. The code that
+ * claims a place is not, and is not returned here.
+ */
 export async function getPilotAvailability(): Promise<PilotAvailability> {
   await ensurePilotCodeRow();
 
@@ -70,7 +83,6 @@ export async function getPilotAvailability(): Promise<PilotAvailability> {
   const total = row?.maxRedemptions ?? PILOT_MAX_REDEMPTIONS;
 
   return {
-    code: PILOT_CODE,
     total,
     used,
     remaining: Math.max(0, total - used),

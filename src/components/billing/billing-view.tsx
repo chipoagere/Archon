@@ -67,8 +67,10 @@ interface Props {
     source: string;
   } | null;
   providers: ProviderSummary[];
+  // No `code` here on purpose: this is a client component, so anything in it is
+  // shipped to every administrator of every laboratory. The pilot code is
+  // handed out by email now — see PILOT_CODE.
   pilot: {
-    code: string;
     remaining: number;
     total: number;
     durationDays: number;
@@ -391,7 +393,7 @@ export function BillingView({
               <Input
                 value={pilotInput}
                 onChange={(e) => setPilotInput(e.target.value)}
-                placeholder={pilot.code}
+                placeholder="Enter your pilot code"
                 disabled={busy !== null}
                 className="max-w-xs font-mono"
                 aria-label="Pilot code"
@@ -402,10 +404,15 @@ export function BillingView({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              One pilot per laboratory. Codes are published on our{" "}
-              <Link href="/pricing" className="underline underline-offset-4">
-                pricing page
-              </Link>
+              One pilot per laboratory. Codes are issued directly rather than published &mdash; if
+              you would like one of the {pilot.total} places, write to{" "}
+              {SALES_EMAIL ? (
+                <a href={`mailto:${SALES_EMAIL}`} className="underline underline-offset-4">
+                  {SALES_EMAIL}
+                </a>
+              ) : (
+                "our sales address"
+              )}
               .
             </p>
           </CardContent>

@@ -289,24 +289,25 @@ function PilotPanel({
           </div>
 
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            One code, {pilot.total} laboratories, {pilot.durationDays} days of everything —
-            the full Accredited tier, free, with no card and no conversation. It is limited on
-            purpose: {pilot.total} pilots is a cohort we can actually support and learn from.
-            When the places are gone the code stops working.
+            {pilot.total} laboratories, {pilot.durationDays} days of everything — the full
+            Accredited tier, free, with no card and nothing to cancel. It is limited on purpose:
+            {" "}{pilot.total} pilots is a cohort we can actually support and learn from.
           </p>
 
           {pilot.available ? (
             <div className="mt-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Pilot code
+                By invitation
               </p>
-              <code className="mt-1.5 block select-all font-mono text-xl font-semibold tracking-wider">
-                {pilot.code}
-              </code>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                Places are given out directly rather than published. Write to{" "}
+                <LegalEmail fact={COMPANY.email.sales} /> with your laboratory, what you want to
+                evaluate and roughly when, and we will send you a pilot code.
+              </p>
               <p className="mt-2.5 text-xs text-muted-foreground">
-                Create your laboratory, then redeem it at Settings &rarr; Billing. One pilot per
-                laboratory. It expires on its own after {pilot.durationDays} days and drops back to
-                Free — nothing is lost and nothing auto-renews.
+                You redeem it at Settings &rarr; Billing, one pilot per laboratory. It expires on
+                its own after {pilot.durationDays} days and drops back to Free — nothing is lost
+                and nothing auto-renews.
               </p>
             </div>
           ) : (
