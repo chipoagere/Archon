@@ -38,6 +38,14 @@ next-env.d.ts
 # Firebase
 firebase-debug.log
 
+# Secrets kept loose in the working tree. Nothing here has ever been committed
+# and nothing here may be — a licence signing key or provider token in history
+# is not removed by deleting the file later.
+APIKEY.txt
+*.key
+*.pem
+secrets.txt
+
 # Project specific
 92c26133052463.61fa384721955.webp
 original-ba32ebc93f2c27d6e53755d9d2183c2c.webp
