@@ -117,12 +117,26 @@ The command takes the short internal name; the customer sees the selling name.
 | You type | They see | Price |
 |---|---|---|
 | `--tier free` | Free | $0 |
-| `--tier pro` | Professional | $9,000/lab/year |
-| `--tier max` | Accredited | $28,000/lab/year |
+| `--tier pro` | Professional | $15,000/lab/year, fixed |
+| `--tier max` | Accredited | from $30,000/lab/year |
+
+Prices come from `src/lib/licence/plans.ts` — check there rather than here if the
+two ever disagree.
 
 Network customers get a `max` key **per site**, one command per site, each bound
 to that site's own organization ID. That way a single site keeps working if the
 network agreement lapses.
+
+Price a network before you issue anything:
+
+```bash
+npx tsx scripts/quote-network.ts 59 --name "ACRN" --term 3
+```
+
+That reads the same band table the ladder invariant is asserted against, so the
+figure in the meeting and the figure in the repository cannot drift apart. The
+band table itself is in `src/lib/licence/network-rate-card.ts` and is deliberately
+never published or shipped to a browser.
 
 ---
 

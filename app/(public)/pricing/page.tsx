@@ -42,11 +42,21 @@ export default async function PricingPage() {
           already have those, permanently, on your own server. What a licence buys is the ability to{" "}
           <em>prove</em> those records are intact, and to walk an assessor through it.
         </p>
+        {/* The sentence that decides the tier. Stated before the cards, because
+            a buyer who cannot tell which tier is theirs picks the cheapest. */}
+        <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
+          Which tier is yours is not a question of size.{" "}
+          <strong className="font-semibold text-foreground">Professional</strong> is for when your
+          laboratory is assessed. <strong className="font-semibold text-foreground">Accredited</strong>{" "}
+          is for when your software is assessed.{" "}
+          <strong className="font-semibold text-foreground">Network</strong> is for when you are
+          assessed on laboratories you do not operate.
+        </p>
       </header>
 
-      {/* The two commitments. Stated before the prices, because they are the
+      {/* The three commitments. Stated before the prices, because they are the
           part a procurement officer is actually deciding on. */}
-      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+      <div className="mt-10 grid gap-4 sm:grid-cols-3">
         <Principle title="Unlimited users at every tier">
           Seat caps drive shared logins, and shared logins destroy attribution — which is the whole
           point of an audit trail. We do not sell seats and we will not start.
@@ -54,6 +64,10 @@ export default async function PricingPage() {
         <Principle title="An expired licence degrades to Free">
           It never locks a laboratory out of its own records. Paid capabilities pause; every entry,
           signature and audit record stays readable and exportable, indefinitely.
+        </Principle>
+        <Principle title="A published price is a real one">
+          Where a number below is fixed, it is the price. Where it is a floor, it says so and names
+          what makes it move. We do not publish a figure and then quote something else.
         </Principle>
       </div>
 
@@ -75,9 +89,14 @@ export default async function PricingPage() {
                     Most laboratories
                   </Badge>
                 )}
-                {!plan.selfServe && (
+                {plan.priceKind === "floor" && (
                   <Badge variant="outline" className="text-[10px]">
                     Quotation
+                  </Badge>
+                )}
+                {plan.priceKind === "fixed" && (
+                  <Badge variant="outline" className="text-[10px]">
+                    Fixed price
                   </Badge>
                 )}
               </div>
@@ -87,8 +106,17 @@ export default async function PricingPage() {
                 <span className="ml-2 text-xs text-muted-foreground">{plan.cadence}</span>
               </div>
 
-              <p className="mt-3 min-h-[3.5rem] text-sm leading-relaxed text-muted-foreground">
-                {plan.pitch}
+              {/* A floor that does not say what moves it reads as a placeholder
+                  for a number we are not admitting to. */}
+              {plan.floorReason && (
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground/80">
+                  {plan.floorReason}
+                </p>
+              )}
+
+              <p className="mt-3 text-sm font-medium leading-relaxed">{plan.buyer}</p>
+              <p className="mt-2 min-h-[5rem] text-sm leading-relaxed text-muted-foreground">
+                {plan.moment}
               </p>
 
               <div className="mt-5 border-t pt-5">
@@ -135,14 +163,18 @@ export default async function PricingPage() {
                   salesEmail={COMPANY.email.sales.value ?? ""}
                 >
                   <Button variant={plan.featured ? "default" : "outline"} className="w-full">
-                    Request a quotation
+                    {/* A fixed price does not need quoting — asking for one
+                        would imply the published number is negotiable. */}
+                    {plan.priceKind === "fixed" ? "Request an invoice" : "Request a quotation"}
                   </Button>
                 </QuoteContactDialog>
               )}
 
               {!plan.selfServe && (
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">
-                  We reply with an invoice, then your licence key
+                  {plan.priceKind === "fixed"
+                    ? "We invoice at the price above, then send your licence key"
+                    : "We reply with a quotation and an invoice, then your licence key"}
                 </p>
               )}
             </div>
@@ -167,7 +199,7 @@ export default async function PricingPage() {
             "Tamper-evident SHA-256 audit hash chain",
             "Electronic signatures with re-authentication",
             "Full ELN, samples, protocols, SOPs, inventory",
-            "Unlimited users and unlimited archived research",
+            "Unlimited users, and unlimited research active or archived",
             "Self-hosted — no data leaves your building",
             "No telemetry, and no phone-home licence check",
           ].map((item) => (
@@ -177,6 +209,71 @@ export default async function PricingPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      {/* What counts as one. Written to be quoted back at us, because it will
+          be — an undefined "laboratory" is argued in every negotiation, and
+          ambiguity always resolves in favour of whoever is paying. Both
+          definitions key on a document the buyer cannot restate without
+          contradicting their own accreditation body. */}
+      <section className="mt-16">
+        <h2 className="text-xl font-semibold tracking-tight">What counts as one laboratory</h2>
+        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          These are the definitions in the order form, reproduced here rather than kept for the
+          negotiation. If they do not fit how your organisation is arranged, tell us before you ask
+          for a quotation and we will price what you actually have.
+        </p>
+
+        <dl className="mt-6 space-y-5">
+          <div className="rounded-lg border bg-muted/20 p-6">
+            <dt className="text-sm font-semibold">A laboratory</dt>
+            <dd className="mt-2 max-w-4xl text-sm leading-relaxed text-muted-foreground">
+              Each physical premises at which testing, calibration or examination activities are
+              performed under your quality management system — counted one per address, and counted
+              separately even where several share a single accreditation certificate, quality
+              manual, legal entity or Archon installation. Where a body is not yet accredited, the
+              same count applies as it would on accreditation.
+            </dd>
+          </div>
+
+          <div className="rounded-lg border bg-muted/20 p-6">
+            <dt className="text-sm font-semibold">A site, under a Network licence</dt>
+            <dd className="mt-2 max-w-4xl text-sm leading-relaxed text-muted-foreground">
+              One laboratory, as defined above, enrolled in the network licence. The enrolled count
+              is fixed at each anniversary; sites added mid-term are billed pro rata from the month
+              they are enrolled, and the enrolled count does not fall during a term.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* Why some numbers above are firm and others are floors. Saying this
+          plainly is cheaper than being asked it forty times. */}
+      <section className="mt-16">
+        <h2 className="text-xl font-semibold tracking-tight">
+          What we publish, and what we quote
+        </h2>
+        <div className="mt-4 max-w-3xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+          <p>
+            Professional is a fixed published price. It is what you will be invoiced, it is the same
+            for every laboratory, and there is nothing to negotiate — which is the point of
+            publishing it.
+          </p>
+          <p>
+            Accredited and Network publish a floor instead. Both include work scoped to your
+            deployment — validation documentation written against your instruments, or a network
+            priced against your site register — so a single figure would be a guess. The floor is
+            real: it is the least you would pay, and the reason it can move is printed on the card
+            rather than discovered in the meeting.
+          </p>
+          <p>
+            What we deliberately do not publish is a per-site rate. A rate on a web page is a
+            number a large buyer multiplies before the first conversation, and it prices a
+            forty-site ministry the same way it prices a five-site group — which is how a network
+            quotation ends up bearing no relation to the network. Networks are quoted from the site
+            register, and the schedule the quotation was computed from is attached to it.
+          </p>
+        </div>
       </section>
 
       {/* Capability reference */}
@@ -197,21 +294,23 @@ export default async function PricingPage() {
       <section className="mt-16 border-t pt-10">
         <h2 className="text-xl font-semibold tracking-tight">How buying works</h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          Every paid plan is sold by quotation and invoice. There is no card checkout, and that is
-          deliberate rather than a gap — institutional laboratories buy by purchase order and bank
-          transfer, and a licence you can only obtain through a card form is a licence a ministry
-          laboratory cannot buy at all.
+          Paid plans are invoiced. There is no card checkout, and that is deliberate rather than a
+          gap — institutional laboratories buy by purchase order and bank transfer, and a licence
+          you can only obtain through a card form is a licence a ministry laboratory cannot buy at
+          all. A three-year term is available on Professional and Accredited at 2.7&times; the
+          annual price, which is there because grants are awarded in three-year cycles and a line
+          item is easier to defend once than three times.
         </p>
 
         <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
               t: "You ask",
-              d: "Write to us, or use the quotation button on any plan above. Tell us the laboratory, the country and how many sites.",
+              d: "Write to us, or use the button on any plan above. Tell us the laboratory, the country and how many sites.",
             },
             {
-              t: "We quote",
-              d: "A written quotation, priced per laboratory per year, with the terms attached. No obligation and no account needed.",
+              t: "We price it",
+              d: "Professional is invoiced at the published price. Accredited and Network come back as a written quotation with the schedule it was computed from attached.",
             },
             {
               t: "You pay",
