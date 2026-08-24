@@ -525,9 +525,9 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
             Priced per laboratory, per year. Never per person.
           </h2>
           <p className="mt-5 text-base leading-relaxed text-muted-foreground">
-            Paid plans are sold by quotation and invoice, because institutional laboratories buy by
-            purchase order and bank transfer. A licence you can only obtain through a card form is
-            one a ministry laboratory cannot buy at all.
+            The notebook is free forever. What a licence buys is the ability to prove your records
+            are intact and to walk an assessor through it. Which tier you are in is not a question
+            of size — it is a question of who is being assessed.
           </p>
         </div>
 
@@ -539,7 +539,7 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
                 <span className="text-2xl font-semibold tracking-tight">{plan.price}</span>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">{plan.cadence}</p>
-              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{plan.pitch}</p>
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{plan.buyer}</p>
             </div>
           ))}
         </div>

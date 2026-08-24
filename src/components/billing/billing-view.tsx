@@ -431,8 +431,9 @@ export function BillingView({
       <div>
         <h2 className="mb-1 text-lg font-semibold tracking-tight">Plans</h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Unlimited users at every tier, priced per laboratory per year. Paid plans are sold by
-          quotation &mdash; request one and we will invoice you, then send a licence key.
+          Unlimited users at every tier, priced per laboratory per year. Professional is invoiced at
+          its published price; Accredited and Network are quoted, because both include work scoped
+          to your deployment. Either way we invoice you, then send a licence key.
         </p>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -467,7 +468,7 @@ export function BillingView({
                     <span className="text-2xl font-bold tracking-tight">{plan.price}</span>
                     <span className="ml-1.5 text-xs text-muted-foreground">{plan.cadence}</span>
                   </div>
-                  <CardDescription className="mt-1.5">{plan.pitch}</CardDescription>
+                  <CardDescription className="mt-1.5">{plan.buyer}</CardDescription>
                 </CardHeader>
 
                 <CardContent className="flex flex-1 flex-col gap-4">
