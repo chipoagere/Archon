@@ -184,14 +184,20 @@ function assertRateCard(): void {
     fail("the last band must be open-ended, or large networks price to nothing");
   }
 
-  // The published floor must be reachable from the card. If the minimum were
-  // *below* what the card charges at the minimum site count, the first
-  // quotation we sent would undercut our own published floor — which is the
-  // page-disagrees-with-the-model failure this repricing exists to fix.
+  // The published floor must be exactly what the card charges at the minimum
+  // site count — not below it and not above it.
+  //
+  // Below, and the first quotation we send undercuts our own published floor,
+  // which is a small version of the page-disagrees-with-the-model failure this
+  // repricing exists to fix. Above, and the minimum overrides the card at the
+  // bottom of the range: a network at exactly the minimum size then pays what
+  // the same number of Accredited licences would cost, so the volume discount
+  // does not start until one site later and Network is pointless at its own
+  // advertised entry point.
   const atMinimum = quoteNetwork(NETWORK_MINIMUM_SITES);
-  if (NETWORK_MINIMUM_USD < atMinimum.rateCardUsd) {
+  if (NETWORK_MINIMUM_USD !== atMinimum.rateCardUsd) {
     fail(
-      `the published minimum $${NETWORK_MINIMUM_USD.toLocaleString("en-US")} is below the ` +
+      `the published minimum $${NETWORK_MINIMUM_USD.toLocaleString("en-US")} does not equal the ` +
         `rate card at ${NETWORK_MINIMUM_SITES} sites ($${atMinimum.rateCardUsd.toLocaleString("en-US")})`,
     );
   }

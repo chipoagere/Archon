@@ -99,12 +99,17 @@ describe("the Network rate card", () => {
     }
   });
 
-  it("publishes a minimum the rate card can actually reach", () => {
-    // A published floor below what we would really quote at the minimum site
-    // count means our first quotation undercuts our own web page.
-    expect(NETWORK_MINIMUM_USD).toBeGreaterThanOrEqual(
-      quoteNetwork(NETWORK_MINIMUM_SITES).rateCardUsd,
-    );
+  it("publishes a minimum that is exactly the rate card at the minimum size", () => {
+    // Below it, our first quotation undercuts our own web page. Above it, a
+    // network at the advertised entry size costs what the same number of
+    // Accredited licences costs, so the volume discount starts a site late.
+    expect(NETWORK_MINIMUM_USD).toBe(quoteNetwork(NETWORK_MINIMUM_SITES).rateCardUsd);
+  });
+
+  it("gives a real discount at the advertised entry size", () => {
+    const atMinimum = quoteNetwork(NETWORK_MINIMUM_SITES);
+    expect(atMinimum.licenceUsd).toBeLessThan(NETWORK_MINIMUM_SITES * MAX_ANNUAL_USD);
+    expect(atMinimum.minimumApplied).toBe(false);
   });
 
   it("rejects nonsense site counts", () => {

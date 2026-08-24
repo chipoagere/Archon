@@ -86,10 +86,19 @@ export const NETWORK_MINIMUM_SITES = 5;
  * Published, unlike the card itself. It is a floor a small buyer bounces off
  * rather than a rate a large buyer multiplies, which is the whole asymmetry:
  * a three-laboratory group asking to be reclassified as a network is quoted
- * $150,000 against $45,000 for three Professional licences, so reclassifying
+ * $140,000 against $45,000 for three Professional licences, so reclassifying
  * upward costs more. That is the only stable direction for it to cost.
+ *
+ * It is set to exactly what the rate card charges at `NETWORK_MINIMUM_SITES`,
+ * which is the point of the number. Setting it *above* the card — it was
+ * briefly $150,000 — meant the published floor and the first real quotation
+ * disagreed by $10,000, which is a smaller version of the page-contradicts-the
+ * -model failure this repricing exists to fix. It also made a five-site network
+ * cost exactly what five Accredited licences cost, so the volume discount only
+ * began at the sixth site and Network was pointless at its own minimum.
+ * `network-rate-card.ts` asserts the two stay equal.
  */
-export const NETWORK_MINIMUM_USD = 150_000;
+export const NETWORK_MINIMUM_USD = 140_000;
 
 /**
  * A multi-year term, priced in the unit the buyers are funded in.
@@ -205,7 +214,7 @@ export const PLANS: readonly Plan[] = [
     moment:
       "Between assessments — the surveillance visit, the nonconformity that has to be closed on record, the competency that lapses next month.",
     highlights: [
-      "Compliance frameworks — adopt ISO 15189, ISO/IEC 17025, 21 CFR Part 11, GLP and ALCOA+ and work their requirements",
+      "Compliance frameworks — adopt ISO 15189, ISO/IEC 17025 and ALCOA+ and work their requirements",
       "Continuous accreditation readiness, scored from your live data",
       "Real-time environmental monitoring with excursion alerts",
       "Audit trail verification and chain-head export",
@@ -235,6 +244,7 @@ export const PLANS: readonly Plan[] = [
     moment:
       "The first time someone asks not whether your records are complete, but whether the system holding them has been validated — a sponsor audit, a GLP or 21 CFR Part 11 obligation, a regulatory submission.",
     highlights: [
+      "21 CFR Part 11 and GLP frameworks — the obligations that fall on the system, not only the laboratory",
       "Validation pack — IQ, OQ and PQ documentation written against this deployment",
       "Named support contact who knows your deployment when an assessor is in the building",
     ],
