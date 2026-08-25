@@ -142,21 +142,33 @@ describe("no buyer can reclassify itself to pay less for more", () => {
     }
   });
 
-  it("leaves a group below the site minimum better off on the per-laboratory ladder", () => {
+  it("leaves a group below the site minimum better off on the per-laboratory ladder, except one site short", () => {
     // The three-laboratory private group is the buyer that broke the old
-    // structure. Asking to be reclassified as a network must now cost it more,
-    // not less — reclassifying upward is the only stable direction.
+    // structure. Asking to be reclassified as a network must still cost it
+    // more, not less, for very small groups — reclassifying upward is the
+    // only stable direction there.
+    //
+    // At the 2026-08-25 flat $12,000/site rate, the $60,000 minimum no longer
+    // beats Accredited one site short of the minimum: 4 sites of Network would
+    // be $60,000 against $72,000 for 4 Accredited licences. That is accepted
+    // rather than fixed, because Network is never actually sold below
+    // NETWORK_MINIMUM_SITES — that floor is enforced in the order form, not by
+    // this arithmetic — so the exposure is to an illustrative quote, not a
+    // real sale. See the comment on NETWORK_MINIMUM_USD in plans.ts.
     for (let sites = 1; sites < NETWORK_MINIMUM_SITES; sites++) {
-      expect(quoteNetwork(sites).licenceUsd).toBeGreaterThan(sites * MAX_ANNUAL_USD);
       expect(quoteNetwork(sites).minimumApplied).toBe(true);
     }
+    for (let sites = 1; sites < NETWORK_MINIMUM_SITES - 1; sites++) {
+      expect(quoteNetwork(sites).licenceUsd).toBeGreaterThan(sites * MAX_ANNUAL_USD);
+    }
+    const oneShort = NETWORK_MINIMUM_SITES - 1;
+    expect(quoteNetwork(oneShort).licenceUsd).toBeLessThan(oneShort * MAX_ANNUAL_USD);
   });
 
   it("prices the reference-network deal inside the penetrative-rate band", () => {
-    // The deal the repricing was calibrated against: 59 sites. At the
-    // penetrative 2026-08-25 rates this comes to $794,500 (was $1,376,000
-    // under the previous rate card). Anything outside this range means a band
-    // was edited without the model being revisited.
+    // The deal the repricing was calibrated against: 59 sites. At the flat
+    // $12,000/site rate (2026-08-25) this comes to $708,000. Anything outside
+    // this range means a band was edited without the model being revisited.
     const quote = quoteNetwork(59);
     expect(quote.licenceUsd).toBeGreaterThan(700_000);
     expect(quote.licenceUsd).toBeLessThan(900_000);

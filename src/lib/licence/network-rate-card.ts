@@ -56,19 +56,16 @@ import {
 } from "./plans";
 
 /**
- * Per-site price by band, in whole US dollars per site per year.
+ * Per-site price, in whole US dollars per site per year.
  *
- * Graduated, not cliff-edged: a 26-site network pays the first ten at $28,000
- * and the next fifteen at $25,000, exactly as an income tax band works. The
- * alternative — one rate applied to every site once a threshold is crossed —
- * makes the 26th site cheaper than the 25th in total contract value, which is
- * a discount for shrinking and an argument the buyer will find.
+ * Flat, not graduated (since the 2026-08-25 repricing): every site costs the
+ * same $12,000/year regardless of network size, rather than declining in
+ * bands as it did before. Still expressed as a one-row band table rather than
+ * a bare constant, so `quoteNetwork` and the invariant checks below don't
+ * need a second code path if banding ever comes back.
  */
 export const NETWORK_BANDS: readonly { readonly upTo: number; readonly perSiteUsd: number }[] = [
-  { upTo: 10, perSiteUsd: 17_000 },
-  { upTo: 25, perSiteUsd: 14_500 },
-  { upTo: 50, perSiteUsd: 12_500 },
-  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 10_500 },
+  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 12_000 },
 ] as const;
 
 export interface NetworkQuoteLine {

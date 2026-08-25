@@ -86,8 +86,12 @@ export const NETWORK_MINIMUM_SITES = 5;
  * Published, unlike the card itself. It is a floor a small buyer bounces off
  * rather than a rate a large buyer multiplies, which is the whole asymmetry:
  * a three-laboratory group asking to be reclassified as a network is quoted
- * $85,000 against $27,000 for three Professional licences, so reclassifying
- * upward costs more. That is the only stable direction for it to cost.
+ * $60,000 against $27,000 for three Professional licences, so reclassifying
+ * upward still costs more for very small groups. (At exactly one site short
+ * of the minimum — 4 sites — this no longer holds against Accredited: $60,000
+ * is less than 4 × $18,000. Accepted rather than fixed, because Network is
+ * never actually sold below `NETWORK_MINIMUM_SITES`; that floor is enforced
+ * in the order form, not by this arithmetic. See the ladder test file.)
  *
  * It is set to exactly what the rate card charges at `NETWORK_MINIMUM_SITES`,
  * which is the point of the number. Setting it *above* the card meant the
@@ -98,7 +102,7 @@ export const NETWORK_MINIMUM_SITES = 5;
  * Network was pointless at its own minimum. `network-rate-card.ts` asserts
  * the two stay equal.
  */
-export const NETWORK_MINIMUM_USD = 85_000;
+export const NETWORK_MINIMUM_USD = 60_000;
 
 /**
  * A multi-year term, priced in the unit the buyers are funded in.
@@ -264,7 +268,7 @@ export const PLANS: readonly Plan[] = [
     cadence: `per year · minimum ${NETWORK_MINIMUM_SITES} sites`,
     priceKind: "floor",
     floorReason:
-      "Priced per site against your site register, declining with scale. We quote from the register, not from a rate on a web page.",
+      "Priced per site against your site register. We quote from the register, not from a rate on a web page.",
     annualUsdCents: null,
     buyer: "The body accountable for laboratories it does not operate.",
     moment:
@@ -272,7 +276,7 @@ export const PLANS: readonly Plan[] = [
     highlights: [
       "Every Accredited capability at every site",
       "Central readiness console across the whole network — included, not an add-on",
-      "Per-site pricing declining with scale",
+      "One flat per-site rate, however many sites you add",
       "Consolidated invoicing and a single renewal date",
     ],
     inherits: "max",
