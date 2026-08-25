@@ -117,8 +117,8 @@ The command takes the short internal name; the customer sees the selling name.
 | You type | They see | Price |
 |---|---|---|
 | `--tier free` | Free | $0 |
-| `--tier pro` | Professional | $15,000/lab/year, fixed |
-| `--tier max` | Accredited | from $30,000/lab/year |
+| `--tier pro` | Professional | $9,000/lab/year, fixed |
+| `--tier max` | Accredited | from $18,000/lab/year |
 
 Prices come from `src/lib/licence/plans.ts` — check there rather than here if the
 two ever disagree.

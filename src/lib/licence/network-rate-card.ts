@@ -65,10 +65,10 @@ import {
  * a discount for shrinking and an argument the buyer will find.
  */
 export const NETWORK_BANDS: readonly { readonly upTo: number; readonly perSiteUsd: number }[] = [
-  { upTo: 10, perSiteUsd: 28_000 },
-  { upTo: 25, perSiteUsd: 25_000 },
-  { upTo: 50, perSiteUsd: 22_000 },
-  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 19_000 },
+  { upTo: 10, perSiteUsd: 17_000 },
+  { upTo: 25, perSiteUsd: 14_500 },
+  { upTo: 50, perSiteUsd: 12_500 },
+  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 10_500 },
 ] as const;
 
 export interface NetworkQuoteLine {

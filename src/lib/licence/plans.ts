@@ -72,10 +72,10 @@ export type PlanId = Tier | "network";
 export type PriceKind = "free" | "fixed" | "floor";
 
 /** Professional, per laboratory per year. The lower bound of every Network band. */
-export const PRO_ANNUAL_USD = 15_000;
+export const PRO_ANNUAL_USD = 9_000;
 
 /** Accredited, per laboratory per year. The upper bound of every Network band. */
-export const MAX_ANNUAL_USD = 30_000;
+export const MAX_ANNUAL_USD = 18_000;
 
 /** Network sells only above this many sites. Below it, the tiers apply per laboratory. */
 export const NETWORK_MINIMUM_SITES = 5;
@@ -86,19 +86,19 @@ export const NETWORK_MINIMUM_SITES = 5;
  * Published, unlike the card itself. It is a floor a small buyer bounces off
  * rather than a rate a large buyer multiplies, which is the whole asymmetry:
  * a three-laboratory group asking to be reclassified as a network is quoted
- * $140,000 against $45,000 for three Professional licences, so reclassifying
+ * $85,000 against $27,000 for three Professional licences, so reclassifying
  * upward costs more. That is the only stable direction for it to cost.
  *
  * It is set to exactly what the rate card charges at `NETWORK_MINIMUM_SITES`,
- * which is the point of the number. Setting it *above* the card — it was
- * briefly $150,000 — meant the published floor and the first real quotation
- * disagreed by $10,000, which is a smaller version of the page-contradicts-the
- * -model failure this repricing exists to fix. It also made a five-site network
- * cost exactly what five Accredited licences cost, so the volume discount only
- * began at the sixth site and Network was pointless at its own minimum.
- * `network-rate-card.ts` asserts the two stay equal.
+ * which is the point of the number. Setting it *above* the card meant the
+ * published floor and the first real quotation disagreed, which is a smaller
+ * version of the page-contradicts-the-model failure this repricing exists to
+ * fix. It also made a five-site network cost exactly what five Accredited
+ * licences cost, so the volume discount only began at the sixth site and
+ * Network was pointless at its own minimum. `network-rate-card.ts` asserts
+ * the two stay equal.
  */
-export const NETWORK_MINIMUM_USD = 140_000;
+export const NETWORK_MINIMUM_USD = 85_000;
 
 /**
  * A multi-year term, priced in the unit the buyers are funded in.
@@ -206,7 +206,7 @@ export const PLANS: readonly Plan[] = [
     id: "pro",
     name: TIER_LABELS.pro,
     tier: "pro",
-    price: "$15,000",
+    price: "$9,000",
     cadence: "per laboratory / year",
     priceKind: "fixed",
     annualUsdCents: PRO_ANNUAL_USD * 100,

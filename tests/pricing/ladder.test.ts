@@ -152,12 +152,14 @@ describe("no buyer can reclassify itself to pay less for more", () => {
     }
   });
 
-  it("supports a seven-figure licence at reference-network scale", () => {
-    // The deal the repricing was calibrated against: 59 sites. The old page
-    // implied $177,000 for this. Anything back in that range means a band was
-    // edited without the model being revisited.
+  it("prices the reference-network deal inside the penetrative-rate band", () => {
+    // The deal the repricing was calibrated against: 59 sites. At the
+    // penetrative 2026-08-25 rates this comes to $794,500 (was $1,376,000
+    // under the previous rate card). Anything outside this range means a band
+    // was edited without the model being revisited.
     const quote = quoteNetwork(59);
-    expect(quote.licenceUsd).toBeGreaterThan(1_000_000);
+    expect(quote.licenceUsd).toBeGreaterThan(700_000);
+    expect(quote.licenceUsd).toBeLessThan(900_000);
     expect(quote.blendedPerSiteUsd).toBeGreaterThan(PRO_ANNUAL_USD);
     expect(quote.blendedPerSiteUsd).toBeLessThan(MAX_ANNUAL_USD);
   });
