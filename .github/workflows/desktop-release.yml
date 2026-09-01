@@ -52,9 +52,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Also puts a version-less copy on Vercel Blob so the site itself can
-      # link straight to a download instead of out to GitHub. A no-op (not a
-      # failure) if BLOB_READ_WRITE_TOKEN isn't set as a repo secret yet.
+      # Also puts a version-less copy on a separate, public-access Blob store
+      # so the site itself can link straight to a download instead of out to
+      # GitHub. A no-op (not a failure) if DESKTOP_BLOB_TOKEN isn't set as a
+      # repo secret yet. Deliberately NOT the same token as the app's file
+      # storage — that store is private-only, on purpose.
       - run: node scripts/upload-desktop-release.mjs ${{ matrix.platform }}
         env:
-          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          DESKTOP_BLOB_TOKEN: ${{ secrets.DESKTOP_BLOB_TOKEN }}

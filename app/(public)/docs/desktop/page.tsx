@@ -70,11 +70,14 @@ export default function DesktopPage() {
       </p>
       <CodeBlock>{`git tag v0.1.0\ngit push origin v0.1.0`}</CodeBlock>
       <p className="text-sm">
-        The same-site download buttons need a <code>BLOB_READ_WRITE_TOKEN</code> repo secret in
-        GitHub Actions (Settings &rarr; Secrets and variables &rarr; Actions) — the same value the
-        deployment already uses for file storage, from the Vercel dashboard&rsquo;s Storage tab.
-        Without it, the GitHub Release still gets published; only the on-site buttons stay dark until
-        it&rsquo;s added.
+        The same-site download buttons need a <code>DESKTOP_BLOB_TOKEN</code> repo secret in GitHub
+        Actions (Settings &rarr; Secrets and variables &rarr; Actions), from a Vercel Blob store
+        created specifically for this — <strong>not</strong> the deployment&rsquo;s existing
+        <code>BLOB_READ_WRITE_TOKEN</code>, which is scoped to private laboratory attachments and
+        will correctly refuse a public upload. Create a second Blob store in the Vercel
+        dashboard&rsquo;s Storage tab that allows public access, and use its token here. Without it,
+        the GitHub Release still gets published; only the on-site buttons stay dark until it&rsquo;s
+        added.
       </p>
 
       <h2 id="offline">Offline mode</h2>

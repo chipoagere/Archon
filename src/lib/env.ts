@@ -210,6 +210,16 @@ export const env = {
    */
   BLOB_READ_WRITE_TOKEN: optional("BLOB_READ_WRITE_TOKEN"),
 
+  /**
+   * Token for a *separate* Vercel Blob store used only to serve desktop app
+   * installers to /api/desktop/[platform]. Deliberately not the same store
+   * as BLOB_READ_WRITE_TOKEN above: that one holds laboratory attachments and
+   * is configured private-only, on purpose. Installers are public software,
+   * not laboratory data, so they get their own public-access store rather
+   * than loosening the one that protects real records.
+   */
+  DESKTOP_BLOB_TOKEN: optional("DESKTOP_BLOB_TOKEN"),
+
   // SMTP (optional — absence degrades to console logging in dev only)
   SMTP_HOST: optional("SMTP_HOST"),
   SMTP_PORT: parseInt(process.env.SMTP_PORT || "587", 10),

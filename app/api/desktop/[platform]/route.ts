@@ -32,7 +32,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     );
   }
 
-  if (!env.BLOB_READ_WRITE_TOKEN) {
+  if (!env.DESKTOP_BLOB_TOKEN) {
     return NextResponse.json(
       { error: "Desktop downloads are not configured on this deployment yet." },
       { status: 503 },
@@ -40,7 +40,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   }
 
   try {
-    const blob = await head(pathname, { token: env.BLOB_READ_WRITE_TOKEN });
+    const blob = await head(pathname, { token: env.DESKTOP_BLOB_TOKEN });
     return NextResponse.redirect(blob.downloadUrl, { status: 302 });
   } catch {
     return NextResponse.json(
