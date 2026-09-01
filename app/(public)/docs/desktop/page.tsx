@@ -3,6 +3,12 @@ import { DocsPage, CodeBlock } from "../docs-shell";
 import { LegalCallout } from "@/src/components/legal/legal-shell";
 import { Button } from "@/components/ui/button";
 
+const DOWNLOADS = [
+  { platform: "win", label: "Download for Windows", sub: ".exe installer" },
+  { platform: "mac", label: "Download for macOS", sub: ".dmg — Intel & Apple Silicon" },
+  { platform: "linux", label: "Download for Linux", sub: ".AppImage" },
+] as const;
+
 const RELEASES_URL = "https://github.com/chipoagere/Archon/releases/latest";
 
 export const metadata: Metadata = {
@@ -26,21 +32,25 @@ export default function DesktopPage() {
 
       <h2 id="install">Downloads</h2>
       <p>
-        Installers are built by GitHub Actions and published to GitHub Releases whenever a version is
-        tagged — nothing is hosted anywhere else.
+        Straight from this site — each button below redirects to the current build.
       </p>
-      <div className="not-prose">
-        <Button asChild>
-          <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
-            Go to the latest release
-          </a>
-        </Button>
+      <div className="not-prose grid gap-3 sm:grid-cols-3">
+        {DOWNLOADS.map((d) => (
+          <Button key={d.platform} asChild variant="outline" className="h-auto flex-col items-start gap-0.5 py-3">
+            <a href={`/api/desktop/${d.platform}`}>
+              <span className="text-sm font-medium">{d.label}</span>
+              <span className="text-xs font-normal text-muted-foreground">{d.sub}</span>
+            </a>
+          </Button>
+        ))}
       </div>
-      <ul>
-        <li><strong>Windows</strong> — <code>Archon-Setup-&lt;version&gt;.exe</code> (NSIS installer)</li>
-        <li><strong>macOS</strong> — <code>.dmg</code>, Intel and Apple Silicon</li>
-        <li><strong>Linux</strong> — <code>.AppImage</code> or <code>.deb</code></li>
-      </ul>
+      <p className="text-sm">
+        Prefer to see release history and checksums first?{" "}
+        <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
+          View all releases on GitHub
+        </a>{" "}
+        — every build published here is the same file GitHub Actions attaches there.
+      </p>
       <p className="text-sm">
         These builds aren&rsquo;t code-signed yet, so Windows SmartScreen and macOS Gatekeeper will
         warn on first launch — that&rsquo;s expected until a signing certificate is added, not a sign
@@ -55,9 +65,17 @@ export default function DesktopPage() {
       <p>
         A release is triggered by pushing a version tag — GitHub Actions
         (<code>.github/workflows/desktop-release.yml</code>) then builds all three installers in
-        parallel and attaches them to the matching GitHub Release automatically:
+        parallel, attaches them to the matching GitHub Release, and uploads a version-less copy of
+        each to Vercel Blob — which is what the buttons above actually redirect to.
       </p>
       <CodeBlock>{`git tag v0.1.0\ngit push origin v0.1.0`}</CodeBlock>
+      <p className="text-sm">
+        The same-site download buttons need a <code>BLOB_READ_WRITE_TOKEN</code> repo secret in
+        GitHub Actions (Settings &rarr; Secrets and variables &rarr; Actions) — the same value the
+        deployment already uses for file storage, from the Vercel dashboard&rsquo;s Storage tab.
+        Without it, the GitHub Release still gets published; only the on-site buttons stay dark until
+        it&rsquo;s added.
+      </p>
 
       <h2 id="offline">Offline mode</h2>
       <p>

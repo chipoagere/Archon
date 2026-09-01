@@ -28,10 +28,13 @@ jobs:
         include:
           - os: windows-latest
             script: electron:build:win
+            platform: win
           - os: macos-latest
             script: electron:build:mac
+            platform: mac
           - os: ubuntu-latest
             script: electron:build:linux
+            platform: linux
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,3 +51,10 @@ jobs:
       - run: npm run ${{ matrix.script }} -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Also puts a version-less copy on Vercel Blob so the site itself can
+      # link straight to a download instead of out to GitHub. A no-op (not a
+      # failure) if BLOB_READ_WRITE_TOKEN isn't set as a repo secret yet.
+      - run: node scripts/upload-desktop-release.mjs ${{ matrix.platform }}
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
