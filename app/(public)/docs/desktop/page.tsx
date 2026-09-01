@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { DocsPage, CodeBlock } from "../docs-shell";
 import { LegalCallout } from "@/src/components/legal/legal-shell";
+import { Button } from "@/components/ui/button";
+
+const RELEASES_URL = "https://github.com/chipoagere/Archon/releases/latest";
 
 export const metadata: Metadata = {
   title: "Desktop app & offline mode",
@@ -21,22 +24,40 @@ export default function DesktopPage() {
         in a browser) and connects to that.
       </p>
 
-      <h2 id="install">Installing it</h2>
+      <h2 id="install">Downloads</h2>
       <p>
-        Your administrator builds the installer from the Archon source using <code>electron-builder</code>{" "}
-        (<code>npm run electron:build:win</code> / <code>:mac</code> / <code>:linux</code>), and
-        distributes it to your team — the same as any other internally distributed application. Ask
-        your administrator where your lab hosts its download, or for the direct link if there is one.
+        Installers are built by GitHub Actions and published to GitHub Releases whenever a version is
+        tagged — nothing is hosted anywhere else.
       </p>
+      <div className="not-prose">
+        <Button asChild>
+          <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
+            Go to the latest release
+          </a>
+        </Button>
+      </div>
       <ul>
-        <li><strong>Windows</strong> — <code>.exe</code> installer (NSIS)</li>
+        <li><strong>Windows</strong> — <code>Archon-Setup-&lt;version&gt;.exe</code> (NSIS installer)</li>
         <li><strong>macOS</strong> — <code>.dmg</code>, Intel and Apple Silicon</li>
         <li><strong>Linux</strong> — <code>.AppImage</code> or <code>.deb</code></li>
       </ul>
+      <p className="text-sm">
+        These builds aren&rsquo;t code-signed yet, so Windows SmartScreen and macOS Gatekeeper will
+        warn on first launch — that&rsquo;s expected until a signing certificate is added, not a sign
+        anything is wrong.
+      </p>
       <p>
         On first launch, enter your lab&rsquo;s Archon URL once. After that the app opens straight to
         it — sign in exactly as you would in a browser.
       </p>
+
+      <h3>For administrators: publishing a new build</h3>
+      <p>
+        A release is triggered by pushing a version tag — GitHub Actions
+        (<code>.github/workflows/desktop-release.yml</code>) then builds all three installers in
+        parallel and attaches them to the matching GitHub Release automatically:
+      </p>
+      <CodeBlock>{`git tag v0.1.0\ngit push origin v0.1.0`}</CodeBlock>
 
       <h2 id="offline">Offline mode</h2>
       <p>

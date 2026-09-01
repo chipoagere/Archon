@@ -52,8 +52,5 @@ linux:
 
 publish:
   provider: github
-  # Fill in once the repo is set: owner/repo. Auto-update (electron-updater)
-  # checks this feed; without it the app still works, it just never
-  # self-updates.
-  owner: ""
-  repo: ""
+  owner: chipoagere
+  repo: Archon

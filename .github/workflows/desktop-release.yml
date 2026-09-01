@@ -1,0 +1,50 @@
+name: Build & publish desktop app
+
+# Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to
+# build the Windows, macOS and Linux installers and attach them to a GitHub
+# Release with that tag. Each OS has to build on that OS — electron-builder
+# can't cross-compile a signed/working installer for another platform — so
+# this runs as three parallel jobs on GitHub's own runners.
+#
+# Unsigned builds: no code-signing certificate is configured (see
+# electron-builder.yml), so Windows SmartScreen and macOS Gatekeeper will
+# warn on first launch until CSC_LINK/CSC_KEY_PASSWORD (mac) or a Windows
+# signing cert are added as repo secrets.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: electron:build:win
+          - os: macos-latest
+            script: electron:build:mac
+          - os: ubuntu-latest
+            script: electron:build:linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm ci
+
+      # --publish always: only here, not in the local dev scripts — a laptop
+      # running `npm run electron:build:*` should never accidentally publish
+      # a release.
+      - run: npm run ${{ matrix.script }} -- --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
