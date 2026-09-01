@@ -72,6 +72,7 @@ import { Badge } from "@/components/ui/badge";
 import { Project, Notebook, User } from "@/src/types";
 import { buildNotebookTree, ExtendedTreeDataItem } from "@/src/lib/utils/tree";
 import { createNotebookAction, deleteNotebookAction, updateNotebookAction, moveNotebookAction } from "@/src/lib/actions/notebooks";
+import { getDesktopBridge, shouldQueueOffline } from "@/src/lib/offline/bridge";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { EditProjectDialog } from "@/src/components/projects/edit-project-dialog";
@@ -314,13 +315,25 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
       return;
     }
 
-    const result = await createNotebookAction({
+    const folderArgs = {
       title: "New Folder",
-      type: "FOLDER",
+      type: "FOLDER" as const,
       projectId: selectedProjectId,
       parentId,
       orgSlug,
-    });
+    };
+
+    // Offline in the desktop app: queue it instead of letting the Server
+    // Action call fail. It replays through this same action once the app is
+    // back online (see OfflineSyncProvider), so it's audited normally at
+    // sync time rather than right now — nothing is fabricated locally.
+    if (shouldQueueOffline()) {
+      await getDesktopBridge()?.outboxEnqueue("createNotebookAction", folderArgs);
+      toast.info("You're offline — this folder will be created once you're back online");
+      return;
+    }
+
+    const result = await createNotebookAction(folderArgs);
     if (result.success && result.data) {
         setNotebooks([result.data as Notebook, ...notebooks]);
         toast.success("Folder created");

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Metadata } from "next";
@@ -68,7 +69,13 @@ export default function ApiDocsPage() {
       <div>
         <h3 className="text-lg font-medium">API Documentation</h3>
         <p className="text-sm text-muted-foreground">
-          Archon Open API v1 — programmatic access to your lab data.
+          Archon Open API v1 — programmatic access to your lab data. This page
+          is a quick reference for the endpoints below; for the full API
+          reference, webhooks, and sensor device endpoints see{" "}
+          <Link href="/docs/api" className="text-foreground underline underline-offset-2" target="_blank">
+            the API and webhooks documentation
+          </Link>
+          .
         </p>
       </div>
       <Separator />
@@ -115,31 +122,12 @@ export default function ApiDocsPage() {
       <section className="space-y-4">
         <h4 className="text-base font-semibold">Rate Limits</h4>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          The API is subject to rate limiting to ensure service availability. Current limits:
+          Each API key is limited to <strong className="text-foreground font-mono">300 requests per minute</strong>,
+          across all endpoints — the same limit applies to reads and writes. Exceeding it returns{" "}
+          <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">429</code> with the number of seconds
+          to wait named in the JSON <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">error</code> message.
+          The limit is tracked per key, not per organization, so separate keys have separate budgets.
         </p>
-        <div className="rounded-lg border border-border overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Tier</th>
-                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Requests</th>
-                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Window</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              <tr>
-                <td className="px-4 py-3">Read endpoints (GET)</td>
-                <td className="px-4 py-3 font-mono text-xs">1,000</td>
-                <td className="px-4 py-3 text-muted-foreground">per hour</td>
-              </tr>
-              <tr>
-                <td className="px-4 py-3">Write endpoints (POST / PUT)</td>
-                <td className="px-4 py-3 font-mono text-xs">200</td>
-                <td className="px-4 py-3 text-muted-foreground">per hour</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </section>
 
       <Separator />
@@ -240,9 +228,11 @@ export default function ApiDocsPage() {
                 { code: "200", meaning: "Request succeeded." },
                 { code: "201", meaning: "Resource created successfully." },
                 { code: "400", meaning: "Bad request — missing or invalid parameters." },
-                { code: "401", meaning: "Unauthorized — missing or invalid Bearer token." },
+                { code: "401", meaning: "Unauthorized — missing, invalid, revoked or expired Bearer token." },
+                { code: "402", meaning: "The API requires a Professional licence or higher on this organization." },
                 { code: "403", meaning: "Forbidden — API key lacks the required scope, or org mismatch." },
                 { code: "404", meaning: "Resource not found." },
+                { code: "429", meaning: "Rate limit exceeded — see Rate Limits above." },
                 { code: "500", meaning: "Internal server error." },
               ].map((item) => (
                 <tr key={item.code}>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Archon — Offline</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        background: #080c14;
+        color: #e7ecf5;
+        font-family: -apple-system, "Segoe UI", Inter, sans-serif;
+        text-align: center;
+      }
+      .card { max-width: 420px; padding: 32px; }
+      h1 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 13px; color: #9aa4b8; line-height: 1.6; margin: 0 0 20px; }
+      button {
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid #263043;
+        background: #0e1420;
+        color: #e7ecf5;
+        font-size: 13px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Can't reach your Archon server</h1>
+      <p>
+        This device is offline, or your lab's Archon server isn't reachable
+        right now. Anything you created offline during your last session stays
+        queued and will sync automatically once the connection is back —
+        nothing is lost.
+      </p>
+      <button onclick="location.reload()">Try again</button>
+    </div>
+  </body>
+</html>

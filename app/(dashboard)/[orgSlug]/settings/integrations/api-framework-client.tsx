@@ -70,15 +70,16 @@ import Link from "next/link";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
+// Every scope here must be enforced by a real route in app/api/v1/ — see
+// docs/api reference. Offering a scope with nothing behind it lets someone
+// create a key that looks like it grants access and silently does nothing;
+// inventory:read, inventory:write, audit:read and notebooks:write used to be
+// listed here with no backing endpoint and have been removed for that reason.
 const AVAILABLE_SCOPES = [
   { value: "samples:read", label: "Samples — Read", group: "Samples" },
   { value: "samples:write", label: "Samples — Write", group: "Samples" },
   { value: "notebooks:read", label: "Notebooks — Read", group: "Notebooks" },
-  { value: "notebooks:write", label: "Notebooks — Write", group: "Notebooks" },
   { value: "protocols:read", label: "Protocols — Read", group: "Protocols" },
-  { value: "inventory:read", label: "Inventory — Read", group: "Inventory" },
-  { value: "inventory:write", label: "Inventory — Write", group: "Inventory" },
-  { value: "audit:read", label: "Audit Logs — Read", group: "Audit" },
 ];
 
 const AVAILABLE_EVENTS = [

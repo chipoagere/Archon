@@ -14,6 +14,7 @@ import { AppHeader } from "@/src/components/dashboard/app-header";
 import { LabAssistant } from "@/src/components/assistant/lab-assistant";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { isAiEnabled } from "@/src/lib/env";
+import { OfflineSyncProvider } from "@/src/components/offline/offline-sync-provider";
 
 export default async function OrgLayout({
   children,
@@ -73,17 +74,30 @@ export default async function OrgLayout({
         role={currentMember?.role as Parameters<typeof OrgProvider>[0]["role"]}
       >
         <TooltipProvider>
-          <SidebarProvider>
-            <AppSidebar projects={projects} />
-            <SidebarInset>
-              <AppHeader />
-              <main className="flex-1 overflow-y-auto">
-                <ErrorBoundary>
-                  {children}
-                </ErrorBoundary>
-              </main>
-            </SidebarInset>
-          </SidebarProvider>
+          <OfflineSyncProvider
+            userEmail={session.user.email}
+            orgSlug={orgSlug}
+            entitlements={{
+              tier: ctx.entitlements.tier,
+              features: [...ctx.entitlements.features],
+              expiresAt: ctx.entitlements.expiresAt ? ctx.entitlements.expiresAt.toISOString() : null,
+              expired: ctx.entitlements.expired,
+              inGrace: ctx.entitlements.inGrace,
+              organizationName: ctx.entitlements.organizationName,
+            }}
+          >
+            <SidebarProvider>
+              <AppSidebar projects={projects} />
+              <SidebarInset>
+                <AppHeader />
+                <main className="flex-1 overflow-y-auto">
+                  <ErrorBoundary>
+                    {children}
+                  </ErrorBoundary>
+                </main>
+              </SidebarInset>
+            </SidebarProvider>
+          </OfflineSyncProvider>
           {/*
             The assistant is hidden unless explicitly enabled. In cloud mode it
             transmits laboratory data to an external API, which is incompatible

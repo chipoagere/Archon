@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Connect to Archon</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        background: #080c14;
+        color: #e7ecf5;
+        font-family: -apple-system, "Segoe UI", Inter, sans-serif;
+      }
+      .card { width: 100%; max-width: 380px; padding: 32px; }
+      h1 { font-size: 18px; margin: 0 0 6px; }
+      p { font-size: 13px; color: #9aa4b8; margin: 0 0 20px; line-height: 1.5; }
+      label { font-size: 12px; color: #9aa4b8; display: block; margin-bottom: 6px; }
+      input {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #263043;
+        background: #0e1420;
+        color: #e7ecf5;
+        font-size: 14px;
+        outline: none;
+      }
+      input:focus { border-color: #4a7dff; }
+      button {
+        width: 100%;
+        margin-top: 16px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: none;
+        background: #3660e6;
+        color: white;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .error { color: #ff6b6b; font-size: 12px; margin-top: 10px; min-height: 16px; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Connect to your lab's Archon server</h1>
+      <p>
+        Enter the same URL you use to open Archon in a browser — for example
+        <code>https://archon.yourlab.org</code>. You can change this later from
+        the Archon menu.
+      </p>
+      <label for="url">Server URL</label>
+      <input id="url" type="text" placeholder="https://archon.yourlab.org" autofocus />
+      <button id="connect">Connect</button>
+      <div class="error" id="error"></div>
+    </div>
+    <script>
+      const input = document.getElementById("url");
+      const button = document.getElementById("connect");
+      const errorEl = document.getElementById("error");
+
+      async function connect() {
+        const url = input.value.trim();
+        errorEl.textContent = "";
+        if (!/^https?:\/\/.+/i.test(url)) {
+          errorEl.textContent = "Enter a full URL, including http:// or https://";
+          return;
+        }
+        button.disabled = true;
+        button.textContent = "Connecting…";
+        const reachable = await window.archon.checkReachable(url);
+        if (!reachable) {
+          errorEl.textContent = "Could not reach that server. Check the URL and your connection, then try again.";
+          button.disabled = false;
+          button.textContent = "Connect";
+          return;
+        }
+        await window.archon.setServerUrl(url);
+      }
+
+      button.addEventListener("click", connect);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+    </script>
+  </body>
+</html>

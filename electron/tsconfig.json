@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "resolveJsonModule": true,
+    "outDir": "../electron-dist",
+    "rootDir": "..",
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../src/lib/licence/sign.ts", "../src/lib/licence/types.ts"],
+  "exclude": ["../node_modules", "../.next", "../electron-dist"]
+}

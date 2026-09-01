@@ -41,6 +41,12 @@ export default async function PublicLayout({
               Pricing
             </Link>
             <Link
+              href="/docs"
+              className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground"
+            >
+              Docs
+            </Link>
+            <Link
               href="/legal"
               className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground"
             >

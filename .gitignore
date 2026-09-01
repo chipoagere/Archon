@@ -11,6 +11,10 @@
 /.next/
 /out/
 
+# electron (electron/**/*.ts compiled output, and packaged installers)
+/electron-dist/
+/release/
+
 # production
 /build
 

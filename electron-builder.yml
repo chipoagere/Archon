@@ -1,0 +1,59 @@
+appId: org.quorin.archon
+productName: Archon
+copyright: Copyright © Quorin Technologies
+
+directories:
+  output: release
+
+files:
+  - electron-dist/**/*
+  - package.json
+
+# No custom icon is bundled yet — electron-builder falls back to its default
+# icon until one is added. Drop platform icons here and point these at them:
+#   win:  build/icon.ico
+#   mac:  build/icon.icns
+#   linux: build/icon.png (512x512)
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: "Archon-Setup-${version}.${ext}"
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+mac:
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  # Notarization/signing needs an Apple Developer certificate — set
+  # CSC_LINK / CSC_KEY_PASSWORD (and APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD
+  # for notarization) in the environment before running electron:build:mac.
+  # Without them electron-builder still produces an unsigned build, which
+  # macOS Gatekeeper will warn about on first launch.
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  category: Office
+  artifactName: "Archon-${version}.${ext}"
+
+publish:
+  provider: github
+  # Fill in once the repo is set: owner/repo. Auto-update (electron-updater)
+  # checks this feed; without it the app still works, it just never
+  # self-updates.
+  owner: ""
+  repo: ""
