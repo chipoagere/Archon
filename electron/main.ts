@@ -136,6 +136,15 @@ function createWindow(url: string) {
     height: 900,
     minWidth: 960,
     minHeight: 600,
+    // The packaged app icon (electron-builder.yml) already covers the
+    // taskbar/dock/installer everywhere except while running unpacked
+    // (`npm run electron:dev`) and on Linux, where the window manager reads
+    // this rather than any bundle metadata — set explicitly so dev and
+    // Linux don't fall back to the generic Electron icon. Copied alongside
+    // main.js by scripts/copy-electron-assets.mjs, not referenced from
+    // build/ directly — that directory is build-time-only input to
+    // electron-builder and isn't part of the packaged app's own files.
+    icon: path.join(__dirname, "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -174,6 +183,7 @@ function createSetupWindow() {
     width: 480,
     height: 420,
     resizable: false,
+    icon: path.join(__dirname, "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
