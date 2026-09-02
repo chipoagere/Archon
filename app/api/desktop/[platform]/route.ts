@@ -1,51 +1,94 @@
 /**
  * Same-site download entry point for the desktop app installers.
  *
- * CI (.github/workflows/desktop-release.yml, scripts/upload-desktop-release.mjs)
- * uploads each build to Vercel Blob at a fixed, version-less pathname after
- * every release, alongside the versioned copy it also publishes to GitHub
- * Releases. This route resolves that fixed pathname to Blob's current URL
- * and redirects — so /docs/desktop can link to our own domain instead of
- * sending visitors to GitHub, while the bytes are still served from Blob's
- * CDN rather than proxied through a Vercel function (which would be slow
- * and, for a 100MB+ installer, liable to hit a function timeout).
+ * The repo (github.com/chipoagere/Archon) is private, and GitHub Releases —
+ * where CI already publishes every build (.github/workflows/desktop-release.yml)
+ * — inherits that visibility, so a plain link to a release asset only works
+ * for someone already signed into GitHub with access. This route resolves
+ * the asset server-side instead, using a token, and redirects the browser to
+ * the short-lived direct-download URL GitHub hands back — so anyone can
+ * click "Download" on the site itself with no GitHub account involved.
+ *
+ * Two GitHub API calls, no large bytes ever pass through this route: the
+ * final redirect target is GitHub's own object storage, not us.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { head } from "@vercel/blob";
 import { env } from "@/src/lib/env";
 
-const BLOB_NAMES: Record<string, string> = {
-  win: "desktop/Archon-Setup-latest.exe",
-  mac: "desktop/Archon-latest.dmg",
-  linux: "desktop/Archon-latest.AppImage",
+const REPO = "chipoagere/Archon";
+
+const EXTENSIONS: Record<string, string> = {
+  win: ".exe",
+  mac: ".dmg",
+  linux: ".AppImage",
 };
+
+interface ReleaseAsset {
+  name: string;
+  url: string; // the API asset URL — this is what resolves to a real download
+}
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ platform: string }> }) {
   const { platform } = await params;
-  const pathname = BLOB_NAMES[platform];
+  const extension = EXTENSIONS[platform];
 
-  if (!pathname) {
+  if (!extension) {
     return NextResponse.json(
-      { error: `Unknown platform "${platform}". Expected one of: ${Object.keys(BLOB_NAMES).join(", ")}.` },
+      { error: `Unknown platform "${platform}". Expected one of: ${Object.keys(EXTENSIONS).join(", ")}.` },
       { status: 400 },
     );
   }
 
-  if (!env.DESKTOP_BLOB_TOKEN) {
+  if (!env.GITHUB_RELEASES_TOKEN) {
     return NextResponse.json(
       { error: "Desktop downloads are not configured on this deployment yet." },
       { status: 503 },
     );
   }
 
-  try {
-    const blob = await head(pathname, { token: env.DESKTOP_BLOB_TOKEN });
-    return NextResponse.redirect(blob.downloadUrl, { status: 302 });
-  } catch {
+  const apiHeaders = {
+    Authorization: `Bearer ${env.GITHUB_RELEASES_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+
+  const releaseRes = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: apiHeaders,
+    // The site should always offer the current build, not a cached stale one.
+    cache: "no-store",
+  });
+
+  if (!releaseRes.ok) {
+    return NextResponse.json(
+      { error: "Could not reach GitHub to look up the latest release." },
+      { status: 502 },
+    );
+  }
+
+  const release = (await releaseRes.json()) as { assets?: ReleaseAsset[] };
+  const asset = release.assets?.find((a) => a.name.toLowerCase().endsWith(extension.toLowerCase()));
+
+  if (!asset) {
     return NextResponse.json(
       { error: "No build has been published for this platform yet — check back after the next release." },
       { status: 404 },
     );
   }
+
+  // Asking the asset API for octet-stream, rather than JSON metadata, gets
+  // back a 302 to a short-lived signed URL instead of the file itself —
+  // `redirect: "manual"` stops fetch from following it and downloading a
+  // 100MB+ installer into this function just to discard it.
+  const assetRes = await fetch(asset.url, {
+    headers: { ...apiHeaders, Accept: "application/octet-stream" },
+    redirect: "manual",
+  });
+
+  const location = assetRes.headers.get("location");
+  if (!location) {
+    return NextResponse.json({ error: "GitHub did not return a download link for this asset." }, { status: 502 });
+  }
+
+  return NextResponse.redirect(location, { status: 302 });
 }

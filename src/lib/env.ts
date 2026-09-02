@@ -211,14 +211,13 @@ export const env = {
   BLOB_READ_WRITE_TOKEN: optional("BLOB_READ_WRITE_TOKEN"),
 
   /**
-   * Token for a *separate* Vercel Blob store used only to serve desktop app
-   * installers to /api/desktop/[platform]. Deliberately not the same store
-   * as BLOB_READ_WRITE_TOKEN above: that one holds laboratory attachments and
-   * is configured private-only, on purpose. Installers are public software,
-   * not laboratory data, so they get their own public-access store rather
-   * than loosening the one that protects real records.
+   * A GitHub fine-grained personal access token, scoped to this repo only
+   * with "Contents: Read-only", used solely to resolve a private GitHub
+   * Release asset to a direct download URL for /api/desktop/[platform].
+   * Nothing this token can reach is laboratory data — it only ever touches
+   * the public-software release, never the app's own file storage.
    */
-  DESKTOP_BLOB_TOKEN: optional("DESKTOP_BLOB_TOKEN"),
+  GITHUB_RELEASES_TOKEN: optional("GITHUB_RELEASES_TOKEN"),
 
   // SMTP (optional — absence degrades to console logging in dev only)
   SMTP_HOST: optional("SMTP_HOST"),

@@ -65,19 +65,19 @@ export default function DesktopPage() {
       <p>
         A release is triggered by pushing a version tag — GitHub Actions
         (<code>.github/workflows/desktop-release.yml</code>) then builds all three installers in
-        parallel, attaches them to the matching GitHub Release, and uploads a version-less copy of
-        each to Vercel Blob — which is what the buttons above actually redirect to.
+        parallel and attaches them to the matching GitHub Release. The download buttons above ask
+        GitHub&rsquo;s API for that same release at the moment someone clicks, so there is nothing
+        separate to publish or keep in sync.
       </p>
       <CodeBlock>{`git tag v0.1.0\ngit push origin v0.1.0`}</CodeBlock>
       <p className="text-sm">
-        The same-site download buttons need a <code>DESKTOP_BLOB_TOKEN</code> repo secret in GitHub
-        Actions (Settings &rarr; Secrets and variables &rarr; Actions), from a Vercel Blob store
-        created specifically for this — <strong>not</strong> the deployment&rsquo;s existing
-        <code>BLOB_READ_WRITE_TOKEN</code>, which is scoped to private laboratory attachments and
-        will correctly refuse a public upload. Create a second Blob store in the Vercel
-        dashboard&rsquo;s Storage tab that allows public access, and use its token here. Without it,
-        the GitHub Release still gets published; only the on-site buttons stay dark until it&rsquo;s
-        added.
+        The buttons need a <code>GITHUB_RELEASES_TOKEN</code> environment variable set on this
+        deployment (Vercel project &rarr; Settings &rarr; Environment Variables) — a GitHub
+        fine-grained personal access token scoped to only this repository, with{" "}
+        <strong>Contents: Read-only</strong> permission. Create one at github.com &rarr; Settings
+        &rarr; Developer settings &rarr; Personal access tokens &rarr; Fine-grained tokens. Without
+        it, the GitHub Release still gets published; only the on-site buttons return an error until
+        it&rsquo;s added and the deployment is redeployed.
       </p>
 
       <h2 id="offline">Offline mode</h2>
