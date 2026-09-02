@@ -54,3 +54,8 @@ publish:
   provider: github
   owner: chipoagere
   repo: Archon
+  # electron-builder defaults to publishing a *draft* release, which needs a
+  # manual "Publish" click in the GitHub UI before it's visible anywhere —
+  # including to GET /releases/latest, which the site's download buttons
+  # depend on. Publishing directly avoids that step being forgotten.
+  releaseType: release

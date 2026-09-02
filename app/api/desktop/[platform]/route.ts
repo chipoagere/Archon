@@ -53,15 +53,31 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     "X-GitHub-Api-Version": "2022-11-28",
   };
 
-  const releaseRes = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: apiHeaders,
-    // The site should always offer the current build, not a cached stale one.
-    cache: "no-store",
-  });
+  let releaseRes: Response;
+  try {
+    releaseRes = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers: apiHeaders,
+      // The site should always offer the current build, not a cached stale one.
+      cache: "no-store",
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: `Network error reaching GitHub: ${err instanceof Error ? err.message : String(err)}` },
+      { status: 502 },
+    );
+  }
 
   if (!releaseRes.ok) {
+    const body = await releaseRes.text().catch(() => "");
     return NextResponse.json(
-      { error: "Could not reach GitHub to look up the latest release." },
+      {
+        error:
+          releaseRes.status === 404
+            ? "GitHub reports no published release. Either none has been tagged yet, or the latest one is still a draft — drafts are invisible to this endpoint until published in the GitHub UI."
+            : `GitHub API returned ${releaseRes.status} looking up the latest release.`,
+        githubStatus: releaseRes.status,
+        githubBody: body.slice(0, 500),
+      },
       { status: 502 },
     );
   }
@@ -87,7 +103,13 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   const location = assetRes.headers.get("location");
   if (!location) {
-    return NextResponse.json({ error: "GitHub did not return a download link for this asset." }, { status: 502 });
+    return NextResponse.json(
+      {
+        error: "GitHub did not return a download link for this asset.",
+        githubStatus: assetRes.status,
+      },
+      { status: 502 },
+    );
   }
 
   return NextResponse.redirect(location, { status: 302 });
