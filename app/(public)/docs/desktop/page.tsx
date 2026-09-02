@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 const DOWNLOADS = [
   { platform: "win", label: "Download for Windows", sub: ".exe installer" },
   { platform: "mac", label: "Download for macOS", sub: ".dmg — Intel & Apple Silicon" },
-  { platform: "linux", label: "Download for Linux", sub: ".AppImage" },
 ] as const;
 
 const RELEASES_URL = "https://github.com/chipoagere/Archon/releases/latest";
@@ -34,7 +33,7 @@ export default function DesktopPage() {
       <p>
         Straight from this site — each button below redirects to the current build.
       </p>
-      <div className="not-prose grid gap-3 sm:grid-cols-3">
+      <div className="not-prose grid gap-3 sm:grid-cols-2">
         {DOWNLOADS.map((d) => (
           <Button key={d.platform} asChild variant="outline" className="h-auto flex-col items-start gap-0.5 py-3">
             <a href={`/api/desktop/${d.platform}`}>

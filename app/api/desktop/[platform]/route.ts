@@ -21,7 +21,9 @@ const REPO = "chipoagere/Archon";
 const EXTENSIONS: Record<string, string> = {
   win: ".exe",
   mac: ".dmg",
-  linux: ".AppImage",
+  // Linux is temporarily out of the release matrix (see
+  // .github/workflows/desktop-release.yml) — add back as
+  // `linux: ".AppImage"` once that build is fixed.
 };
 
 interface ReleaseAsset {

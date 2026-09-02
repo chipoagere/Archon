@@ -1,10 +1,14 @@
 name: Build & publish desktop app
 
 # Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to
-# build the Windows, macOS and Linux installers and attach them to a GitHub
+# build the Windows and macOS installers and attach them to a GitHub
 # Release with that tag. Each OS has to build on that OS — electron-builder
 # can't cross-compile a signed/working installer for another platform — so
-# this runs as three parallel jobs on GitHub's own runners.
+# this runs as parallel jobs on GitHub's own runners.
+#
+# Linux is temporarily disabled — the ubuntu-latest build was failing.
+# Re-add the matrix entry below (os: ubuntu-latest, script:
+# electron:build:linux, platform: linux) once that's fixed.
 #
 # Unsigned builds: no code-signing certificate is configured (see
 # electron-builder.yml), so Windows SmartScreen and macOS Gatekeeper will
@@ -32,9 +36,6 @@ jobs:
           - os: macos-latest
             script: electron:build:mac
             platform: mac
-          - os: ubuntu-latest
-            script: electron:build:linux
-            platform: linux
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
