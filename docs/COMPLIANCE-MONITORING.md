@@ -29,7 +29,10 @@ must not assert a position on a standard the laboratory has stepped away from.
 Each sweep also reconciles, so state that predates adoption heals itself.
 
 Available: FDA 21 CFR Part 11 · WHO GLP · OECD GLP · ISO/IEC 17025 · ALCOA+ ·
-ICH Q10 · GCP (ICH E6) · FAIR data — plus any custom framework you define.
+ICH Q10 · GCP (ICH E6) · FAIR data · ISO 9001 · ISO 15189 · ISO 13485 · GMP
+(EU / 21 CFR 211) · ISO 14971 · CLIA (42 CFR 493) · Laboratory Biosafety ·
+COSHH / OSHA chemical hygiene · GDPR · HIPAA Security Rule — plus any custom
+framework you define.
 
 ---
 

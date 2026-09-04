@@ -510,4 +510,650 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       },
     ],
   },
+  {
+    code: "ISO-9001",
+    name: "ISO 9001 Quality Management",
+    description:
+      "The international standard for quality management systems. Applicable to any organization seeking to demonstrate it consistently provides products and services that meet customer and regulatory requirements.",
+    category: "quality",
+    version: "2015",
+    requirements: [
+      {
+        key: "iso9001_1",
+        section: "Context",
+        title: "Context of the Organization",
+        description:
+          "The organization shall determine external and internal issues relevant to its purpose, and the needs and expectations of interested parties that bear on the quality management system.",
+      },
+      {
+        key: "iso9001_2",
+        section: "Leadership",
+        title: "Leadership and Commitment",
+        description:
+          "Top management shall demonstrate leadership by taking accountability for the effectiveness of the quality management system and integrating its requirements into business processes.",
+      },
+      {
+        key: "iso9001_3",
+        section: "Documented Information",
+        title: "Control of Documented Information",
+        description:
+          "Documented information required by the quality management system shall be controlled — created, updated, identified, reviewed, and protected from unintended alteration.",
+      },
+      {
+        key: "iso9001_4",
+        section: "Competence",
+        title: "Competence and Awareness",
+        description:
+          "The organization shall determine the necessary competence of persons doing work affecting quality performance and ensure they are competent based on education, training, or experience.",
+      },
+      {
+        key: "iso9001_5",
+        section: "Operation",
+        title: "Operational Planning and Control",
+        description:
+          "The organization shall plan, implement, and control the processes needed to meet requirements, including defined acceptance criteria and the resources needed.",
+      },
+      {
+        key: "iso9001_6",
+        section: "Improvement",
+        title: "Nonconformity and Corrective Action",
+        description:
+          "When a nonconformity occurs, the organization shall react to it, evaluate the need for action to eliminate the cause, and review the effectiveness of any corrective action taken.",
+      },
+      {
+        key: "iso9001_7",
+        section: "Evaluation",
+        title: "Internal Audit",
+        description:
+          "The organization shall conduct internal audits at planned intervals to determine whether the quality management system conforms to its own requirements and is effectively implemented.",
+      },
+      {
+        key: "iso9001_8",
+        section: "Evaluation",
+        title: "Management Review",
+        description:
+          "Top management shall review the quality management system at planned intervals to ensure its continuing suitability, adequacy, effectiveness, and alignment with strategic direction.",
+      },
+    ],
+  },
+  {
+    code: "ISO-15189",
+    name: "ISO 15189 Medical Laboratories",
+    description:
+      "International standard specifying requirements for quality and competence in medical laboratories, covering both the management system and the technical requirements for examination processes affecting patients.",
+    category: "clinical",
+    version: "2022",
+    requirements: [
+      {
+        key: "iso15189_1",
+        section: "Personnel",
+        title: "Personnel Competence",
+        description:
+          "Personnel performing examinations shall be competent to do so, with competence assessed initially and at defined intervals against documented criteria.",
+      },
+      {
+        key: "iso15189_2",
+        section: "Equipment",
+        title: "Equipment Management",
+        description:
+          "Equipment used for examinations shall be calibrated and verified as fit for purpose before use and at appropriate intervals thereafter, with calibration and maintenance records retained.",
+      },
+      {
+        key: "iso15189_3",
+        section: "Traceability",
+        title: "Metrological Traceability of Results",
+        description:
+          "Results reported in patient-relevant units shall be traceable to SI units or a stated reference material or reference procedure, through an unbroken chain of comparisons.",
+      },
+      {
+        key: "iso15189_4",
+        section: "Examination Processes",
+        title: "Examination Process Control",
+        description:
+          "Examination procedures shall be documented, validated or verified for their intended use, and made available at the point of use, covering the pre-, intra-, and post-examination phases.",
+      },
+      {
+        key: "iso15189_5",
+        section: "Nonconforming Work",
+        title: "Nonconforming Examination Work",
+        description:
+          "The laboratory shall have a procedure to identify and manage examination work that does not conform to its own procedures or agreed requirements, including release-decision criteria.",
+      },
+      {
+        key: "iso15189_6",
+        section: "Quality Indicators",
+        title: "Quality Indicators and Internal Audit",
+        description:
+          "The laboratory shall establish quality indicators to monitor and evaluate performance across critical aspects of examination, and conduct internal audits at planned intervals.",
+      },
+      {
+        key: "iso15189_7",
+        section: "Impartiality",
+        title: "Impartiality and Confidentiality",
+        description:
+          "Laboratory activities shall be undertaken impartially, and patient information shall be treated as confidential, with access restricted to those with a legitimate need.",
+      },
+      {
+        key: "iso15189_8",
+        section: "Reporting",
+        title: "Reporting of Results",
+        description:
+          "Results shall be reported accurately, clearly, and unambiguously, including any factors known to affect the validity of the result, and critical results communicated without delay.",
+      },
+    ],
+  },
+  {
+    code: "ISO-13485",
+    name: "ISO 13485 Medical Devices QMS",
+    description:
+      "Quality management system standard specific to organizations involved in the design, production, installation, and servicing of medical devices, aligned to regulatory requirements for device safety and performance.",
+    category: "quality",
+    version: "2016",
+    requirements: [
+      {
+        key: "iso13485_1",
+        section: "Documentation",
+        title: "Quality Management System Documentation",
+        description:
+          "The organization shall document its quality management system, including a quality manual, documented procedures, and records demonstrating conformity to requirements.",
+      },
+      {
+        key: "iso13485_2",
+        section: "Management",
+        title: "Management Responsibility",
+        description:
+          "Top management shall provide evidence of commitment to the quality management system and ensure that customer and regulatory requirements are determined and met.",
+      },
+      {
+        key: "iso13485_3",
+        section: "Design Controls",
+        title: "Design and Development Controls",
+        description:
+          "Design and development shall follow planned stages with defined inputs, outputs, reviews, verification, validation, and transfer activities, each recorded in the design history file.",
+      },
+      {
+        key: "iso13485_4",
+        section: "Purchasing",
+        title: "Supplier and Purchasing Control",
+        description:
+          "The organization shall evaluate and select suppliers based on their ability to supply product in accordance with requirements, with the evaluation criteria and results recorded.",
+      },
+      {
+        key: "iso13485_5",
+        section: "Traceability",
+        title: "Device Traceability",
+        description:
+          "The organization shall establish documented procedures for traceability, defining the extent of traceability and the records required, including for implantable devices where applicable.",
+      },
+      {
+        key: "iso13485_6",
+        section: "Improvement",
+        title: "Corrective and Preventive Action",
+        description:
+          "The organization shall take action to eliminate the cause of nonconformities and potential nonconformities, appropriate to the effects of the problems encountered.",
+      },
+      {
+        key: "iso13485_7",
+        section: "Evaluation",
+        title: "Internal Audit",
+        description:
+          "Internal audits shall be conducted at planned intervals to determine whether the quality management system conforms to planned arrangements and regulatory requirements.",
+      },
+      {
+        key: "iso13485_8",
+        section: "Risk Management",
+        title: "Risk Management",
+        description:
+          "The organization shall establish requirements for risk management throughout product realization, documented in a risk management file (see ISO 14971).",
+      },
+    ],
+  },
+  {
+    code: "GMP",
+    name: "Good Manufacturing Practice",
+    description:
+      "Good Manufacturing Practice under EU GMP Part I and US 21 CFR Part 211 — the quality system governing the manufacture of pharmaceutical and biological products, ensuring products are consistently produced and controlled to quality standards.",
+    category: "manufacturing",
+    version: "EU GMP Part I / 21 CFR 211",
+    requirements: [
+      {
+        key: "gmp_1",
+        section: "Quality System",
+        title: "Pharmaceutical Quality System",
+        description:
+          "Manufacturers shall establish, document, and maintain an effective pharmaceutical quality system involving the active participation of management and personnel in relevant departments.",
+      },
+      {
+        key: "gmp_2",
+        section: "Personnel",
+        title: "Personnel Qualification and Hygiene",
+        description:
+          "Personnel shall have the qualification, training, and experience necessary for their role, with initial and continuing training records maintained, and hygiene requirements observed.",
+      },
+      {
+        key: "gmp_3",
+        section: "Premises & Equipment",
+        title: "Premises and Equipment Qualification",
+        description:
+          "Premises and equipment shall be located, designed, qualified, and maintained to suit the operations to be carried out, with calibration and preventive maintenance performed on schedule.",
+      },
+      {
+        key: "gmp_4",
+        section: "Documentation",
+        title: "Documentation System",
+        description:
+          "A documentation system describing specifications, manufacturing formulae, processing and packaging instructions, and procedures shall be maintained, minimizing transcription errors.",
+      },
+      {
+        key: "gmp_5",
+        section: "Production",
+        title: "Production and Batch Records",
+        description:
+          "Production operations shall follow clearly defined procedures, with a batch manufacturing record generated for each batch giving the complete history of manufacture.",
+      },
+      {
+        key: "gmp_6",
+        section: "Quality Control",
+        title: "Quality Control and Release Testing",
+        description:
+          "Quality control shall be independent of production, with sampling, testing, and release procedures ensuring materials are not released for use, and products not released for sale, until quality is judged satisfactory.",
+      },
+      {
+        key: "gmp_7",
+        section: "Deviations",
+        title: "Deviations and Corrective Action",
+        description:
+          "Deviations from documented procedures shall be recorded, investigated for root cause, and drive corrective and preventive action, with effectiveness verified.",
+      },
+      {
+        key: "gmp_8",
+        section: "Self-Inspection",
+        title: "Self-Inspection and Quality Audits",
+        description:
+          "Self-inspections shall be conducted to monitor implementation and compliance with GMP principles and to propose necessary corrective measures, on a planned schedule.",
+      },
+    ],
+  },
+  {
+    code: "ISO-14971",
+    name: "ISO 14971 Risk Management for Medical Devices",
+    description:
+      "International standard specifying a process for manufacturers to identify hazards associated with medical devices, estimate and evaluate risks, control those risks, and monitor the effectiveness of controls.",
+    category: "quality",
+    version: "2019",
+    requirements: [
+      {
+        key: "iso14971_1",
+        section: "Planning",
+        title: "Risk Management Plan",
+        description:
+          "A risk management plan shall be established for each device, defining the scope, roles and responsibilities, risk acceptability criteria, and verification activities.",
+      },
+      {
+        key: "iso14971_2",
+        section: "Analysis",
+        title: "Risk Analysis and Hazard Identification",
+        description:
+          "Known and foreseeable hazards associated with the device shall be identified in both normal and fault conditions, covering the device's intended use and reasonably foreseeable misuse.",
+      },
+      {
+        key: "iso14971_3",
+        section: "Evaluation",
+        title: "Risk Estimation and Evaluation",
+        description:
+          "For each identified hazardous situation, the associated risk shall be estimated using the defined severity and probability scales and evaluated against the acceptability criteria.",
+      },
+      {
+        key: "iso14971_4",
+        section: "Control",
+        title: "Risk Control Measures",
+        description:
+          "Risk control measures shall be selected in priority order — inherent safety by design, protective measures, then information for safety — and implemented and verified.",
+      },
+      {
+        key: "iso14971_5",
+        section: "Residual Risk",
+        title: "Residual Risk Evaluation",
+        description:
+          "After risk controls are implemented, residual risk shall be evaluated against the acceptability criteria, with a benefit-risk analysis performed where residual risk is not acceptable.",
+      },
+      {
+        key: "iso14971_6",
+        section: "Post-Production",
+        title: "Production and Post-Production Monitoring",
+        description:
+          "A system shall be in place to collect and review production and post-production information, feeding relevant information back into the risk management process.",
+      },
+      {
+        key: "iso14971_7",
+        section: "Review",
+        title: "Risk Management Report",
+        description:
+          "Before commercial release, a risk management report shall confirm the risk management plan has been appropriately implemented and overall residual risk is acceptable.",
+      },
+    ],
+  },
+  {
+    code: "CLIA",
+    name: "CLIA Clinical Laboratory Standards",
+    description:
+      "Clinical Laboratory Improvement Amendments — US federal standards under 42 CFR Part 493 applicable to all laboratories testing human specimens for health assessment or diagnosis, treatment, or prevention of disease.",
+    category: "clinical",
+    version: "42 CFR Part 493",
+    requirements: [
+      {
+        key: "clia_1",
+        section: "Personnel",
+        title: "Personnel Qualifications and Competency",
+        description:
+          "Testing personnel shall meet the applicable education, training, and experience requirements for the complexity of testing performed, with competency assessed at defined intervals.",
+      },
+      {
+        key: "clia_2",
+        section: "Proficiency Testing",
+        title: "Proficiency Testing Participation",
+        description:
+          "The laboratory shall enroll in an approved proficiency testing program for each regulated analyte and successfully participate at the required frequency.",
+      },
+      {
+        key: "clia_3",
+        section: "Analytic Systems",
+        title: "Quality Control and Calibration",
+        description:
+          "The laboratory shall establish and follow written quality control procedures, including calibration and calibration verification, appropriate to each test system.",
+      },
+      {
+        key: "clia_4",
+        section: "Procedures",
+        title: "Procedure Manual",
+        description:
+          "A procedure manual shall be available at the workbench, current, reviewed annually, and followed by testing personnel without deviation unless authorized.",
+      },
+      {
+        key: "clia_5",
+        section: "Pre-Analytic",
+        title: "Specimen Handling and Rejection Criteria",
+        description:
+          "The laboratory shall have a system for specimen submission, handling, and referral, including criteria for specimen acceptability and rejection.",
+      },
+      {
+        key: "clia_6",
+        section: "Quality Assessment",
+        title: "Corrective Action on Quality Problems",
+        description:
+          "The laboratory shall have a quality assessment system to identify problems and monitor corrective actions across the pre-analytic, analytic, and post-analytic phases.",
+      },
+      {
+        key: "clia_7",
+        section: "Director",
+        title: "Laboratory Director Responsibilities",
+        description:
+          "The laboratory director shall be responsible for the overall operation and administration of the laboratory, including personnel, testing, quality, and safety.",
+      },
+      {
+        key: "clia_8",
+        section: "Post-Analytic",
+        title: "Report Retention and Critical Value Notification",
+        description:
+          "Test reports shall be retained for the required period, and results in the critical or panic range shall be immediately communicated to the requesting provider with documentation of that notification.",
+      },
+    ],
+  },
+  {
+    code: "BIOSAFETY",
+    name: "Laboratory Biosafety",
+    description:
+      "Biosafety principles from the WHO Laboratory Biosafety Manual and the NIH Guidelines for Research Involving Recombinant or Synthetic Nucleic Acid Molecules, governing safe handling of biological agents in the laboratory.",
+    category: "safety",
+    version: "WHO LBM 4th Ed. / NIH Guidelines",
+    requirements: [
+      {
+        key: "biosafety_1",
+        section: "Risk Assessment",
+        title: "Biological Risk Assessment",
+        description:
+          "A documented risk assessment shall be performed for work with each biological agent, identifying the risk group, hazard characteristics, and the procedures capable of generating aerosols or exposure.",
+      },
+      {
+        key: "biosafety_2",
+        section: "Containment",
+        title: "Containment Level Determination",
+        description:
+          "The containment level and required engineering controls (e.g., biosafety cabinet class) shall be assigned based on the risk assessment and documented with justification.",
+      },
+      {
+        key: "biosafety_3",
+        section: "Personnel",
+        title: "Training and Competency",
+        description:
+          "Personnel working with biological agents shall be trained in the relevant techniques, safety equipment, and emergency procedures before beginning work, with competency verified.",
+      },
+      {
+        key: "biosafety_4",
+        section: "Procedures",
+        title: "Biosafety Standard Operating Procedures",
+        description:
+          "Written procedures shall cover safe handling, storage, transport, decontamination, and waste disposal for biological agents, and shall be available at the point of use.",
+      },
+      {
+        key: "biosafety_5",
+        section: "Incidents",
+        title: "Incident and Exposure Reporting",
+        description:
+          "A procedure shall exist for reporting and investigating spills, exposures, and near-misses involving biological agents, with corrective action tracked to closure.",
+      },
+      {
+        key: "biosafety_6",
+        section: "Oversight",
+        title: "Institutional Biosafety Committee Oversight",
+        description:
+          "Work involving recombinant or synthetic nucleic acids, or agents above risk group 1, shall be reviewed and approved by an institutional biosafety committee before it begins.",
+      },
+      {
+        key: "biosafety_7",
+        section: "Waste",
+        title: "Decontamination and Waste Disposal",
+        description:
+          "Validated decontamination methods shall be used for biological waste, with the waste stream, contact time, and disposal route documented for each category of waste generated.",
+      },
+    ],
+  },
+  {
+    code: "COSHH-OSHA",
+    name: "Chemical Hygiene & Hazard Control",
+    description:
+      "Control of substances hazardous to health under COSHH (UK) and the OSHA Laboratory Standard (29 CFR 1910.1450, US) — requirements for assessing and controlling chemical exposure risks in the laboratory.",
+    category: "safety",
+    version: "COSHH 2002 / 29 CFR 1910.1450",
+    requirements: [
+      {
+        key: "coshh_1",
+        section: "Chemical Hygiene Plan",
+        title: "Chemical Hygiene / COSHH Plan",
+        description:
+          "A written chemical hygiene plan (or COSHH policy) shall be established, describing the laboratory's approach to identifying, assessing, and controlling exposure to hazardous substances.",
+      },
+      {
+        key: "coshh_2",
+        section: "Risk Assessment",
+        title: "Substance Risk Assessment",
+        description:
+          "A documented risk assessment shall be completed for each hazardous substance in use, covering exposure route, quantity, frequency, and the controls required before work proceeds.",
+      },
+      {
+        key: "coshh_3",
+        section: "Information",
+        title: "Safety Data Sheet Accessibility",
+        description:
+          "Current safety data sheets shall be readily accessible to personnel for every hazardous substance held or used in the laboratory.",
+      },
+      {
+        key: "coshh_4",
+        section: "Training",
+        title: "Hazard Communication Training",
+        description:
+          "Personnel shall receive training on the hazards of substances they work with, the controls in place, and emergency procedures, before working with those substances unsupervised.",
+      },
+      {
+        key: "coshh_5",
+        section: "Monitoring",
+        title: "Exposure Monitoring and Health Surveillance",
+        description:
+          "Where exposure could exceed a workplace exposure limit, exposure monitoring and, where indicated, health surveillance shall be conducted and the results recorded.",
+      },
+      {
+        key: "coshh_6",
+        section: "Incidents",
+        title: "Incident and Near-Miss Reporting",
+        description:
+          "A procedure shall exist for reporting and investigating chemical spills, exposures, and near-misses, with corrective action tracked to closure.",
+      },
+      {
+        key: "coshh_7",
+        section: "Controls",
+        title: "Control Measures and PPE",
+        description:
+          "Controls shall be applied in hierarchy order — elimination, engineering controls, administrative controls, then personal protective equipment — and PPE selection documented per substance.",
+      },
+    ],
+  },
+  {
+    code: "GDPR",
+    name: "GDPR Data Protection",
+    description:
+      "EU General Data Protection Regulation (2016/679) — governs the processing of personal data of individuals in the EU, including research data that identifies or can identify a living person (e.g., patient or participant data).",
+    category: "privacy",
+    version: "(EU) 2016/679",
+    requirements: [
+      {
+        key: "gdpr_1",
+        section: "Lawfulness",
+        title: "Lawful Basis for Processing",
+        description:
+          "Each processing activity involving personal data shall have an identified and documented lawful basis under Article 6 (and Article 9 for special category data).",
+      },
+      {
+        key: "gdpr_2",
+        section: "Principles",
+        title: "Data Minimisation and Purpose Limitation",
+        description:
+          "Personal data collected shall be adequate, relevant, and limited to what is necessary for the stated purpose, and not further processed in a manner incompatible with that purpose.",
+      },
+      {
+        key: "gdpr_3",
+        section: "Data Subject Rights",
+        title: "Data Subject Rights",
+        description:
+          "Processes shall exist to honour data subject rights — access, rectification, erasure, restriction, portability, and objection — within the statutory response timeframe.",
+      },
+      {
+        key: "gdpr_4",
+        section: "Accountability",
+        title: "Records of Processing Activities",
+        description:
+          "A record of processing activities shall be maintained, describing the purposes, categories of data and data subjects, recipients, transfers, and retention periods.",
+      },
+      {
+        key: "gdpr_5",
+        section: "Security",
+        title: "Security of Processing",
+        description:
+          "Appropriate technical and organisational measures shall be implemented to ensure a level of security appropriate to the risk, including confidentiality, integrity, and access control.",
+      },
+      {
+        key: "gdpr_6",
+        section: "Impact Assessment",
+        title: "Data Protection Impact Assessment",
+        description:
+          "Where processing is likely to result in a high risk to individuals, a Data Protection Impact Assessment shall be carried out before the processing begins.",
+      },
+      {
+        key: "gdpr_7",
+        section: "Breach Response",
+        title: "Breach Notification Procedure",
+        description:
+          "A procedure shall exist to detect, assess, and, where required, notify a personal data breach to the supervisory authority within 72 hours and to affected individuals without undue delay.",
+      },
+      {
+        key: "gdpr_8",
+        section: "Governance",
+        title: "Accountability and DPO Function",
+        description:
+          "The organisation shall be able to demonstrate compliance with GDPR principles, including, where required, the appointment of a Data Protection Officer.",
+      },
+    ],
+  },
+  {
+    code: "HIPAA",
+    name: "HIPAA Security Rule",
+    description:
+      "US Health Insurance Portability and Accountability Act Security Rule (45 CFR Part 164) — administrative, physical, and technical safeguards required to protect the confidentiality, integrity, and availability of electronic protected health information (ePHI).",
+    category: "privacy",
+    version: "45 CFR Part 164",
+    requirements: [
+      {
+        key: "hipaa_1",
+        section: "Administrative",
+        title: "Security Risk Analysis",
+        description:
+          "An accurate and thorough risk analysis of the potential risks and vulnerabilities to the confidentiality, integrity, and availability of ePHI shall be conducted and kept current.",
+      },
+      {
+        key: "hipaa_2",
+        section: "Technical",
+        title: "Access Control",
+        description:
+          "Technical policies and procedures shall limit access to ePHI to only those persons and programs granted access rights, through unique user identification and role-based authorisation.",
+      },
+      {
+        key: "hipaa_3",
+        section: "Technical",
+        title: "Audit Controls",
+        description:
+          "Hardware, software, and procedural mechanisms shall record and examine activity in systems that contain or use ePHI.",
+      },
+      {
+        key: "hipaa_4",
+        section: "Technical",
+        title: "Integrity Controls",
+        description:
+          "Policies and procedures shall protect ePHI from improper alteration or destruction, with mechanisms to corroborate that ePHI has not been altered or destroyed in an unauthorised manner.",
+      },
+      {
+        key: "hipaa_5",
+        section: "Technical",
+        title: "Person or Entity Authentication",
+        description:
+          "Procedures shall verify that a person or entity seeking access to ePHI is the one claimed, before access is granted.",
+      },
+      {
+        key: "hipaa_6",
+        section: "Technical",
+        title: "Transmission Security",
+        description:
+          "Technical security measures shall guard against unauthorised access to ePHI transmitted over an electronic communications network.",
+      },
+      {
+        key: "hipaa_7",
+        section: "Administrative",
+        title: "Workforce Training and Sanctions",
+        description:
+          "The workforce shall receive training on security policies and procedures, and a sanction policy shall apply to workforce members who fail to comply.",
+      },
+      {
+        key: "hipaa_8",
+        section: "Administrative",
+        title: "Business Associate Agreements",
+        description:
+          "Written agreements shall be in place with any business associate that creates, receives, maintains, or transmits ePHI on the covered entity's behalf, requiring appropriate safeguards.",
+      },
+      {
+        key: "hipaa_9",
+        section: "Administrative",
+        title: "Contingency Plan",
+        description:
+          "A contingency plan shall be established for responding to an emergency or other occurrence that damages systems containing ePHI, including data backup, disaster recovery, and emergency mode operation.",
+      },
+    ],
+  },
 ];

@@ -131,6 +131,12 @@ function categoryLabel(cat: string): string {
       return "Quality";
     case "clinical":
       return "Clinical";
+    case "manufacturing":
+      return "Manufacturing";
+    case "safety":
+      return "Health & Safety";
+    case "privacy":
+      return "Data Privacy";
     default:
       return "Custom";
   }
@@ -146,6 +152,12 @@ function categoryColor(cat: string): string {
       return "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300";
     case "clinical":
       return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300";
+    case "manufacturing":
+      return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
+    case "safety":
+      return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300";
+    case "privacy":
+      return "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300";
     default:
       return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
   }
@@ -953,6 +965,9 @@ const CATEGORY_FILTERS = [
   { label: "Lab Practice", value: "lab_practice" },
   { label: "Quality", value: "quality" },
   { label: "Clinical", value: "clinical" },
+  { label: "Manufacturing", value: "manufacturing" },
+  { label: "Health & Safety", value: "safety" },
+  { label: "Data Privacy", value: "privacy" },
   { label: "Custom", value: "custom" },
 ] as const;
 

@@ -706,6 +706,67 @@ const MANUAL_PROBES: Record<string, { evidence: string; remediation: string }> =
   fair_i1: { evidence: "Formal knowledge representation depends on your domain.", remediation: "Adopt a formal, accessible representation for your data and document it." },
   fair_i2: { evidence: "Controlled vocabulary use is a data-management decision.", remediation: "Adopt FAIR-compliant vocabularies and record them in dataset metadata." },
   fair_r2: { evidence: "Licensing is a policy decision.", remediation: "Attach a clear usage licence to each dataset released outside the laboratory." },
+
+  // ISO 9001
+  iso9001_1: { evidence: "Organisational context and interested parties are determined by management.", remediation: "Document the internal and external issues, and the interested parties, relevant to your quality management system." },
+  iso9001_2: { evidence: "Leadership commitment is an organisational responsibility.", remediation: "Document top management's commitment, the quality policy, and how QMS responsibilities are assigned." },
+  iso9001_7: { evidence: "The internal audit programme is an organisational function.", remediation: "Plan and conduct internal audits against the QMS and retain the audit records." },
+  iso9001_8: { evidence: "Management review is a scheduled organisational activity.", remediation: "Hold and minute periodic management reviews covering QMS performance and improvement opportunities." },
+
+  // ISO 15189
+  iso15189_6: { evidence: "Quality indicators and the internal audit programme are organisational functions.", remediation: "Define quality indicators, monitor them, and conduct internal audits at planned intervals." },
+  iso15189_8: { evidence: "Report content and format are defined by the laboratory.", remediation: "Define your examination report template and confirm critical-result notification is documented." },
+
+  // ISO 13485
+  iso13485_2: { evidence: "Management responsibility is organisational.", remediation: "Document leadership commitment, the quality policy, and evidence of resource provision." },
+  iso13485_3: { evidence: "Design and development control is performed and recorded per device.", remediation: "Maintain a design history file with inputs, outputs, reviews, verification and validation for each device." },
+  iso13485_4: { evidence: "Supplier evaluation and purchasing control is a procurement function.", remediation: "Document supplier evaluation criteria and retain evaluation records for each approved supplier." },
+  iso13485_7: { evidence: "The internal audit programme is an organisational function.", remediation: "Plan and conduct internal audits against the QMS and regulatory requirements." },
+  iso13485_8: { evidence: "The risk management file is maintained per device.", remediation: "Maintain a risk management file per ISO 14971 for each device and reference it from the design history file." },
+
+  // GMP
+  gmp_1: { evidence: "The pharmaceutical quality system is an organisational function.", remediation: "Document the quality system's scope, governance, and management participation." },
+  gmp_6: { evidence: "Quality control release testing is performed and recorded per batch.", remediation: "Document the release testing procedure and confirm QC sign-off precedes release for every batch." },
+  gmp_8: { evidence: "Self-inspection is a scheduled organisational activity.", remediation: "Plan and conduct self-inspections against GMP principles and record findings and corrective measures." },
+
+  // ISO 14971
+  iso14971_1: { evidence: "The risk management plan is authored per device.", remediation: "Document the risk management plan, including scope, roles, and acceptability criteria, for each device." },
+  iso14971_2: { evidence: "Risk analysis is performed per device.", remediation: "Identify and document hazards and hazardous situations for each device, including foreseeable misuse." },
+  iso14971_3: { evidence: "Risk estimation and evaluation is performed per device.", remediation: "Estimate and evaluate each identified risk against the documented acceptability criteria." },
+  iso14971_4: { evidence: "Risk control measures are selected and verified per device.", remediation: "Document risk controls in priority order and record verification evidence for each." },
+  iso14971_5: { evidence: "Residual risk evaluation is performed per device.", remediation: "Evaluate residual risk against acceptability criteria and document a benefit-risk analysis where required." },
+  iso14971_7: { evidence: "The risk management report is authored per device before release.", remediation: "Confirm the risk management report is completed and signed off before commercial release." },
+
+  // CLIA
+  clia_2: { evidence: "Proficiency testing enrolment and performance is tracked externally.", remediation: "Enrol in an approved PT programme for each regulated analyte and retain performance records." },
+  clia_5: { evidence: "Specimen acceptance and rejection criteria are a documented procedure.", remediation: "Document specimen handling and rejection criteria in the procedure manual." },
+  clia_7: { evidence: "Laboratory director responsibilities are organisational.", remediation: "Document the laboratory director's assigned responsibilities and qualifications." },
+
+  // Biosafety
+  biosafety_1: { evidence: "Biological risk assessment is performed per agent and project.", remediation: "Document a risk assessment for each biological agent covering risk group and hazard characteristics." },
+  biosafety_2: { evidence: "Containment level is assigned per the risk assessment.", remediation: "Document the containment level and required engineering controls with justification." },
+  biosafety_6: { evidence: "Institutional biosafety committee review is an external governance step.", remediation: "Obtain and record institutional biosafety committee approval before work begins." },
+  biosafety_7: { evidence: "Decontamination and waste disposal methods are validated per waste stream.", remediation: "Document validated decontamination methods and disposal routes for each waste category." },
+
+  // COSHH / OSHA
+  coshh_1: { evidence: "The chemical hygiene plan is an organisational policy document.", remediation: "Author and maintain a written chemical hygiene plan or COSHH policy." },
+  coshh_2: { evidence: "Substance risk assessment is performed per hazardous substance.", remediation: "Document a risk assessment for each hazardous substance before work begins." },
+  coshh_3: { evidence: "Safety data sheet availability is a document-control matter.", remediation: "Maintain current safety data sheets accessible to personnel for every hazardous substance held." },
+  coshh_5: { evidence: "Exposure monitoring and health surveillance are arranged externally where indicated.", remediation: "Determine whether monitoring or surveillance is required and document the arrangement and results." },
+  coshh_7: { evidence: "Control measures and PPE selection are documented per substance.", remediation: "Document the hierarchy of controls applied and the PPE specified for each hazardous substance." },
+
+  // GDPR
+  gdpr_1: { evidence: "Lawful basis is determined per processing activity.", remediation: "Document the lawful basis (and Article 9 condition, if applicable) for each processing activity." },
+  gdpr_2: { evidence: "Data minimisation is a design decision per processing activity.", remediation: "Review data collected against stated purposes and remove fields not necessary for that purpose." },
+  gdpr_3: { evidence: "Data subject rights handling is a documented process.", remediation: "Document how access, rectification, erasure, and other data subject requests are received and actioned within the statutory timeframe." },
+  gdpr_4: { evidence: "The record of processing activities is a governance document.", remediation: "Maintain a record of processing activities describing purposes, data categories, recipients, and retention periods." },
+  gdpr_6: { evidence: "A Data Protection Impact Assessment is performed per high-risk processing activity.", remediation: "Carry out and document a DPIA before beginning any processing likely to result in high risk to individuals." },
+  gdpr_7: { evidence: "Breach notification is a documented incident-response procedure.", remediation: "Document the process for assessing and, where required, notifying a personal data breach within 72 hours." },
+  gdpr_8: { evidence: "Accountability and DPO appointment are governance decisions.", remediation: "Document how GDPR compliance is demonstrated and appoint a Data Protection Officer if required." },
+
+  // HIPAA
+  hipaa_1: { evidence: "The HIPAA security risk analysis is a documented assessment.", remediation: "Conduct and document a risk analysis of threats and vulnerabilities to ePHI confidentiality, integrity, and availability." },
+  hipaa_8: { evidence: "Business associate agreements are contractual arrangements.", remediation: "Confirm a signed business associate agreement is in place with every party that handles ePHI on your behalf." },
 };
 
 /** Requirement key → automated probe. Anything absent falls back to MANUAL. */
@@ -755,6 +816,63 @@ const PROBES: Record<string, Probe> = {
   fair_a1: probeAvailable,
   fair_a2: probeProvenance,
   fair_r1: probeProvenance,
+
+  // ISO 9001
+  iso9001_3: probeSops,
+  iso9001_4: probeTraining,
+  iso9001_5: probeStudyPlans,
+  iso9001_6: probeCapa,
+
+  // ISO 15189
+  iso15189_1: probeTraining,
+  iso15189_2: probeEquipment,
+  iso15189_3: probeTraceability,
+  iso15189_4: probeSops,
+  iso15189_5: probeCapa,
+  iso15189_7: probeConfidentiality,
+
+  // ISO 13485
+  iso13485_1: probeSops,
+  iso13485_5: probeIdentifiers,
+  iso13485_6: probeCapa,
+
+  // GMP
+  gmp_2: probeTraining,
+  gmp_3: probeEquipment,
+  gmp_4: probeSops,
+  gmp_5: probeStudyPlans,
+  gmp_7: probeCapa,
+
+  // ISO 14971
+  iso14971_6: probeCapa,
+
+  // CLIA
+  clia_1: probeTraining,
+  clia_3: probeEquipment,
+  clia_4: probeSops,
+  clia_6: probeCapa,
+  clia_8: probeAvailable,
+
+  // Biosafety
+  biosafety_3: probeTraining,
+  biosafety_4: probeSops,
+  biosafety_5: probeCapa,
+
+  // COSHH / OSHA
+  coshh_4: probeTraining,
+  coshh_6: probeCapa,
+
+  // GDPR
+  gdpr_5: probeConfidentiality,
+
+  // HIPAA
+  hipaa_2: probeAccessControl,
+  hipaa_3: probeAuditTrail,
+  hipaa_4: probeRawData,
+  hipaa_5: probeAuthorityChecks,
+  hipaa_6: probeConfidentiality,
+  hipaa_7: probeTraining,
+  hipaa_9: probeEnduring,
 };
 
 // ──────────────────────────────────────────────────────────────────────────────

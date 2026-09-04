@@ -40,7 +40,10 @@ const CATEGORY_LABELS: Record<string, string> = {
   data_integrity: "Data integrity",
   quality: "Quality management",
   clinical: "Clinical research",
-  laboratory: "Laboratory practice",
+  lab_practice: "Laboratory practice",
+  manufacturing: "Manufacturing",
+  safety: "Health & safety",
+  privacy: "Data privacy",
   data_management: "Data management",
   security: "Security",
 };
@@ -54,7 +57,14 @@ function categoryTone(category: string): string {
     case "clinical":
       return "text-[var(--accent-purple)] border-[var(--accent-purple)]";
     case "data_management":
+    case "privacy":
       return "text-[var(--accent-cyan)] border-[var(--accent-cyan)]";
+    case "lab_practice":
+      return "text-[var(--accent-amber)] border-[var(--accent-amber)]";
+    case "manufacturing":
+      return "text-[var(--accent-orange)] border-[var(--accent-orange)]";
+    case "safety":
+      return "text-[var(--accent-red)] border-[var(--accent-red)]";
     default:
       return "text-muted-foreground";
   }
