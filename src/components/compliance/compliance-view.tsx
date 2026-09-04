@@ -298,8 +298,8 @@ function RequirementRow({
 
   return (
     <div className="border border-border rounded-lg overflow-hidden">
-      <div className="flex items-start gap-3 p-3">
-        <div className="flex-1 min-w-0">
+      <div className="flex items-start gap-3 p-3 flex-wrap">
+        <div className="flex-1 min-w-[12rem]">
           <div className="flex items-center gap-2 flex-wrap">
             {req.section && (
               <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
@@ -317,7 +317,7 @@ function RequirementRow({
             <p className="text-xs text-muted-foreground mt-1">{req.description}</p>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
           {saving && <IconLoader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
           <Select value={status} onValueChange={handleStatusChange}>
             <SelectTrigger className="h-7 w-36 text-xs">
@@ -494,7 +494,7 @@ function FrameworkDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-3xl h-[90vh] flex flex-col p-0 gap-0">
+      <DialogContent className="sm:max-w-3xl w-[calc(100vw-2rem)] h-[90vh] flex flex-col p-0 gap-0">
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-border shrink-0">
           <div className="flex items-start justify-between gap-4">
             <div className="flex-1 min-w-0">
@@ -516,8 +516,8 @@ function FrameworkDetailDialog({
             </div>
           </div>
           <div className="mt-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${overallStatusColor(fw.check?.overallStatus)}`}
                 >
@@ -710,7 +710,7 @@ function CreateFrameworkDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl h-[90vh] flex flex-col p-0 gap-0">
+      <DialogContent className="sm:max-w-2xl w-[calc(100vw-2rem)] h-[90vh] flex flex-col p-0 gap-0">
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-border shrink-0">
           <DialogTitle>Create Custom Protocol</DialogTitle>
           <p className="text-xs text-muted-foreground mt-1">

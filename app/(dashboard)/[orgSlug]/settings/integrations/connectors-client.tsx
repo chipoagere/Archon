@@ -306,7 +306,7 @@ function ConnectorDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{existing ? "Edit Connector" : "Add API Connector"}</DialogTitle>
           <DialogDescription>
@@ -411,7 +411,7 @@ function EndpointDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{existing ? "Edit Endpoint" : "Add Endpoint"}</DialogTitle>
           <DialogDescription>
@@ -551,7 +551,7 @@ function ExecuteDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Execute: {endpoint.name}</DialogTitle>
           <DialogDescription>

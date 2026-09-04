@@ -57,7 +57,7 @@ export function DocumentViewer({ open, onOpenChange, fileUrl, fileName, mimeType
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl w-full h-[90vh] flex flex-col p-0 gap-0">
+      <DialogContent className="sm:max-w-5xl w-full h-[90vh] flex flex-col p-0 gap-0">
         <DialogHeader className="px-4 py-3 border-b flex-row items-center justify-between shrink-0">
           <DialogTitle className="text-sm font-medium truncate pr-4">{fileName}</DialogTitle>
           <div className="flex items-center gap-2 shrink-0">
