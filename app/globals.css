@@ -4,22 +4,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * `.theme-light` re-declares the light palette on a subtree.
- *
- * The application honours the visitor's system theme, but the public face of
- * the product does not: the landing page is a document about a laboratory
- * records system, and it is designed, proofed and screenshotted in one
- * appearance. Because these are custom properties, a `.theme-light` element
- * deep inside a `.dark` document re-establishes the light values for
- * everything below it — including any shadcn component that reads them — so
- * nothing has to be restyled by hand.
- *
- * It shares this block with `:root` rather than restating the values, so the
- * two can never drift apart.
- */
-:root,
-.theme-light {
+:root {
   --radius: 0.45rem;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -55,11 +40,15 @@
   --foreground: oklch(0.145 0 0);
 }
 
-/* Keeps scrollbars and native form controls light inside the subtree too. */
-.theme-light {
-  color-scheme: light;
-}
-
+/*
+ * Kept for completeness, but unreachable in practice: `RootLayout` sets
+ * `forcedTheme="light"` on `ThemeProvider` so the whole app — dashboard and
+ * public pages alike — renders one appearance always. That was a deliberate
+ * fix: the dashboard used to follow the visitor's system theme while the
+ * public pages didn't, so navigating between them could flip light/dark
+ * mid-session. If dark mode ever comes back, it has to come back everywhere
+ * at once, not per-section.
+ */
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);

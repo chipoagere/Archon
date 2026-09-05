@@ -1,16 +1,21 @@
 "use client"
 
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { CheckmarkCircle02Icon, InformationCircleIcon, Alert02Icon, MultiplicationSignCircleIcon, Loading03Icon } from "@hugeicons/core-free-icons"
 
+/**
+ * `theme` is hardcoded rather than read from `useTheme()`: the app is forced
+ * to light everywhere (see `forcedTheme` on `ThemeProvider` in
+ * `app/layout.tsx`), but `useTheme().theme` still reflects whatever a user's
+ * browser has stored in localStorage from before that change — reading it
+ * here would let a returning user's stale "dark" preference make toasts
+ * render dark on an otherwise light page.
+ */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
-
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme="light"
       className="toaster group"
       icons={{
         success: (

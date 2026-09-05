@@ -39,12 +39,13 @@ import type { PilotAvailability } from "@/src/lib/licence/pilot-availability";
  * because Quorin has none yet and a laboratory buying a data-integrity product
  * is precisely the customer who will check.
  *
- * Locked to the light appearance by `theme-light` (see `app/globals.css`); the
- * application itself still follows the visitor's system theme.
+ * The whole app is forced to the light appearance (see `forcedTheme` on
+ * `ThemeProvider` in `app/layout.tsx`), so this page needs no theme class of
+ * its own.
  */
 export function LandingPage({ pilot }: { pilot: PilotAvailability }) {
   return (
-    <div className="theme-light flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <LandingHeader />
       <main className="flex-1">
         <Hero pilot={pilot} />

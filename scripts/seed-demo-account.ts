@@ -95,6 +95,7 @@ async function remove() {
       await db.delete(sample).where(inArray(sample.id, sampleIds));
     }
     await db.delete(notebook).where(inArray(notebook.projectId, projectIds));
+    await db.delete(project).where(inArray(project.id, projectIds));
   }
 
   // The rest cascade from the organisation.
