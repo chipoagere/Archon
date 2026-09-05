@@ -36,9 +36,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={cn("font-sans", outfit.variable)}>
       <head>
-        {process.env.NEXT_PUBLIC_PLAUSIBLE_SRC && (
-          <PlausibleProvider src={process.env.NEXT_PUBLIC_PLAUSIBLE_SRC} />
-        )}
+        {process.env.NEXT_PUBLIC_PLAUSIBLE_SRC && <PlausibleProvider />}
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}

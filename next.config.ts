@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withPlausibleProxy } from "next-plausible";
 
 /**
  * Content Security Policy.
@@ -78,4 +79,9 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Proxied through our own origin (see PlausibleProvider in app/layout.tsx) so
+// the browser never talks to plausible.io directly — that keeps the
+// `connect-src 'self'` / `script-src 'self'` CSP above intact.
+export default process.env.NEXT_PUBLIC_PLAUSIBLE_SRC
+  ? withPlausibleProxy({ src: process.env.NEXT_PUBLIC_PLAUSIBLE_SRC })(nextConfig)
+  : nextConfig;
