@@ -23,6 +23,7 @@ export const metadata: Metadata = {
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { cn } from "@/src/lib/utils";
+import PlausibleProvider from "next-plausible";
 
 const outfit = Outfit({subsets:['latin'],variable:'--font-sans'});
 
@@ -34,6 +35,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className={cn("font-sans", outfit.variable)}>
+      <head>
+        {process.env.NEXT_PUBLIC_PLAUSIBLE_SRC && (
+          <PlausibleProvider src={process.env.NEXT_PUBLIC_PLAUSIBLE_SRC} />
+        )}
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         suppressHydrationWarning
