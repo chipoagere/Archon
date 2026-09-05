@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { BLOG_POSTS, getPostMeta } from "@/src/lib/blog/posts";
 import { BlogPost } from "../blog-shell";
 import SelfHostedIsARequirementNotAPreference from "../posts/self-hosted-is-a-requirement-not-a-preference";
+import WhatMakesAnAuditTrailTamperEvident from "../posts/what-makes-an-audit-trail-tamper-evident";
+import WhyElabftwIsFreeIsTheWrongQuestion from "../posts/why-elabftw-is-free-is-the-wrong-question";
 
 /**
  * One entry per file in `posts/`. Static imports (rather than a fully dynamic
@@ -10,6 +12,8 @@ import SelfHostedIsARequirementNotAPreference from "../posts/self-hosted-is-a-re
  */
 const POST_COMPONENTS: Record<string, React.ComponentType> = {
   "self-hosted-is-a-requirement-not-a-preference": SelfHostedIsARequirementNotAPreference,
+  "what-makes-an-audit-trail-tamper-evident": WhatMakesAnAuditTrailTamperEvident,
+  "why-elabftw-is-free-is-the-wrong-question": WhyElabftwIsFreeIsTheWrongQuestion,
 };
 
 export async function generateStaticParams() {

@@ -31,6 +31,22 @@ export const BLOG_POSTS: readonly BlogPostMeta[] = [
     date: "2026-09-05",
     tags: ["Data sovereignty", "ISO/IEC 17025"],
   },
+  {
+    slug: "what-makes-an-audit-trail-tamper-evident",
+    title: "What makes an audit trail actually tamper-evident",
+    description:
+      "Most ELNs will tell you they log every change. That's a different claim from tamper-evident, and the gap between them is exactly what an assessor is trained to probe.",
+    date: "2026-09-05",
+    tags: ["Audit trail", "Security"],
+  },
+  {
+    slug: "why-elabftw-is-free-is-the-wrong-question",
+    title: "Why “elabFTW is free” is the wrong question",
+    description:
+      "The honest answer to “why would we pay for this” isn't a feature comparison — it's that free and paid solve different problems, and most labs don't need the paid one yet.",
+    date: "2026-09-05",
+    tags: ["Buying guide", "Pricing"],
+  },
 ] as const;
 
 export function getPostMeta(slug: string): BlogPostMeta | undefined {
