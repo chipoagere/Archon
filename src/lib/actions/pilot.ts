@@ -62,7 +62,7 @@ export async function redeemPilotCodeAction(orgSlug: string, input: string) {
   if (existingLicence && existingLicence.expiresAt.getTime() > Date.now()) {
     return {
       error:
-        "This laboratory already holds an active licence. A pilot code is only for laboratories on the Free tier.",
+        "This laboratory already holds an active licence. A pilot code is only for laboratories on the Community tier.",
     };
   }
 

@@ -123,7 +123,7 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
  * older spellings that are still in the field.
  */
 export const TIER_LABELS: Record<Tier, string> = {
-  free: "Free",
+  free: "Community",
   pro: "Professional",
   max: "Accredited",
 };
@@ -142,7 +142,7 @@ export const TIER_ORDER: Record<Tier, number> = {
  * be reintroduced by changing a number here and nothing else. What changed is a
  * commercial judgement, not the code.
  *
- * The cap used to be 1 on Free and 15 on Professional. Two problems with that:
+ * The cap used to be 1 on Community and 15 on Professional. Two problems with that:
  *
  *   1. It was the only crippled thing in a tier sold on being uncrippled. The
  *      whole strategy rests on the notebook being free and complete, and one
@@ -151,9 +151,9 @@ export const TIER_ORDER: Record<Tier, number> = {
  *      tier exists to avoid. It also had nothing to do with compliance, so it
  *      could not be explained by the sentence that explains every other
  *      boundary in this file.
- *   2. Once Free is uncapped, a cap on Professional inverts the ladder in the
+ *   2. Once Community is uncapped, a cap on Professional inverts the ladder in the
  *      other direction — a paying laboratory metered where a free one is not.
- *      The meter cannot survive an uncrippled Free tier, so it goes with it.
+ *      The meter cannot survive an uncrippled Community tier, so it goes with it.
  *
  * The boundary that remains is the honest one, and it is the same at every
  * tier: integrity is free, *demonstrating* integrity is paid.

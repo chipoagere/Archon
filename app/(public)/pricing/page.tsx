@@ -18,7 +18,7 @@ import { QuoteContactDialog } from "@/src/components/billing/quote-contact-dialo
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "Archon pricing. Unlimited users at every tier. An expired licence degrades to Free rather than locking a laboratory out of its own records.",
+    "Archon pricing. Unlimited users at every tier. An expired licence degrades to Community rather than locking a laboratory out of its own records.",
 };
 
 /** Pilot availability is a live count — this page must not be cached. */
@@ -61,7 +61,7 @@ export default async function PricingPage() {
           Seat caps drive shared logins, and shared logins destroy attribution — which is the whole
           point of an audit trail. We do not sell seats and we will not start.
         </Principle>
-        <Principle title="An expired licence degrades to Free">
+        <Principle title="An expired licence degrades to Community">
           It never locks a laboratory out of its own records. Paid capabilities pause; every entry,
           signature and audit record stays readable and exportable, indefinitely.
         </Principle>
@@ -188,7 +188,7 @@ export default async function PricingPage() {
       {/* What every tier includes, said once rather than four times. */}
       <section className="mt-16 rounded-xl border bg-muted/20 p-8">
         <h2 className="text-xl font-semibold tracking-tight">
-          Included at every tier, permanently — including Free
+          Included at every tier, permanently — including Community
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
           We do not sell a weaker guarantee about a laboratory&rsquo;s own data. Integrity
@@ -405,7 +405,7 @@ function PilotPanel({
               </p>
               <p className="mt-2.5 text-xs text-muted-foreground">
                 You redeem it at Settings &rarr; Billing, one pilot per laboratory. It expires on
-                its own after {pilot.durationDays} days and drops back to Free — nothing is lost
+                its own after {pilot.durationDays} days and drops back to Community — nothing is lost
                 and nothing auto-renews.
               </p>
             </div>

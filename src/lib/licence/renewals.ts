@@ -18,7 +18,7 @@
  *    emailed every thirty minutes.
  *
  *  - **The reminder is about losing readiness, never about losing data.** An
- *    expired licence degrades to Free and every record stays readable. Implying
+ *    expired licence degrades to Community and every record stays readable. Implying
  *    otherwise to hurry a renewal along would be untrue, and would attack the
  *    exact guarantee the product is sold on.
  */
@@ -185,7 +185,7 @@ async function recordExpiry(row: {
         reference: row.reference,
         // Answers, inside the record, the question a reader will actually have.
         effect:
-          "Paid capabilities degraded to Free. No records, audit entries or signatures affected.",
+          "Paid capabilities degraded to Community. No records, audit entries or signatures affected.",
       },
     });
   } catch (error) {

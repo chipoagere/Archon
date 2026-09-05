@@ -449,11 +449,11 @@ function Sovereignty() {
       body: "There is no mechanism by which Quorin can disable your deployment, and the terms of service commit us to that. Enforcement, where it exists, revokes paid capabilities. It never takes away the software.",
     },
     {
-      title: `An expired licence degrades to Free, after ${GRACE_PERIOD_DAYS} days of grace`,
+      title: `An expired licence degrades to Community, after ${GRACE_PERIOD_DAYS} days of grace`,
       body: "Institutional renewals move at the speed of a finance office. Paid capabilities pause; every entry, signature and audit record stays readable and exportable, indefinitely. A laboratory is never locked out of its own records.",
     },
     {
-      title: "Unlimited users at every tier, including Free",
+      title: "Unlimited users at every tier, including Community",
       body: "Seat caps push laboratories into shared logins, shared logins destroy attribution, and attribution is the entire point of an audit trail. There is no seat field in the pricing model, deliberately.",
     },
     {
@@ -567,7 +567,7 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   {pilot.total} laboratories, {pilot.durationDays} days of the full Accredited
                   tier — no card and nothing to cancel. It expires on its own and drops back to
-                  Free; nothing is lost and nothing auto-renews.
+                  Community; nothing is lost and nothing auto-renews.
                 </p>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   Places are given out directly rather than published. Ask us for one{" "}

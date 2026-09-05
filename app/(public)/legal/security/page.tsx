@@ -36,7 +36,7 @@ export default function SecurityPage() {
         concurrent writes cannot produce a forked chain.
       </p>
       <p>
-        <strong>This runs on every tier, including Free, permanently.</strong> We do not sell a
+        <strong>This runs on every tier, including Community, permanently.</strong> We do not sell a
         weaker guarantee about a laboratory&rsquo;s own data. What the paid tiers add is the ability to{" "}
         <em>verify and demonstrate</em> the chain to an assessor — not the protection itself.
       </p>

@@ -28,7 +28,11 @@ import type { LabSummary, PlatformTotals } from "@/src/lib/db/queries/platform";
  * the screen leads with the exceptions rather than with a directory.
  */
 
-const TIER_LABELS: Record<string, string> = { free: "Free", pro: "Pro", max: "Max" };
+const TIER_LABELS: Record<string, string> = {
+  free: "Community",
+  pro: "Professional",
+  max: "Accredited",
+};
 
 function relativeTime(value: Date | string | null): string {
   if (!value) return "never";

@@ -58,7 +58,7 @@ export default function TermsPage() {
         key.
       </p>
       <p>
-        <strong>The Free tier is granted permanently and does not expire.</strong> Paid tiers unlock
+        <strong>The Community tier is granted permanently and does not expire.</strong> Paid tiers unlock
         additional capabilities for the period stated in your licence key.
       </p>
       <p>You may not:</p>
@@ -129,7 +129,7 @@ export default function TermsPage() {
       <LegalCallout>
         <p>
           <strong>
-            An expired licence degrades to the Free tier. It never locks you out of your own
+            An expired licence degrades to the Community tier. It never locks you out of your own
             records.
           </strong>{" "}
           Paid capabilities — audit trail verification, accreditation readiness, evidence packs,
@@ -154,14 +154,14 @@ export default function TermsPage() {
         evaluation of the software — not for production accreditation submissions.
       </p>
       <p>
-        A pilot grant expires on its stated date and then degrades to the Free tier under section 6.
+        A pilot grant expires on its stated date and then degrades to the Community tier under section 6.
         We may withdraw an unredeemed pilot code at any time. Nothing in a pilot obliges either of
         us to enter a paid agreement.
       </p>
 
       <h2 id="support">8. Support</h2>
       <p>
-        Free tier: documentation and public issue reporting. No response time is committed.
+        Community tier: documentation and public issue reporting. No response time is committed.
       </p>
       <p>
         Professional tier: email support during our business hours, with a target first response of
@@ -250,7 +250,7 @@ export default function TermsPage() {
         <li>
           Our total aggregate liability arising out of or in connection with these terms is limited
           to the fees you paid us in the twelve months preceding the event giving rise to the claim.
-          Where you hold only a Free tier licence, and have therefore paid us nothing, that limit is
+          Where you hold only a Community tier licence, and have therefore paid us nothing, that limit is
           nil.
         </li>
       </ul>
@@ -261,7 +261,7 @@ export default function TermsPage() {
         for material breach that the other has not remedied within 30 days of written notice.
       </p>
       <p>
-        On termination, paid capabilities cease. Your Free tier licence and your access to your own
+        On termination, paid capabilities cease. Your Community tier licence and your access to your own
         records continue, because they are on your own infrastructure and we have no ability — and
         no wish — to take them away. Sections 4, 10, 11, 12 and 15 survive termination.
       </p>

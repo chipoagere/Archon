@@ -110,7 +110,7 @@ export const NETWORK_MINIMUM_USD = 75_000;
  * Donor grants run in three-year cycles. Selling only an annual term asks a
  * grant-funded laboratory to re-justify the line item twice inside one award,
  * and it is also what turns the single lab six months from assessment into a
- * one-year customer: they buy, they pass, they drop to Free. A term priced to
+ * one-year customer: they buy, they pass, they drop to Community. A term priced to
  * match the grant closes that better than any feature gate could.
  */
 export const TERM_YEARS = 3;
@@ -148,7 +148,7 @@ export interface Plan {
   /**
    * Notable things this plan does *not* include.
    *
-   * Only used on Free. A laboratory that discovers the boundary after adopting
+   * Only used on Community. A laboratory that discovers the boundary after adopting
    * the product feels misled even when nothing was hidden, so the two
    * capabilities most likely to be assumed free are named on the card.
    */

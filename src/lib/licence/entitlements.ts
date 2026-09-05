@@ -93,7 +93,7 @@ export const getEntitlements = cache(async function getEntitlements(
  *
  *   before `expiresAt`            → tier granted, normal
  *   within GRACE_PERIOD_DAYS      → tier still granted, `inGrace` set
- *   beyond that                   → Free, `expired` set
+ *   beyond that                   → Community, `expired` set
  *
  * **Pilot grants get no grace.** Grace exists to absorb the lag between a
  * renewal being agreed and the money arriving; a pilot has no invoice in

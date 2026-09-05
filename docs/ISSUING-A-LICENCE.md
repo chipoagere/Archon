@@ -99,7 +99,7 @@ renewal conversation in the meantime.
 
 ### What happens at expiry
 
-Nothing is lost. The laboratory drops to the **Free** tier: paid capabilities
+Nothing is lost. The laboratory drops to the **Community** tier: paid capabilities
 pause, and every record, audit entry and signature stays readable and
 exportable. Renewal reminders go automatically to the laboratory's owners and
 administrators at **60, 30 and 7 days** before expiry, and once after it lapses.
@@ -116,7 +116,7 @@ The command takes the short internal name; the customer sees the selling name.
 
 | You type | They see | Price |
 |---|---|---|
-| `--tier free` | Free | $0 |
+| `--tier free` | Community | $0 |
 | `--tier pro` | Professional | $3,000/lab/year, fixed |
 | `--tier max` | Accredited | from $12,000/lab/year |
 
@@ -207,7 +207,7 @@ The wording tells you the cause.
 | "Issued for a different organization" | Wrong org ID | Get the ID from their billing page again |
 | "This licence expired on…" | Term has run out | Issue a renewal |
 
-An expired or missing licence always degrades to **Free**. It never locks a
+An expired or missing licence always degrades to **Community**. It never locks a
 laboratory out of its own records — that is a product guarantee, not an
 accident, and it is in the terms.
 

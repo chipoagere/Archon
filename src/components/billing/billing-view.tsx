@@ -131,7 +131,7 @@ export function BillingView({
    *
    * Paynow's result callback can be delayed, or blocked entirely by a firewall
    * in front of a self-hosted deployment — in which case the customer is
-   * looking at a page that says Free immediately after paying. Polling on
+   * looking at a page that says Community immediately after paying. Polling on
    * return closes that window. Idempotent server-side, so it cannot double-grant.
    */
   React.useEffect(() => {
@@ -180,7 +180,7 @@ export function BillingView({
         return;
       }
       toast.success(`${result.tierLabel} unlocked for ${result.durationDays} days`, {
-        description: `Your pilot runs until ${result.expiresAt.slice(0, 10)}, then returns to Free.`,
+        description: `Your pilot runs until ${result.expiresAt.slice(0, 10)}, then returns to Community.`,
       });
       setPilotInput("");
       router.refresh();
@@ -214,7 +214,7 @@ export function BillingView({
         toast.error(result.error);
         return;
       }
-      toast.success("Licence removed. This laboratory is now on the Free tier.");
+      toast.success("Licence removed. This laboratory is now on the Community tier.");
       setConfirmRemove(false);
       router.refresh();
     } finally {
@@ -272,7 +272,7 @@ export function BillingView({
           <p className="text-sm font-medium">This licence could not be verified</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{verificationError}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            The laboratory is running on the Free tier meanwhile. Your records are unaffected.
+            The laboratory is running on the Community tier meanwhile. Your records are unaffected.
           </p>
         </Notice>
       )}
@@ -298,7 +298,7 @@ export function BillingView({
           <p className="mt-0.5 text-sm text-muted-foreground">
             We hold capabilities open for a short grace period so a renewal moving through
             procurement does not interrupt your work. Request a quotation below and we will invoice
-            you. After {fmt(entitlements.graceEndsAt)} the laboratory returns to Free &mdash; your
+            you. After {fmt(entitlements.graceEndsAt)} the laboratory returns to Community &mdash; your
             records, audit trail and signatures are unaffected either way.
           </p>
         </Notice>
@@ -352,7 +352,7 @@ export function BillingView({
             </dl>
           ) : (
             <p className="text-sm text-muted-foreground">
-              This laboratory is running the Free tier. The notebook, samples, protocols, inventory,
+              This laboratory is running the Community tier. The notebook, samples, protocols, inventory,
               audit trail and electronic signatures are all fully available and always will be.
             </p>
           )}
@@ -385,7 +385,7 @@ export function BillingView({
             </CardTitle>
             <CardDescription>
               Unlocks every capability for {pilot.durationDays} days, free. It expires on its own and
-              returns this laboratory to Free &mdash; nothing is lost and nothing auto-renews.
+              returns this laboratory to Community &mdash; nothing is lost and nothing auto-renews.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -619,7 +619,7 @@ export function BillingView({
       )}
 
       <p className="text-xs leading-relaxed text-muted-foreground">
-        An expired or removed licence returns this laboratory to the Free tier. It never removes
+        An expired or removed licence returns this laboratory to the Community tier. It never removes
         access to your records: every entry, sample, protocol, dataset, audit entry and signature
         stays readable and exportable, indefinitely. See our{" "}
         <Link href="/legal/terms" className="underline underline-offset-4">
@@ -633,7 +633,7 @@ export function BillingView({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this licence?</AlertDialogTitle>
             <AlertDialogDescription>
-              This laboratory will return to the Free tier and compliance features will be paused. No
+              This laboratory will return to the Community tier and compliance features will be paused. No
               records, audit entries or signatures are deleted, and you can re-activate the same key
               at any time before it expires.
             </AlertDialogDescription>

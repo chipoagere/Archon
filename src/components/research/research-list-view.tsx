@@ -62,7 +62,11 @@ interface Capacity {
   tier: "free" | "pro" | "max";
 }
 
-const TIER_LABELS: Record<string, string> = { free: "Free", pro: "Pro", max: "Max" };
+const TIER_LABELS: Record<string, string> = {
+  free: "Community",
+  pro: "Professional",
+  max: "Accredited",
+};
 
 function relativeTime(value: Date | string | null): string {
   if (!value) return "";

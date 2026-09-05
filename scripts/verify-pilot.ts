@@ -327,11 +327,11 @@ async function main() {
   // to the map, because moving a capability between tiers is a one-line change
   // that silently gives away — or silently withdraws — a whole feature.
   check(
-    "Free grants no compliance/accreditation",
+    "Community grants no compliance/accreditation",
     !TIER_FEATURES.free.includes(FEATURES.ACCREDITATION),
   );
   check(
-    "Free grants no real-time monitoring",
+    "Community grants no real-time monitoring",
     !TIER_FEATURES.free.includes(FEATURES.MONITORING),
   );
   check(
@@ -551,7 +551,7 @@ async function main() {
     expiredVerified.valid,
   );
   check(
-    "its expiry is in the past, so entitlements fall back to Free",
+    "its expiry is in the past, so entitlements fall back to Community",
     expiredVerified.valid && expiredVerified.payload.exp * 1000 < Date.now(),
   );
 

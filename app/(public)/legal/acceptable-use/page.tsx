@@ -124,7 +124,7 @@ export default function AcceptableUsePage() {
         <p>
           <strong>We will not disable your deployment or take away your records.</strong> We have no
           remote kill switch and will not build one. A revoked licence returns the laboratory to the
-          Free tier; the records stay where they are, fully readable, on your server.
+          Community tier; the records stay where they are, fully readable, on your server.
         </p>
       </LegalCallout>
 

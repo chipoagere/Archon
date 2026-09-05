@@ -408,7 +408,7 @@ export function licenceRenewalEmailHtml(opts: {
   const lede = inGrace
     ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>. Everything is still working: we hold capabilities open for a short grace period, which ends on <strong>${graceDate}</strong> — ${graceDays} day${graceDays === 1 ? "" : "s"} from now.`
     : lapsed
-      ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>, and the grace period has now ended. The laboratory is running on the Free tier.`
+      ? `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expired on <strong>${expiry}</strong>, and the grace period has now ended. The laboratory is running on the Community tier.`
       : `The <strong>${tierLabel}</strong> licence for <strong>${orgName}</strong> expires on <strong>${expiry}</strong> — ${days} day${days === 1 ? "" : "s"} from now.`;
 
   const paused = lapsed ? "are paused" : "will pause";
@@ -489,7 +489,7 @@ export function licenceRenewalEmailHtml(opts: {
     inGrace
       ? `The ${tierLabel} licence for ${orgName} expired on ${expiry}. Everything still works until ${graceDate} — ${graceDays} day${graceDays === 1 ? "" : "s"} of grace remaining.`
       : lapsed
-        ? `The ${tierLabel} licence for ${orgName} expired on ${expiry} and the grace period has ended. The laboratory is on the Free tier.`
+        ? `The ${tierLabel} licence for ${orgName} expired on ${expiry} and the grace period has ended. The laboratory is on the Community tier.`
         : `The ${tierLabel} licence for ${orgName} expires on ${expiry} — ${days} day${days === 1 ? "" : "s"} from now.`,
     ``,
     `YOUR RECORDS ARE NOT AFFECTED. Every notebook entry, sample, protocol, dataset,`,
