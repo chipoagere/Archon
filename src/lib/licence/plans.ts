@@ -50,7 +50,7 @@
  *
  * Professional is the plan that should stop being sold that way. Its price is
  * `fixed` and published precisely so it can be bought without a conversation;
- * at $15,000 a founder-led quotation cycle costs more than the deal is worth.
+ * at $3,000 a founder-led quotation cycle costs more than the deal is worth.
  * It stays `selfServe: false` only until there is a legal entity a processor
  * will accept. The payment adapters in `src/lib/payments/` are untouched and
  * still work; turning self-serve on is flipping this flag, and the checkout
@@ -72,13 +72,13 @@ export type PlanId = Tier | "network";
 export type PriceKind = "free" | "fixed" | "floor";
 
 /** Professional, per laboratory per year. The lower bound of every Network band. */
-export const PRO_ANNUAL_USD = 9_000;
+export const PRO_ANNUAL_USD = 3_000;
 
 /** Accredited, per laboratory per year. The upper bound of every Network band. */
-export const MAX_ANNUAL_USD = 18_000;
+export const MAX_ANNUAL_USD = 12_000;
 
 /** Network sells only above this many sites. Below it, the tiers apply per laboratory. */
-export const NETWORK_MINIMUM_SITES = 5;
+export const NETWORK_MINIMUM_SITES = 8;
 
 /**
  * The smallest Network contract, whatever the rate card computes.
@@ -86,23 +86,23 @@ export const NETWORK_MINIMUM_SITES = 5;
  * Published, unlike the card itself. It is a floor a small buyer bounces off
  * rather than a rate a large buyer multiplies, which is the whole asymmetry:
  * a three-laboratory group asking to be reclassified as a network is quoted
- * $60,000 against $27,000 for three Professional licences, so reclassifying
+ * $75,000 against $9,000 for three Professional licences, so reclassifying
  * upward still costs more for very small groups. (At exactly one site short
- * of the minimum — 4 sites — this no longer holds against Accredited: $60,000
- * is less than 4 × $18,000. Accepted rather than fixed, because Network is
- * never actually sold below `NETWORK_MINIMUM_SITES`; that floor is enforced
- * in the order form, not by this arithmetic. See the ladder test file.)
+ * of the minimum — 7 sites — this no longer holds against Accredited: $75,000
+ * is less than 7 × $12,000 ($84,000). Accepted rather than fixed, because
+ * Network is never actually sold below `NETWORK_MINIMUM_SITES`; that floor is
+ * enforced in the order form, not by this arithmetic. See the ladder test file.)
  *
  * It is set to exactly what the rate card charges at `NETWORK_MINIMUM_SITES`,
  * which is the point of the number. Setting it *above* the card meant the
  * published floor and the first real quotation disagreed, which is a smaller
  * version of the page-contradicts-the-model failure this repricing exists to
- * fix. It also made a five-site network cost exactly what five Accredited
- * licences cost, so the volume discount only began at the sixth site and
- * Network was pointless at its own minimum. `network-rate-card.ts` asserts
- * the two stay equal.
+ * fix. Unlike the previous rate card, the per-site rate here sits below
+ * Accredited rather than exactly at it, so the volume discount is already real
+ * at the advertised minimum instead of only starting the site after it.
+ * `network-rate-card.ts` asserts the floor equals the card at the minimum.
  */
-export const NETWORK_MINIMUM_USD = 60_000;
+export const NETWORK_MINIMUM_USD = 75_000;
 
 /**
  * A multi-year term, priced in the unit the buyers are funded in.
@@ -210,7 +210,7 @@ export const PLANS: readonly Plan[] = [
     id: "pro",
     name: TIER_LABELS.pro,
     tier: "pro",
-    price: "$9,000",
+    price: "$3,000",
     cadence: "per laboratory / year",
     priceKind: "fixed",
     annualUsdCents: PRO_ANNUAL_USD * 100,
@@ -256,7 +256,7 @@ export const PLANS: readonly Plan[] = [
     selfServe: false,
     featured: false,
     notes: [
-      "Twice Professional, for a different obligation: your records versus your system.",
+      "Four times Professional, for a different obligation: your records versus your system.",
       `Three-year term available at ${TERM_MULTIPLIER}× the annual price, to fit a grant cycle.`,
     ],
   },

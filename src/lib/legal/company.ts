@@ -72,7 +72,7 @@ export const COMPANY = {
    * one that somebody reads. Split them when there is a person behind each.
    *
    * Replace with addresses on Quorin's own domain when there is one: an invoice
-   * for $9,000 from a free-mail address is a harder sell to a procurement
+   * for $3,000 from a free-mail address is a harder sell to a procurement
    * officer than the same invoice from a company domain.
    */
   email: {

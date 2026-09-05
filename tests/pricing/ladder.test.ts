@@ -148,9 +148,9 @@ describe("no buyer can reclassify itself to pay less for more", () => {
     // more, not less, for very small groups — reclassifying upward is the
     // only stable direction there.
     //
-    // At the 2026-08-25 flat $12,000/site rate, the $60,000 minimum no longer
-    // beats Accredited one site short of the minimum: 4 sites of Network would
-    // be $60,000 against $72,000 for 4 Accredited licences. That is accepted
+    // At the 2026-09-05 flat $9,375/site rate, the $75,000 minimum no longer
+    // beats Accredited one site short of the minimum: 7 sites of Network would
+    // be $75,000 against $84,000 for 7 Accredited licences. That is accepted
     // rather than fixed, because Network is never actually sold below
     // NETWORK_MINIMUM_SITES — that floor is enforced in the order form, not by
     // this arithmetic — so the exposure is to an illustrative quote, not a
@@ -167,11 +167,11 @@ describe("no buyer can reclassify itself to pay less for more", () => {
 
   it("prices the reference-network deal inside the penetrative-rate band", () => {
     // The deal the repricing was calibrated against: 59 sites. At the flat
-    // $12,000/site rate (2026-08-25) this comes to $708,000. Anything outside
+    // $9,375/site rate (2026-09-05) this comes to $553,125. Anything outside
     // this range means a band was edited without the model being revisited.
     const quote = quoteNetwork(59);
-    expect(quote.licenceUsd).toBeGreaterThan(700_000);
-    expect(quote.licenceUsd).toBeLessThan(900_000);
+    expect(quote.licenceUsd).toBeGreaterThan(500_000);
+    expect(quote.licenceUsd).toBeLessThan(600_000);
     expect(quote.blendedPerSiteUsd).toBeGreaterThan(PRO_ANNUAL_USD);
     expect(quote.blendedPerSiteUsd).toBeLessThan(MAX_ANNUAL_USD);
   });

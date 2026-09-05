@@ -59,13 +59,13 @@ import {
  * Per-site price, in whole US dollars per site per year.
  *
  * Flat, not graduated (since the 2026-08-25 repricing): every site costs the
- * same $12,000/year regardless of network size, rather than declining in
- * bands as it did before. Still expressed as a one-row band table rather than
- * a bare constant, so `quoteNetwork` and the invariant checks below don't
- * need a second code path if banding ever comes back.
+ * same rate regardless of network size, rather than declining in bands as it
+ * did before. Still expressed as a one-row band table rather than a bare
+ * constant, so `quoteNetwork` and the invariant checks below don't need a
+ * second code path if banding ever comes back.
  */
 export const NETWORK_BANDS: readonly { readonly upTo: number; readonly perSiteUsd: number }[] = [
-  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 12_000 },
+  { upTo: Number.POSITIVE_INFINITY, perSiteUsd: 9_375 },
 ] as const;
 
 export interface NetworkQuoteLine {
