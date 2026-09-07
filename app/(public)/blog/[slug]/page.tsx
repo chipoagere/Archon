@@ -5,6 +5,9 @@ import { BlogPost } from "../blog-shell";
 import SelfHostedIsARequirementNotAPreference from "../posts/self-hosted-is-a-requirement-not-a-preference";
 import WhatMakesAnAuditTrailTamperEvident from "../posts/what-makes-an-audit-trail-tamper-evident";
 import WhyElabftwIsFreeIsTheWrongQuestion from "../posts/why-elabftw-is-free-is-the-wrong-question";
+import DataSovereigntyAcrossTheResearchIndustry from "../posts/data-sovereignty-across-the-research-industry";
+import SampleCollectionWorkflowsImportsAndDatasets from "../posts/sample-collection-workflows-imports-and-datasets";
+import IndustryGrowthRaisesTheComplianceBar from "../posts/industry-growth-raises-the-compliance-bar";
 
 /**
  * One entry per file in `posts/`. Static imports (rather than a fully dynamic
@@ -14,6 +17,9 @@ const POST_COMPONENTS: Record<string, React.ComponentType> = {
   "self-hosted-is-a-requirement-not-a-preference": SelfHostedIsARequirementNotAPreference,
   "what-makes-an-audit-trail-tamper-evident": WhatMakesAnAuditTrailTamperEvident,
   "why-elabftw-is-free-is-the-wrong-question": WhyElabftwIsFreeIsTheWrongQuestion,
+  "data-sovereignty-across-the-research-industry": DataSovereigntyAcrossTheResearchIndustry,
+  "sample-collection-workflows-imports-and-datasets": SampleCollectionWorkflowsImportsAndDatasets,
+  "industry-growth-raises-the-compliance-bar": IndustryGrowthRaisesTheComplianceBar,
 };
 
 export async function generateStaticParams() {

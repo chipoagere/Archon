@@ -47,6 +47,30 @@ export const BLOG_POSTS: readonly BlogPostMeta[] = [
     date: "2026-09-05",
     tags: ["Buying guide", "Pricing"],
   },
+  {
+    slug: "data-sovereignty-across-the-research-industry",
+    title: "Data sovereignty is becoming the industry's default constraint",
+    description:
+      "Data residency isn't a niche compliance concern anymore — it's the backdrop every lab, funder and regulator across the industry is now building around.",
+    date: "2026-09-07",
+    tags: ["Data sovereignty", "Industry trends"],
+  },
+  {
+    slug: "sample-collection-workflows-imports-and-datasets",
+    title: "From sample intake to exportable dataset: how the pipeline works",
+    description:
+      "A walk through what actually happens between logging a sample and handing an assessor a dataset — workflows, bulk import, file attachments, and generated extracts.",
+    date: "2026-09-07",
+    tags: ["Product", "Samples"],
+  },
+  {
+    slug: "industry-growth-raises-the-compliance-bar",
+    title: "A growing lab market doesn't lower the bar — it raises it",
+    description:
+      "More laboratories chasing accreditation doesn't make accreditation easier to get. It's exactly why boards and funders keep tightening what counts as evidence.",
+    date: "2026-09-07",
+    tags: ["Industry trends", "Accreditation"],
+  },
 ] as const;
 
 export function getPostMeta(slug: string): BlogPostMeta | undefined {
