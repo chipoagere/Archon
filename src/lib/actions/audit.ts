@@ -9,6 +9,7 @@ import { desc, eq, and, gte, lte, inArray, type SQL } from "drizzle-orm";
 import { getMember } from "../db/queries/members";
 import { getOrganizationBySlug } from "../db/queries/organizations";
 import { appendAuditEntry, verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
+import { toCsv } from "@/src/lib/csv";
 
 export type AuditAction =
   | "CREATE" | "UPDATE" | "DELETE" | "VIEW" | "DOWNLOAD" | "LOGIN" | "LOGOUT"
@@ -43,7 +44,9 @@ export type AuditAction =
   | "LOG_CALIBRATION" | "UPDATE_CALIBRATION_SCHEDULE"
   | "GENERATE_EVIDENCE_PACK" | "VERIFY_AUDIT_CHAIN"
   | "RUN_COMPLIANCE_SWEEP" | "ADOPT_FRAMEWORK" | "DROP_FRAMEWORK"
-  | "CONNECTOR_WRITE";
+  | "CONNECTOR_WRITE"
+  // Staff attendance
+  | "CLOCK_IN" | "CLOCK_OUT" | "CREATE_TIME_ENTRY" | "UPDATE_TIME_ENTRY" | "DELETE_TIME_ENTRY";
 
 export type AuditResourceType =
   | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
@@ -59,7 +62,8 @@ export type AuditResourceType =
   | "MEMBER" | "INVITATION" | "API_KEY" | "WEBHOOK"
   | "SIGNATURE" | "NONCONFORMITY" | "CAPA_ACTION"
   | "COMPETENCY" | "CALIBRATION" | "EVIDENCE_PACK"
-  | "COMPLIANCE_SCAN";
+  | "COMPLIANCE_SCAN"
+  | "TIME_ENTRY";
 
 /**
  * Maps an audit resource type to the ownership chain used to resolve which
@@ -254,12 +258,6 @@ export async function verifyAuditChainAction(
 // ──────────────────────────────────────────────────────────────────────────────
 // Exports
 // ──────────────────────────────────────────────────────────────────────────────
-
-function toCsv(headerRow: string[], rows: (string | number | null)[][]): string {
-  const escape = (cell: string | number | null) =>
-    `"${(cell ?? "").toString().replace(/"/g, '""')}"`;
-  return [headerRow.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))].join("\r\n");
-}
 
 const INVENTORY_RESOURCE_TYPES = ["SUPPLIER", "STOCK_ITEM", "EQUIPMENT"] as const;
 

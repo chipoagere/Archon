@@ -28,6 +28,7 @@ import {
   orgIntegration,
   storageUnit,
   specimenLocation,
+  timeEntry,
 } from "../lib/db/schema";
 import type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepField, StepExecutionData, SopStep, SopStepCompletion, FrameworkRequirement } from "../lib/db/schema";
 
@@ -187,6 +188,13 @@ export type SupplierWithCreator = Supplier & { creator: User | null };
 export type StockItemWithSupplier = StockItem & { supplier: Supplier | null; creator: User | null; transactions: StockTransaction[] };
 export type EquipmentWithRecords = Equipment & { creator: User | null; maintenanceRecords: MaintenanceRecord[] };
 export type DataSetWithUploader = DataSet & { uploader: User; project: Project | null };
+
+// Time Entry (staff attendance)
+export type TimeEntry = InferSelectModel<typeof timeEntry>;
+export type NewTimeEntry = InferInsertModel<typeof timeEntry>;
+export type TimeEntryWithUser = TimeEntry & {
+  user: Pick<User, "id" | "name" | "email" | "image">;
+};
 
 // =========================================
 // Extended Types (Sample Pipeline)

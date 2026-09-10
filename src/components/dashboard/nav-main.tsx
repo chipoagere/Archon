@@ -23,6 +23,7 @@ import {
   IconSchool,
   IconRuler,
   IconLock,
+  IconClock,
 } from "@tabler/icons-react";
 import {
   SidebarGroup,
@@ -111,6 +112,18 @@ export function NavMain() {
             icon={IconLayoutDashboard}
             label="Dashboard"
             isActive={pathname === `/${slug}`}
+          />
+        </SidebarMenu>
+      </SidebarGroup>
+
+      {/* Attendance — every lab-wide member's own clock, not just admins'. */}
+      <SidebarGroup>
+        <SidebarMenu>
+          <NavItem
+            href={`/${slug}/attendance`}
+            icon={IconClock}
+            label="Attendance"
+            isActive={!!pathname?.includes("/attendance")}
           />
         </SidebarMenu>
       </SidebarGroup>

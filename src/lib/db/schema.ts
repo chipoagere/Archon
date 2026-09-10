@@ -3280,6 +3280,70 @@ export const onboardingProgressRelations = relations(onboardingProgress, ({ one 
   }),
 }));
 
+// =========================================
+// Staff Attendance
+// =========================================
+
+/**
+ * One staff clock-in for one working day.
+ *
+ * `clockOutAt` null means the person is currently on the clock. Only one such
+ * open row per person is meaningful, but that is enforced where the entry is
+ * created — a schema-level partial unique index would need raw SQL this
+ * codebase's migration flow does not otherwise use — rather than here.
+ *
+ * `durationMinutes` is filled in at clock-out and never recomputed afterwards,
+ * so a correction to how "minutes worked" is derived later does not silently
+ * rewrite every past timesheet.
+ */
+export const timeEntry = pgTable(
+  "time_entry",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+
+    clockInAt: timestamp("clock_in_at").notNull(),
+    clockOutAt: timestamp("clock_out_at"),
+    durationMinutes: integer("duration_minutes"),
+
+    clockInNote: text("clock_in_note"),
+    clockOutNote: text("clock_out_note"),
+
+    /** Set when an owner/admin corrected this entry rather than the person who logged it. */
+    editedBy: text("edited_by").references(() => user.id),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("timeEntry_organizationId_idx").on(table.organizationId),
+    index("timeEntry_userId_idx").on(table.userId),
+    index("timeEntry_clockInAt_idx").on(table.clockInAt),
+  ],
+);
+
+export const timeEntryRelations = relations(timeEntry, ({ one }) => ({
+  organization: one(organization, {
+    fields: [timeEntry.organizationId],
+    references: [organization.id],
+  }),
+  user: one(user, {
+    fields: [timeEntry.userId],
+    references: [user.id],
+    relationName: "timeEntry_user",
+  }),
+  editor: one(user, {
+    fields: [timeEntry.editedBy],
+    references: [user.id],
+    relationName: "timeEntry_editor",
+  }),
+}));
+
 /**
  * Files, when there is nowhere else to put them.
  *
