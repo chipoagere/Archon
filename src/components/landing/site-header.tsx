@@ -28,6 +28,7 @@ export function LandingHeader() {
           <HeaderLink href="#accreditation">Accreditation</HeaderLink>
           <HeaderLink href="#sovereignty">Self-hosting</HeaderLink>
           <HeaderLink href="/pricing">Pricing</HeaderLink>
+          <HeaderLink href="/docs">Docs</HeaderLink>
         </nav>
 
         <div className="ml-auto flex items-center gap-2 lg:ml-0">

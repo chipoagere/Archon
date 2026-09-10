@@ -4,6 +4,10 @@ export const DOCS_NAV = [
     items: [{ href: "/docs", label: "Getting started" }],
   },
   {
+    title: "Deployment",
+    items: [{ href: "/docs/deployment", label: "Deploying Archon" }],
+  },
+  {
     title: "Using Archon",
     items: [{ href: "/docs/guide", label: "The lab workflow" }],
   },

@@ -40,6 +40,7 @@ export function LandingFooter() {
               <FooterLink href="/pricing">Pricing</FooterLink>
               <FooterLink href="#integrity">Audit integrity</FooterLink>
               <FooterLink href="#accreditation">Accreditation readiness</FooterLink>
+              <FooterLink href="/docs">Documentation</FooterLink>
               <FooterLink href="/signup">Create a laboratory</FooterLink>
               <FooterLink href="/login">Sign in</FooterLink>
             </ul>
