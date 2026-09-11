@@ -104,9 +104,19 @@ export async function acceptInvitationAction(invitationId: string) {
     if (invite.status !== "pending") return { error: `Invitation is ${invite.status}` };
     if (new Date() > invite.expiresAt) return { error: "Invitation has expired" };
 
-    // Check the invite is for this user's email
+    // Check the invite is for this user's email. Matching the string alone is
+    // not enough while sign-up does not require verification: anyone could
+    // register with someone else's address and accept an invitation meant for
+    // them. Require the address to actually be confirmed for this one path,
+    // rather than blocking sign-in globally for every unverified account.
     if (invite.email.toLowerCase() !== session.user.email.toLowerCase()) {
       return { error: `This invitation was sent to ${invite.email}` };
+    }
+    if (!session.user.emailVerified) {
+      return {
+        error:
+          "Verify your email address before accepting this invitation. Check your inbox for the verification link.",
+      };
     }
 
     await acceptInvitationQuery(invitationId, session.user.id, session.user.email);

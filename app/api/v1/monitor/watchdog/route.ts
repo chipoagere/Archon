@@ -24,14 +24,11 @@ import { env } from "@/src/lib/env";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  // Unauthenticated invocation is harmless in itself — it writes alerts only
-  // for devices that really are silent — but leaving it open would let anyone
-  // enumerate timing. A shared secret is required when one is configured.
-  if (env.WATCHDOG_SECRET) {
-    const header = req.headers.get("authorization");
-    if (header !== `Bearer ${env.WATCHDOG_SECRET}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  // Fail closed rather than open. An unset secret must refuse the request, not
+  // silently run the sweep for anyone who asks — this also returns per-device
+  // and per-organization detail in its response, not merely a side effect.
+  if (!env.WATCHDOG_SECRET || req.headers.get("authorization") !== `Bearer ${env.WATCHDOG_SECRET}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {

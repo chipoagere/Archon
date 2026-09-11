@@ -36,6 +36,8 @@ import {
   storageUnit,
   monitorEnvironment,
   workflow,
+  sopCompletion,
+  specimenLocation,
   memberPermissions,
   researchMember,
   type MemberPermissionSet,
@@ -422,13 +424,15 @@ export type ResourceKind =
   | "protocolTemplate"
   | "protocolExecution"
   | "sop"
+  | "sopCompletion"
   | "dataset"
   | "equipment"
   | "stockItem"
   | "supplier"
   | "storageUnit"
   | "monitorEnvironment"
-  | "workflow";
+  | "workflow"
+  | "specimenLocation";
 
 /**
  * Where a resource sits: which laboratory owns it, and which research it is
@@ -535,6 +539,27 @@ export async function resolveResourceScope(
         .where(eq(protocolExecution.id, id))
         .limit(1);
       return filed(r);
+    }
+
+    case "specimenLocation": {
+      const [r] = await db
+        .select({ orgId: project.organizationId, researchId: project.id })
+        .from(specimenLocation)
+        .innerJoin(sample, eq(specimenLocation.sampleId, sample.id))
+        .innerJoin(project, eq(sample.projectId, project.id))
+        .where(eq(specimenLocation.id, id))
+        .limit(1);
+      return filed(r);
+    }
+
+    case "sopCompletion": {
+      const [r] = await db
+        .select({ orgId: sop.organizationId })
+        .from(sopCompletion)
+        .innerJoin(sop, eq(sopCompletion.sopId, sop.id))
+        .where(eq(sopCompletion.id, id))
+        .limit(1);
+      return labWide(r);
     }
 
     // Resources that belong to the laboratory rather than to one research.

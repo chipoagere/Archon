@@ -12,7 +12,7 @@ import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getSession } from "@/src/lib/auth/get-session";
 import { logAuditEvent } from "./audit";
 import type { MonitorParameter } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceAccess, checkEntitlement } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 
 // ─── Create Environment ───────────────────────────────────────────────────────
@@ -86,8 +86,8 @@ export async function updateEnvironmentAction(
   const gate = await requireMonitoring(orgSlug);
   if (gate.error) return { error: gate.error };
 
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" };
+  const access = await tryResourceAccess("monitorEnvironment", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const updated = await updateMonitorEnvironment(id, data);
@@ -149,8 +149,8 @@ export async function logReadingAction(
   const gate = await requireMonitoring(orgSlug);
   if (gate.error) return { error: gate.error };
 
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" };
+  const access = await tryResourceAccess("monitorEnvironment", environmentId, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const results = [];

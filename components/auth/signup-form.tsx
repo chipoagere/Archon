@@ -159,10 +159,17 @@ export function SignupForm() {
                   <FormLabel>
                     I accept the{" "}
                     <Link
-                      href="/terms"
+                      href="/legal/terms"
                       className="text-primary hover:underline"
                     >
                       terms and conditions
+                    </Link>{" "}
+                    and{" "}
+                    <Link
+                      href="/legal/privacy"
+                      className="text-primary hover:underline"
+                    >
+                      privacy policy
                     </Link>
                   </FormLabel>
                   <FormMessage />

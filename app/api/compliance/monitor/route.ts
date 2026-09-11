@@ -21,10 +21,12 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
-  if (env.WATCHDOG_SECRET) {
-    if (req.headers.get("authorization") !== `Bearer ${env.WATCHDOG_SECRET}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  // Fail closed. Unlike the offline watchdog, a successful call here returns
+  // every organization's compliance score and drift in the response body —
+  // real cross-tenant data, not just a harmless alert write. An unset secret
+  // must refuse the request, not silently accept every caller.
+  if (!env.WATCHDOG_SECRET || req.headers.get("authorization") !== `Bearer ${env.WATCHDOG_SECRET}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const startedAt = Date.now();

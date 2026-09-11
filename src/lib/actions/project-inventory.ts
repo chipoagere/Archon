@@ -11,6 +11,8 @@ import {
   getInventoryForOrg,
 } from "@/src/lib/db/queries/project-inventory";
 import { getStockItemById, updateStockItem, createStockTransaction } from "@/src/lib/db/queries/stockroom";
+import { tryResourceAccess, resolveResourceOrg } from "@/src/lib/auth/access";
+import { getMember } from "@/src/lib/db/queries/members";
 import { logAuditEvent } from "./audit";
 
 function computeStatus(quantity: number, min: number): "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" {
@@ -28,6 +30,11 @@ export async function logStockUsageAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  if (!projectAccess.ok) return { error: projectAccess.error };
+  const stockAccess = await tryResourceAccess("stockItem", stockItemId, orgSlug);
+  if (!stockAccess.ok) return { error: stockAccess.error };
 
   try {
     const item = await getStockItemById(stockItemId);
@@ -87,6 +94,11 @@ export async function assignEquipmentAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  if (!projectAccess.ok) return { error: projectAccess.error };
+  const equipmentAccess = await tryResourceAccess("equipment", equipmentId, orgSlug);
+  if (!equipmentAccess.ok) return { error: equipmentAccess.error };
+
   try {
     const usage = await logEquipmentUsage({
       id: crypto.randomUUID(),
@@ -115,6 +127,9 @@ export async function endEquipmentUsageAction(id: string, orgSlug: string, proje
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  if (!projectAccess.ok) return { error: projectAccess.error };
+
   try {
     const updated = await endEquipmentUsage(id);
 
@@ -136,6 +151,12 @@ export async function endEquipmentUsageAction(id: string, orgSlug: string, proje
 export async function getProjectResourcesAction(projectId: string, orgId: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const member = await getMember(orgId, session.user.id);
+  if (!member) return { error: "Not a member of this organization" };
+
+  const projectScope = await resolveResourceOrg("project", projectId);
+  if (projectScope !== orgId) return { error: "Project not found" };
 
   try {
     const [stock, equipmentUsage, inventory] = await Promise.all([

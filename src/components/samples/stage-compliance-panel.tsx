@@ -131,6 +131,7 @@ export function StageCompliancePanel({
       stepData: newStepData,
       status: allChecked ? "completed" : "pending",
       completedAt: allChecked ? new Date() : null,
+      orgSlug,
     });
 
     setSavingStep(null);

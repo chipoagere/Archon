@@ -5,7 +5,7 @@ import { toNextJsHandler } from "better-auth/next-js";
 import * as schema from "../db/schema";
 import { db } from "../db";
 import { env } from "../env";
-import { sendEmail, passwordResetEmailHtml } from "../email/mailer";
+import { sendEmail, passwordResetEmailHtml, verificationEmailHtml } from "../email/mailer";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -52,6 +52,41 @@ export const auth = betterAuth({
     },
   },
 
+  /**
+   * Email address confirmation.
+   *
+   * `requireEmailVerification` on `emailAndPassword` stays false: flipping it
+   * would immediately block sign-in for every account created before this was
+   * wired up, with no warning. Turn it on once existing users have had a
+   * chance to verify.
+   */
+  emailVerification: {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    expiresIn: 60 * 60, // 1 hour
+
+    sendVerificationEmail: async ({ user, url }) => {
+      const { html, text } = verificationEmailHtml({
+        userName: user.name,
+        verifyUrl: url,
+        expiresInMinutes: 60,
+      });
+
+      const result = await sendEmail({
+        to: user.email,
+        subject: "Verify your Archon email",
+        html,
+        text,
+      });
+
+      if (!result.ok) {
+        throw new Error(
+          "Could not send the verification email. Contact your administrator.",
+        );
+      }
+    },
+  },
+
   // No social providers. Archon deployments authenticate against the lab's own
   // credential store — an external identity provider is a data-sovereignty and
   // audit-trail dependency regulated labs cannot accept.
@@ -89,6 +124,7 @@ export const auth = betterAuth({
       "/sign-up/email": { window: 300, max: 5 },
       "/forget-password": { window: 300, max: 3 },
       "/reset-password": { window: 300, max: 5 },
+      "/send-verification-email": { window: 300, max: 3 },
     },
   },
 

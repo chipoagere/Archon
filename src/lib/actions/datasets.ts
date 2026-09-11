@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createDataSet, deleteDataSet, getDataSetById } from "@/src/lib/db/queries/datasets";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createDataSetAction(data: {
@@ -22,6 +23,19 @@ export async function createDataSetAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
+  if (data.projectId) {
+    const projectAccess = await tryResourceAccess("project", data.projectId, data.orgSlug);
+    if (!projectAccess.ok) return { error: projectAccess.error };
+  }
+
   try {
     const id = crypto.randomUUID();
     const created = await createDataSet({
@@ -36,7 +50,7 @@ export async function createDataSetAction(data: {
       category: data.category,
       tags: data.tags ?? [],
       projectId: data.projectId,
-      organizationId: data.organizationId,
+      organizationId: access.ctx.organizationId,
       uploadedBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -59,6 +73,9 @@ export async function createDataSetAction(data: {
 export async function deleteDataSetAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("dataset", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await deleteDataSet(id);

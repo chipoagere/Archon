@@ -8,6 +8,7 @@ import {
   getSupplierById,
 } from "@/src/lib/db/queries/suppliers";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createSupplierAction(data: {
@@ -25,6 +26,14 @@ export async function createSupplierAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
   try {
     const id = crypto.randomUUID();
     const created = await createSupplier({
@@ -37,7 +46,7 @@ export async function createSupplierAction(data: {
       address: data.address,
       category: data.category,
       notes: data.notes,
-      organizationId: data.organizationId,
+      organizationId: access.ctx.organizationId,
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -74,6 +83,9 @@ export async function updateSupplierAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("supplier", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     const updated = await updateSupplier(id, {
       name: data.name,
@@ -103,6 +115,9 @@ export async function updateSupplierAction(
 export async function deleteSupplierAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("supplier", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const supplier = await getSupplierById(id);

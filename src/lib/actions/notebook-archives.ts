@@ -88,6 +88,9 @@ export async function archiveNotebookAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("notebook", id, orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     const [nb] = await db.select().from(notebook).where(eq(notebook.id, id)).limit(1);
     if (!nb) return { error: "Notebook not found" };
@@ -151,6 +154,9 @@ export async function deleteArchivedNotebookAction(id: string, orgSlug: string) 
 export async function restoreNotebookAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("notebook", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await db.update(notebook).set({

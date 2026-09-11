@@ -8,6 +8,7 @@ import {
 } from "@/src/lib/db/queries/protocol-templates";
 import { createProtocolTemplateSchema } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import type { ProtocolStep } from "@/src/lib/db/schema";
 
@@ -23,11 +24,19 @@ export async function createProtocolTemplateAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
   const validated = createProtocolTemplateSchema.safeParse({
     name: data.name,
     description: data.description,
     category: data.category,
-    organizationId: data.organizationId,
+    organizationId: access.ctx.organizationId,
     steps: data.steps,
     isGlobal: data.isGlobal,
   });
@@ -80,6 +89,9 @@ export async function updateProtocolTemplateAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("protocolTemplate", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     await updateTemplateQuery(id, {
       name: data.name,
@@ -110,6 +122,9 @@ export async function deleteProtocolTemplateAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("protocolTemplate", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await deleteTemplateQuery(id);

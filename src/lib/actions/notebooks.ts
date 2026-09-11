@@ -11,7 +11,7 @@ import { createNotebookSchema } from "@/src/lib/validations/notebook";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getMember } from "@/src/lib/db/queries/members";
-import { tryResourceAccess } from "@/src/lib/auth/access";
+import { tryResourceAccess, tryResearchAccess } from "@/src/lib/auth/access";
 import { signRecordAction } from "./signatures";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
@@ -57,6 +57,20 @@ export async function createNotebookAction(data: {
   const session = await getSession();
   if (!session) {
     return { error: "Unauthorized" };
+  }
+
+  const research = await tryResearchAccess(data.orgSlug, data.projectId);
+  if (!research.ok) return { error: research.error };
+  if (research.ctx.isArchived) {
+    return { error: `"${research.ctx.researchName}" is archived. Reopen it to record new work.` };
+  }
+  if (!research.ctx.canContribute) {
+    return { error: "You have read-only access to this research." };
+  }
+
+  if (data.parentId) {
+    const parentAccess = await tryResourceAccess("notebook", data.parentId, data.orgSlug);
+    if (!parentAccess.ok) return { error: parentAccess.error };
   }
 
   const validated = createNotebookSchema.safeParse({
@@ -292,8 +306,13 @@ export async function finalizeNotebookAction(data: {
 }
 
 export async function moveNotebookAction(id: string, parentId: string | null, orgSlug: string) {
-  const session = await getSession();
-  if (!session) return { error: "Unauthorized" };
+  const guard = await requireNotebookWriteAccess(id, orgSlug);
+  if ("error" in guard) return { error: guard.error };
+
+  if (parentId) {
+    const parentAccess = await tryResourceAccess("notebook", parentId, orgSlug);
+    if (!parentAccess.ok) return { error: parentAccess.error };
+  }
 
   try {
     if (parentId) {
@@ -320,10 +339,8 @@ export async function moveNotebookAction(id: string, parentId: string | null, or
 }
 
 export async function deleteNotebookAction(id: string, orgSlug: string) {
-  const session = await getSession();
-  if (!session) {
-    return { error: "Unauthorized" };
-  }
+  const guard = await requireNotebookWriteAccess(id, orgSlug);
+  if ("error" in guard) return { error: guard.error };
 
   try {
     await deleteNotebookQuery(id);
@@ -348,6 +365,9 @@ export async function addNotebookAttachmentAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   await logAuditEvent({
     action: "CREATE",

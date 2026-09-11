@@ -16,6 +16,19 @@
  * authorization guard. Anything genuinely safe to expose goes in ACCEPTED
  * below, with the reason written down — the point is that exposing something
  * becomes a decision somebody made on purpose.
+ *
+ * **Authentication is not authorization.** A 2026-09-11 audit found ~30
+ * exported actions across a dozen files that called `getSession()` — proving
+ * only that *some* signed-in user made the request — and then read, wrote or
+ * deleted a tenant-owned record by a caller-supplied id with no check that the
+ * record belonged to that user's organization. Every one of those actions
+ * would have passed this script as written, because `getSession` sat in the
+ * same GUARDS list as the real ownership checks. Two lists now: AUTH_ONLY
+ * proves someone is logged in and, alone, is not enough to pass; AUTHORIZATION
+ * proves that request may touch *this* record, and at least one of those is
+ * required. Do not move `getSession` (or any future purely-authentication
+ * check) into AUTHORIZATION — that is exactly the regression this rewrite
+ * closes.
  */
 
 import { readFileSync, readdirSync } from "node:fs";
@@ -23,8 +36,19 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 
-/** Any of these appearing in an action's code counts as an authorization check. */
-const GUARDS = [
+/**
+ * Proves a request comes from a known, signed-in user. Necessary, but on its
+ * own says nothing about whether that user may touch the specific record the
+ * action is about to read or change — every action still needs at least one
+ * AUTHORIZATION guard below.
+ */
+const AUTH_ONLY = ["getSession", "authenticateApiRequest"];
+
+/**
+ * Proves the caller may act on *this* organization, research, or resource —
+ * not merely that they are someone. Any one of these is sufficient.
+ */
+const AUTHORIZATION = [
   // the chokepoint in src/lib/auth/access.ts
   "requireOrgAccess", "tryOrgAccess", "getOrgContext",
   "requireResourceAccess", "tryResourceAccess", "guardResource",
@@ -32,11 +56,12 @@ const GUARDS = [
   "requirePermission", "requireRole", "requireEntitlement", "hasEntitlement",
   // deployment-wide authority, src/lib/auth/platform.ts
   "requirePlatformAdmin", "tryPlatformAdmin",
-  // session and API-key entry points
-  "getSession", "authenticateApiRequest", "checkOrganizationMembership", "getMember",
+  // membership checks scoped to a specific organization id
+  "checkOrganizationMembership", "getMember",
   // module-local wrappers that call one of the above internally
   "requireAdmin", "requireLabAdmin", "requireMember",
   "requireNotebookWriteAccess", "guardDevice", "resolveOwnInvitation",
+  "requireMonitoring",
 ];
 
 /** Deliberately unguarded, with the reason. Keep this list short. */
@@ -45,6 +70,22 @@ const ACCEPTED: Record<string, string> = {
     "Returns the static connector catalogue. No secrets, no per-org state, no database read.",
   "src/lib/actions/signatures.ts:hashContent":
     "Pure SHA-256 of a caller-supplied string. Reads nothing and writes nothing.",
+  "src/actions/onboarding.ts:checkSlugAvailabilityAction":
+    "Not tenant data — an existence oracle for the create-organization form. Session-gated only " +
+    "to stop anonymous enumeration of which labs exist on a shared deployment; there is no " +
+    "narrower org to check against.",
+  "src/lib/actions/datasets.ts:logDataSetDownloadAction":
+    "Writes only an audit entry (resourceType DATASET), and logAuditEvent itself now verifies " +
+    "the caller belongs to the resolved organization before writing — see audit.ts. The actual " +
+    "file bytes are served by app/api/files/[...path], which independently checks ownership.",
+  "src/lib/actions/protocol-templates.ts:seedProtocolTemplatesAction":
+    "Delegates every write to createProtocolTemplateAction, which derives the real organization " +
+    "from orgSlug via tryOrgAccess and ignores whatever organizationId this function was passed.",
+  "src/lib/actions/members.ts:acceptInvitationAction":
+    "Checks that invite.email matches the signed-in user's *verified* email (session.user.emailVerified) " +
+    "before granting the seat — not a call this script's text-matching recognizes, but a real " +
+    "per-invitation check. Verification is required specifically because sign-up itself does not " +
+    "require it; without this, anyone could claim an unverified email and accept invitations sent to it.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -100,14 +141,18 @@ for (const file of files) {
 
   for (const action of actionsIn(src)) {
     total++;
-    if (GUARDS.some((g) => action.code.includes(g))) continue;
+    if (AUTHORIZATION.some((g) => action.code.includes(g))) continue;
 
     const key = `${rel}:${action.name}`;
     if (ACCEPTED[key]) {
       accepted.push(`${key} — ${ACCEPTED[key]}`);
       continue;
     }
-    failures.push(`${rel}:${action.line}  ${action.name}()`);
+    const authOnly = AUTH_ONLY.some((g) => action.code.includes(g));
+    const note = authOnly
+      ? "  (checks getSession only — authenticated, but never verifies the record belongs to the caller's org)"
+      : "  (no guard at all)";
+    failures.push(`${rel}:${action.line}  ${action.name}()${note}`);
   }
 }
 

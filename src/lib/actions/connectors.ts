@@ -19,7 +19,21 @@ import {
 import { openAuth, sealAuth, summariseAuth } from "@/src/lib/connectors/credentials";
 import { logAuditEvent } from "./audit";
 import { connectorFetch } from "@/src/lib/connectors/http";
+import { db } from "@/src/lib/db";
+import { connectorEndpoint, externalConnector } from "@/src/lib/db/schema";
+import { eq } from "drizzle-orm";
 import type { ConnectorAuth, ConnectorDirection, ConnectorResourceType } from "@/src/lib/db/schema";
+
+/** Which organization owns the connector that this endpoint belongs to. */
+async function endpointOrgId(endpointId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ orgId: externalConnector.organizationId })
+    .from(connectorEndpoint)
+    .innerJoin(externalConnector, eq(connectorEndpoint.connectorId, externalConnector.id))
+    .where(eq(connectorEndpoint.id, endpointId))
+    .limit(1);
+  return row?.orgId ?? null;
+}
 
 /**
  * Strip the credential from a connector before it crosses to the browser.
@@ -286,6 +300,9 @@ export async function updateEndpointAction(
   const auth = await requireAdmin(orgSlug);
   if (!auth.ok) return { error: auth.error };
 
+  const owner = await endpointOrgId(endpointId);
+  if (owner !== auth.org.id) return { error: "Not found" };
+
   try {
     const updated = await updateEndpoint(endpointId, data);
     revalidatePath(`/${orgSlug}/settings/integrations`);
@@ -298,6 +315,9 @@ export async function updateEndpointAction(
 export async function deleteEndpointAction(orgSlug: string, endpointId: string) {
   const auth = await requireAdmin(orgSlug);
   if (!auth.ok) return { error: auth.error };
+
+  const owner = await endpointOrgId(endpointId);
+  if (owner !== auth.org.id) return { error: "Not found" };
 
   try {
     await deleteEndpoint(endpointId);

@@ -8,6 +8,8 @@ import {
   createMaintenanceRecord,
 } from "@/src/lib/db/queries/equipment";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide } from "@/src/lib/auth/access";
+import { AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createEquipmentAction(data: {
@@ -25,6 +27,14 @@ export async function createEquipmentAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
   try {
     const id = crypto.randomUUID();
     const created = await createEquipment({
@@ -38,7 +48,9 @@ export async function createEquipmentAction(data: {
       location: data.location,
       status: "OPERATIONAL",
       purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
-      organizationId: data.organizationId,
+      // The caller's own resolved org — never the client-supplied `organizationId`,
+      // which would let any signed-in user fabricate equipment under any tenant.
+      organizationId: access.ctx.organizationId,
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -74,6 +86,9 @@ export async function updateEquipmentAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("equipment", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const updated = await updateEquipment(id, {
@@ -111,6 +126,9 @@ export async function logMaintenanceAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("equipment", data.equipmentId, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     const id = crypto.randomUUID();
     const record = await createMaintenanceRecord({
@@ -146,6 +164,9 @@ export async function logMaintenanceAction(data: {
 export async function deleteEquipmentAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("equipment", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await deleteEquipment(id);

@@ -145,6 +145,23 @@ export async function logAuditEvent(params: LogEventParams): Promise<void> {
       return;
     }
 
+    // Every legitimate caller already resolved organizationId from a resource
+    // or org the current user has standing in, so this is a no-op for them.
+    // It exists for the caller this function cannot see: `logAuditEvent` is
+    // itself an exported "use server" function, so it is directly callable
+    // over the network with an arbitrary organizationId — without this check
+    // anyone signed in could forge entries into another laboratory's
+    // tamper-evident audit trail.
+    const membership = await getMember(organizationId, session.user.id);
+    if (!membership) {
+      console.error(
+        `[Archon] Refused an audit entry for an organization the caller does ` +
+          `not belong to (user ${session.user.id}, org ${organizationId}, ` +
+          `${params.action} on ${params.resourceType}:${params.resourceId}).`,
+      );
+      return;
+    }
+
     const headerList = await headers();
 
     await appendAuditEntry({

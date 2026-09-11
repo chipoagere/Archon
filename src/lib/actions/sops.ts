@@ -9,6 +9,7 @@ import {
   createSopCompletion,
 } from "@/src/lib/db/queries/sops";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import type { SopStep, SopStepCompletion } from "@/src/types";
 import { db } from "@/src/lib/db";
@@ -32,6 +33,14 @@ export async function createSopAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
   try {
     const sopId = crypto.randomUUID();
     const newSop = await createSopQuery({
@@ -40,7 +49,7 @@ export async function createSopAction(data: {
       description: data.description,
       category: data.category,
       version: data.version ?? "v1.0",
-      organizationId: data.organizationId,
+      organizationId: access.ctx.organizationId,
       sopType: data.sopType ?? "file",
       steps: data.steps ?? [],
       fileUrl: data.fileUrl,
@@ -84,6 +93,9 @@ export async function updateSopAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("sop", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     await updateSopQuery(id, {
       title: data.title,
@@ -116,6 +128,9 @@ export async function deleteSopAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("sop", id, orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     await deleteSopQuery(id);
 
@@ -140,10 +155,14 @@ export async function updateSopCompletionAction(
     stepData: Record<string, SopStepCompletion>;
     status: "pending" | "completed";
     completedAt: Date | null;
+    orgSlug: string;
   },
 ) {
   const session = await getSession();
   if (!session) return { success: false as const, error: "Unauthorized" };
+
+  const access = await tryResourceAccess("sopCompletion", completionId, data.orgSlug);
+  if (!access.ok) return { success: false as const, error: access.error };
 
   try {
     const updated = await updateSopCompletion(completionId, {
@@ -175,6 +194,9 @@ export async function toggleSopStepAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("sopCompletion", completionId, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const [existing] = await db

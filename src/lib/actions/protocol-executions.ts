@@ -12,6 +12,7 @@ import {
   updateProtocolStepSchema,
 } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryResearchAccess, tryResourceAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import { db } from "@/src/lib/db";
@@ -27,6 +28,18 @@ export async function startProtocolExecutionAction(data: {
 }) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const research = await tryResearchAccess(data.orgSlug, data.projectId);
+  if (!research.ok) return { error: research.error };
+  if (research.ctx.isArchived) {
+    return { error: `"${research.ctx.researchName}" is archived. Reopen it to record new work.` };
+  }
+  if (!research.ctx.canContribute) {
+    return { error: "You have read-only access to this research." };
+  }
+
+  const templateAccess = await tryResourceAccess("protocolTemplate", data.templateId, data.orgSlug);
+  if (!templateAccess.ok) return { error: templateAccess.error };
 
   const validated = startProtocolExecutionSchema.safeParse({
     templateId: data.templateId,
@@ -94,6 +107,9 @@ export async function updateProtocolStepAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("protocolExecution", executionId, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   const validated = updateProtocolStepSchema.safeParse({
     stepId: data.stepId,
     status: data.status,
@@ -146,6 +162,9 @@ export async function completeProtocolExecutionAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("protocolExecution", executionId, orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     const execution = await getProtocolExecution(executionId);
     if (!execution) return { error: "Execution not found" };
@@ -187,6 +206,9 @@ export async function abortProtocolExecutionAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("protocolExecution", executionId, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await updateExecutionQuery(executionId, {

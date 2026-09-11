@@ -9,6 +9,7 @@ import {
 } from "@/src/lib/db/queries/workflows";
 import { createWorkflowSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import type { StageDefinition } from "@/src/lib/db/schema";
 
@@ -22,10 +23,18 @@ export async function createWorkflowAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
   const validated = createWorkflowSchema.safeParse({
     name: data.name,
     description: data.description,
-    organizationId: data.organizationId,
+    organizationId: access.ctx.organizationId,
     stages: data.stages,
   });
 
@@ -73,6 +82,9 @@ export async function updateWorkflowAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("workflow", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     await updateWorkflowQuery(id, {
       name: data.name,
@@ -99,6 +111,9 @@ export async function deleteWorkflowAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("workflow", id, orgSlug);
+  if (!access.ok) return { error: access.error };
+
   try {
     await deleteWorkflowQuery(id);
 
@@ -123,8 +138,11 @@ export async function seedMalariaWorkflowAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
   // Check if a malaria workflow already exists
-  const existing = await getOrganizationWorkflows(organizationId);
+  const existing = await getOrganizationWorkflows(access.ctx.organizationId);
   if (existing.some((w) => w.name === "Malaria Sample Pipeline")) {
     return { success: true, data: existing.find((w) => w.name === "Malaria Sample Pipeline") };
   }

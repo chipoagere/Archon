@@ -9,8 +9,8 @@ import {
   removeSpecimen,
   getStorageUnit,
 } from "@/src/lib/db/queries/specimen-archive";
-import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createStorageUnitAction(
@@ -28,14 +28,24 @@ export async function createStorageUnitAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" };
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
+  if (data.parentId) {
+    const parentAccess = await tryResourceAccess("storageUnit", data.parentId, orgSlug);
+    if (!parentAccess.ok) return { error: parentAccess.error };
+  }
 
   try {
     const id = crypto.randomUUID();
     const created = await createStorageUnit({
       id,
-      organizationId: org.id,
+      organizationId: access.ctx.organizationId,
       name: data.name,
       type: data.type,
       parentId: data.parentId ?? null,
@@ -76,6 +86,14 @@ export async function updateStorageUnitAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryResourceAccess("storageUnit", id, orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  if (data.parentId) {
+    const parentAccess = await tryResourceAccess("storageUnit", data.parentId, orgSlug);
+    if (!parentAccess.ok) return { error: parentAccess.error };
+  }
+
   try {
     const updated = await updateStorageUnit(id, data);
 
@@ -97,11 +115,11 @@ export async function deleteStorageUnitAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" };
+  const access = await tryResourceAccess("storageUnit", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
-    await deleteStorageUnit(id, org.id);
+    await deleteStorageUnit(id, access.ctx.organizationId);
 
     await logAuditEvent({
       action: "DELETE_STORAGE_UNIT",
@@ -125,6 +143,11 @@ export async function storeSpecimenAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const sampleAccess = await tryResourceAccess("sample", sampleId, orgSlug);
+  if (!sampleAccess.ok) return { error: sampleAccess.error };
+  const unitAccess = await tryResourceAccess("storageUnit", storageUnitId, orgSlug);
+  if (!unitAccess.ok) return { error: unitAccess.error };
 
   try {
     const id = crypto.randomUUID();
@@ -154,6 +177,9 @@ export async function storeSpecimenAction(
 export async function removeSpecimenAction(locationId: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("specimenLocation", locationId, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const updated = await removeSpecimen(locationId, session.user.id);

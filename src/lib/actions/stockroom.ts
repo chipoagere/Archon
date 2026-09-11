@@ -9,6 +9,7 @@ import {
   getStockItemById,
 } from "@/src/lib/db/queries/stockroom";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 function computeStatus(quantity: number, minimumQuantity: number): "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" {
@@ -33,6 +34,19 @@ export async function createStockItemAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
+  const access = await tryOrgAccess(data.orgSlug);
+  if (!access.ok) return { error: access.error };
+  try {
+    requireLabWide(access.ctx);
+  } catch (error) {
+    return { error: error instanceof AccessError ? error.message : "Forbidden" };
+  }
+
+  if (data.supplierId) {
+    const supplierAccess = await tryResourceAccess("supplier", data.supplierId, data.orgSlug);
+    if (!supplierAccess.ok) return { error: supplierAccess.error };
+  }
+
   try {
     const id = crypto.randomUUID();
     const status = computeStatus(data.quantity, data.minimumQuantity);
@@ -48,7 +62,7 @@ export async function createStockItemAction(data: {
       status,
       location: data.location,
       supplierId: data.supplierId,
-      organizationId: data.organizationId,
+      organizationId: access.ctx.organizationId,
       createdBy: session.user.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -84,6 +98,9 @@ export async function updateStockItemAction(
 ) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("stockItem", id, data.orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const existing = await getStockItemById(id);
@@ -126,6 +143,9 @@ export async function adjustStockQuantityAction(data: {
 }) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("stockItem", data.stockItemId, data.orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     const item = await getStockItemById(data.stockItemId);
@@ -172,6 +192,9 @@ export async function adjustStockQuantityAction(data: {
 export async function deleteStockItemAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("stockItem", id, orgSlug);
+  if (!access.ok) return { error: access.error };
 
   try {
     await deleteStockItem(id);
