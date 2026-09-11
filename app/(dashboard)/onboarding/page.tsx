@@ -7,7 +7,7 @@ import { CreateOrgForm } from "@/src/components/onboarding/create-org-form";
 import { JoinOrgSection } from "@/src/components/onboarding/join-org-section";
 import { UserOrgsList } from "@/src/components/onboarding/user-orgs-list";
 import { siteConfig } from "@/src/config/site";
-import Link from "next/link";
+import { COMPANY, mailto } from "@/src/lib/legal/company";
 
 export const metadata: Metadata = {
   title: "Onboarding",
@@ -80,9 +80,9 @@ export default async function OnboardingPage({
           <div className="text-xs text-muted-foreground px-2">
             <p>
               Need help?{" "}
-              <Link href="/help" className="underline">
+              <a href={mailto(COMPANY.email.support) ?? undefined} className="underline">
                 Contact Support
-              </Link>
+              </a>
             </p>
           </div>
         </div>
