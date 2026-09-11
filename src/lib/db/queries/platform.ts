@@ -216,6 +216,57 @@ export async function getPlatformTotals(labs: LabSummary[]): Promise<PlatformTot
   };
 }
 
+export interface SignupTrend {
+  totalUsers: number;
+  last7Days: number;
+  last30Days: number;
+  /** One entry per day for the last 30 days, oldest first, zero-filled. No PII. */
+  daily: { date: string; count: number }[];
+}
+
+/**
+ * Registration counts and trend, deployment-wide.
+ *
+ * This is the answer to "how many people have signed up" — and only that. It
+ * never reads a name or an email; a day and a count is everything a growth
+ * question needs, which is the whole reason this can sit on a read-only,
+ * aggregate-only dashboard without becoming a way to browse the user table.
+ */
+export async function getSignupTrend(): Promise<SignupTrend> {
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const today = startOfDay(new Date());
+  const thirtyDaysAgo = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
+  const sevenDaysAgo = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
+
+  const [totalRows, last7Rows, dailyRows] = await Promise.all([
+    db.select({ total: count() }).from(user),
+    db.select({ total: count() }).from(user).where(gte(user.createdAt, sevenDaysAgo)),
+    db
+      .select({
+        day: sql<string>`to_char(date_trunc('day', ${user.createdAt}), 'YYYY-MM-DD')`,
+        total: count(),
+      })
+      .from(user)
+      .where(gte(user.createdAt, thirtyDaysAgo))
+      .groupBy(sql`date_trunc('day', ${user.createdAt})`),
+  ]);
+
+  const byDay = new Map(dailyRows.map((r) => [r.day, r.total]));
+  const daily: { date: string; count: number }[] = [];
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(thirtyDaysAgo.getTime() + i * 24 * 60 * 60 * 1000);
+    const key = d.toISOString().slice(0, 10);
+    daily.push({ date: key, count: byDay.get(key) ?? 0 });
+  }
+
+  return {
+    totalUsers: totalRows[0]?.total ?? 0,
+    last7Days: last7Rows[0]?.total ?? 0,
+    last30Days: daily.reduce((n, d) => n + d.count, 0),
+    daily,
+  };
+}
+
 /** Researches across the whole deployment, optionally narrowed to one lab. */
 export async function getAllResearches(organizationId?: string) {
   const rows = await db.query.project.findMany({

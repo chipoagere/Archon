@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import {
   IconBuildingHospital,
   IconUsers,
+  IconUserPlus,
   IconFlask,
   IconNotebook,
   IconPlugConnected,
@@ -16,8 +18,18 @@ import {
 } from "@tabler/icons-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import type { LabSummary, PlatformTotals } from "@/src/lib/db/queries/platform";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
+import type { LabSummary, PlatformTotals, SignupTrend } from "@/src/lib/db/queries/platform";
+
+const signupChartConfig = {
+  count: { label: "New signups", color: "var(--chart-2)" },
+} satisfies ChartConfig;
 
 /**
  * The deployment view.
@@ -86,10 +98,12 @@ function Stat({
 export function PlatformDashboard({
   labs,
   totals,
+  signupTrend,
   adminName,
 }: {
   labs: LabSummary[];
   totals: PlatformTotals;
+  signupTrend: SignupTrend;
   adminName: string;
 }) {
   const [query, setQuery] = React.useState("");
@@ -144,7 +158,12 @@ export function PlatformDashboard({
       {/* Totals */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <Stat icon={IconBuildingHospital} label="Laboratories" value={totals.labs} />
-        <Stat icon={IconUsers} label="People" value={totals.users} />
+        <Stat
+          icon={IconUsers}
+          label="People"
+          value={totals.users}
+          hint={signupTrend.last7Days > 0 ? `+${signupTrend.last7Days} this week` : undefined}
+        />
         <Stat
           icon={IconFlask}
           label="Active researches"
@@ -155,6 +174,73 @@ export function PlatformDashboard({
         <Stat icon={IconFlask} label="Samples" value={totals.samples} />
         <Stat icon={IconPlugConnected} label="Connected systems" value={totals.connectedSystems} />
       </div>
+
+      {/* Signups */}
+      <Card className="py-0 shadow-none border-border overflow-hidden">
+        <CardHeader className="flex flex-col items-stretch border-b p-0 sm:flex-row">
+          <div className="flex flex-1 flex-col justify-center gap-1 px-4 py-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
+              <IconUserPlus className="h-4 w-4 text-muted-foreground" />
+              Signups
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Every account created on this deployment, by day. Counts only — no names, no emails.
+            </CardDescription>
+          </div>
+          <div className="flex border-t sm:border-t-0 sm:border-l">
+            {[
+              { label: "Last 7 days", value: signupTrend.last7Days },
+              { label: "Last 30 days", value: signupTrend.last30Days },
+              { label: "All time", value: signupTrend.totalUsers },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="flex flex-1 flex-col justify-center gap-1 px-4 py-3 border-l first:border-l-0"
+              >
+                <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                  {stat.label}
+                </span>
+                <span className="text-xl font-bold leading-none">{stat.value}</span>
+              </div>
+            ))}
+          </div>
+        </CardHeader>
+        <CardContent className="px-2 pt-2 pb-3 sm:px-4 sm:pt-3 sm:pb-4">
+          <ChartContainer config={signupChartConfig} className="aspect-auto h-[140px] w-full">
+            <BarChart accessibilityLayer data={signupTrend.daily} margin={{ left: 4, right: 4, bottom: 0 }}>
+              <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-muted" />
+              <XAxis
+                dataKey="date"
+                tickLine={false}
+                axisLine={false}
+                tickMargin={8}
+                minTickGap={32}
+                tickFormatter={(value) =>
+                  new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+                }
+                tick={{ fontSize: 11 }}
+                className="fill-muted-foreground"
+              />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    className="w-[140px]"
+                    nameKey="count"
+                    labelFormatter={(value) =>
+                      new Date(value).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
+                    }
+                  />
+                }
+              />
+              <Bar dataKey="count" fill="var(--color-count)" radius={[2, 2, 0, 0]} />
+            </BarChart>
+          </ChartContainer>
+        </CardContent>
+      </Card>
 
       {/* Exceptions */}
       {(needsAttention.atLimit.length > 0 || needsAttention.neverSwept.length > 0) && (
