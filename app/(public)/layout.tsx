@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSession } from "@/src/lib/auth/get-session";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { COMPANY, LEGAL_DOCUMENTS } from "@/src/lib/legal/company";
 
 /**
@@ -58,7 +59,8 @@ export default async function PublicLayout({
             >
               Legal
             </Link>
-            <Button asChild size="sm" className="ml-2">
+            <ThemeToggle className="ml-1" />
+            <Button asChild size="sm" className="ml-1">
               <Link href={session ? "/" : "/login"}>
                 {session ? "Open Archon" : "Sign in"}
               </Link>

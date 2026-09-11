@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { useOrg } from "@/src/components/providers/org-provider";
 import { useBreadcrumbOverride } from "@/src/components/providers/breadcrumb-provider";
+import { ThemeToggle } from "@/components/theme-toggle";
 import React from "react";
 
 const UUID_RE =
@@ -88,7 +89,10 @@ export function AppHeader() {
           })}
         </BreadcrumbList>
       </Breadcrumb>
-      <div id="header-actions" className="ml-auto flex items-center gap-2" />
+      <div className="ml-auto flex items-center gap-2">
+        <div id="header-actions" className="flex items-center gap-2" />
+        <ThemeToggle />
+      </div>
     </header>
   );
 }
