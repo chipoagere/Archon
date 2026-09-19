@@ -54,11 +54,13 @@ import {
 import Link from "next/link";
 import { IconPlugConnected, IconLibrary } from "@tabler/icons-react";
 import { SweepPanel } from "./sweep-panel";
+import { AiInsightsPanel } from "./ai-insights-panel";
 import type {
   ComplianceFramework,
   ComplianceCheck,
   ComplianceItemStatus,
   ComplianceScan,
+  ComplianceAiFinding,
   FrameworkRequirement,
 } from "@/src/types";
 
@@ -977,6 +979,9 @@ export function ComplianceView({
   frameworksWithChecks: initialFrameworks,
   scans,
   estate,
+  aiFindings,
+  aiEnabled,
+  aiMode,
   isAdmin,
 }: {
   orgSlug: string;
@@ -984,6 +989,9 @@ export function ComplianceView({
   frameworksWithChecks: FrameworkWithCheck[];
   scans: ComplianceScan[];
   estate: { connectedSystemCount: number; affectedRequirementCount: number };
+  aiFindings: ComplianceAiFinding[];
+  aiEnabled: boolean;
+  aiMode: "cloud" | "local" | "off";
   isAdmin: boolean;
 }) {
   const [frameworks, setFrameworks] =
@@ -1155,6 +1163,15 @@ export function ComplianceView({
 
       {/* Continuous monitoring — the live measurement, above the static cards */}
       <SweepPanel orgSlug={orgSlug} scans={scans} />
+
+      {/* AI insights — advisory only, deliberately separate from the score above */}
+      <AiInsightsPanel
+        orgSlug={orgSlug}
+        findings={aiFindings}
+        aiEnabled={aiEnabled}
+        aiMode={aiMode}
+        isAdmin={isAdmin}
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

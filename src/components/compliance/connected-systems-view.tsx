@@ -17,12 +17,15 @@ import {
   IconExternalLink,
   IconEyeOff,
   IconPencil,
+  IconSparkles,
+  IconRobot,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -39,6 +42,9 @@ import {
   probeEstateAction,
   disconnectSystemAction,
   setComplianceEnabledAction,
+  suggestConnectorChecksAction,
+  approveCustomCheckAction,
+  rejectCustomCheckAction,
 } from "@/src/lib/actions/connected-systems";
 import { setWriteEnabledAction } from "@/src/lib/actions/connectors";
 import type { ConnectorAuth } from "@/src/lib/db/schema";
@@ -62,6 +68,16 @@ export interface CatalogueItem {
   checks: { key: string; title: string; capability: string; description: string }[];
 }
 
+export interface CustomCheck {
+  id: string;
+  key: string;
+  title: string;
+  capability: string;
+  description: string;
+  approved: boolean;
+  proposedBy: string;
+}
+
 export interface ConnectedSystem {
   id: string;
   name: string;
@@ -80,6 +96,7 @@ export interface ConnectedSystem {
     detail: string;
     measuredAt: Date | string;
   }[];
+  customChecks: CustomCheck[];
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -391,6 +408,87 @@ function ConnectDialog({
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Suggest checks with AI
+// ──────────────────────────────────────────────────────────────────────────────
+
+function SuggestChecksDialog({
+  orgSlug,
+  system,
+  open,
+  onOpenChange,
+}: {
+  orgSlug: string;
+  system: ConnectedSystem;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const [description, setDescription] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+
+  const handleSuggest = async () => {
+    setSaving(true);
+    try {
+      const res = await suggestConnectorChecksAction(orgSlug, system.id, description);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`${res.proposals.length} check(s) proposed — review and approve them below.`);
+      onOpenChange(false);
+      setDescription("");
+      window.location.reload();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <IconSparkles className="h-4 w-4 text-[var(--accent-blue)]" />
+            Suggest checks with AI
+          </DialogTitle>
+          <DialogDescription>
+            Describe {system.name}&apos;s API — what it is, and any endpoints or documentation you
+            know of. AI will propose read-only checks; nothing runs until you review and approve
+            each one.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-2 py-2">
+          <Label htmlFor="cs-ai-desc">Description</Label>
+          <Textarea
+            id="cs-ai-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="e.g. This is our sample-tracking LIMS. It has a /api/audit-events endpoint returning recent changes, and /api/users lists accounts. Users are managed via SSO so there's no local password policy."
+            rows={6}
+          />
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSuggest} disabled={saving || !description.trim()}>
+            {saving ? (
+              <>
+                <IconLoader2 className="h-4 w-4 mr-1 animate-spin" />
+                Thinking...
+              </>
+            ) : (
+              "Propose checks"
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 // System card
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -398,12 +496,15 @@ function SystemCard({
   orgSlug,
   system,
   catalogue,
+  aiEnabled,
 }: {
   orgSlug: string;
   system: ConnectedSystem;
   catalogue: CatalogueItem[];
+  aiEnabled: boolean;
 }) {
   const [busy, setBusy] = React.useState(false);
+  const [showSuggest, setShowSuggest] = React.useState(false);
   const entry = catalogue.find((c) => c.id === system.catalogueId);
 
   const failures = system.results.filter((r) => r.status === "FAIL");
@@ -468,6 +569,34 @@ function SystemCard({
     }
   };
 
+  const handleApproveCheck = async (checkId: string) => {
+    setBusy(true);
+    try {
+      const res = await approveCustomCheckAction(orgSlug, checkId);
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Check approved — it will run from the next sweep.");
+        window.location.reload();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectCheck = async (checkId: string) => {
+    setBusy(true);
+    try {
+      const res = await rejectCustomCheckAction(orgSlug, checkId);
+      if (!res.success) toast.error(res.error);
+      else window.location.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pendingChecks = system.customChecks.filter((c) => !c.approved);
+  const approvedCustomChecks = system.customChecks.filter((c) => c.approved);
+
   return (
     <Card className="shadow-none border-border">
       <CardContent className="p-4 space-y-3">
@@ -525,6 +654,17 @@ function SystemCard({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {aiEnabled && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowSuggest(true)}
+                disabled={busy}
+                title="Suggest checks with AI"
+              >
+                <IconSparkles className="h-4 w-4" />
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={handleProbe} disabled={busy}>
               {busy ? (
                 <IconLoader2 className="h-4 w-4 animate-spin" />
@@ -550,7 +690,9 @@ function SystemCard({
               const visual = statusVisual(result.status);
               const Icon = visual.icon;
               const title =
-                entry?.checks.find((c) => c.key === result.checkKey)?.title ?? result.checkKey;
+                entry?.checks.find((c) => c.key === result.checkKey)?.title ??
+                system.customChecks.find((c) => c.key === result.checkKey)?.title ??
+                result.checkKey;
 
               return (
                 <div key={result.checkKey} className="flex items-start gap-2.5">
@@ -575,6 +717,50 @@ function SystemCard({
             {failures.length} failing check{failures.length === 1 ? "" : "s"} in this system are
             reducing the requirements they bear on across your frameworks.
           </p>
+        )}
+
+        {pendingChecks.length > 0 && (
+          <div className="border-t border-border pt-2 space-y-2">
+            <p className="text-xs font-medium flex items-center gap-1.5">
+              <IconRobot className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
+              AI-proposed checks awaiting review
+            </p>
+            {pendingChecks.map((check) => (
+              <div key={check.id} className="rounded-md border border-dashed border-border p-2.5 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-medium">{check.title}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {CAPABILITY_LABELS[check.capability] ?? check.capability}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{check.description}</p>
+                <div className="flex items-center gap-2 pt-1">
+                  <Button size="sm" variant="outline" onClick={() => handleApproveCheck(check.id)} disabled={busy}>
+                    <IconCheck className="h-3.5 w-3.5 mr-1" />
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleRejectCheck(check.id)}
+                    disabled={busy}
+                    className="text-muted-foreground hover:text-[var(--accent-red)]"
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {approvedCustomChecks.length > 0 && (
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <p className="text-[11px] text-muted-foreground">
+              {approvedCustomChecks.length} AI-proposed check{approvedCustomChecks.length === 1 ? "" : "s"} approved
+              and active.
+            </p>
+          </div>
         )}
 
         <div className="border-t border-border pt-2 space-y-2">
@@ -602,6 +788,10 @@ function SystemCard({
           </div>
         </div>
       </CardContent>
+
+      {aiEnabled && (
+        <SuggestChecksDialog orgSlug={orgSlug} system={system} open={showSuggest} onOpenChange={setShowSuggest} />
+      )}
     </Card>
   );
 }
@@ -613,11 +803,13 @@ export function ConnectedSystemsView({
   catalogue,
   systems,
   isAdmin,
+  aiEnabled,
 }: {
   orgSlug: string;
   catalogue: CatalogueItem[];
   systems: ConnectedSystem[];
   isAdmin: boolean;
+  aiEnabled: boolean;
 }) {
   const [showConnect, setShowConnect] = React.useState(false);
   const [sweeping, setSweeping] = React.useState(false);
@@ -727,6 +919,7 @@ export function ConnectedSystemsView({
                 orgSlug={orgSlug}
                 system={system}
                 catalogue={catalogue}
+                aiEnabled={aiEnabled}
               />
             ))}
           </div>

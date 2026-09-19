@@ -8,7 +8,13 @@
  * its own users, so it can be explored and then deleted without touching any
  * real account. Nothing here is written to an existing organisation.
  *
- * Two things it does deliberately:
+ * Covers the whole application, not just the ELN: projects, notebooks (two
+ * finalized and signed), samples, SOPs, protocols, stock, equipment and
+ * calibration, competency, nonconformities and CAPA, adopted compliance
+ * frameworks, a monitoring environment with a week of readings, two
+ * downloadable datasets, and a working week of attendance.
+ *
+ * Three things it does deliberately:
  *
  *   1. **Audit entries go through the real chain.** Every action is written with
  *      `appendAuditEntry`, so the integrity report verifies rather than showing
@@ -18,6 +24,10 @@
  *      lapsed competency, one overdue nonconformity. A demo scoring 100% teaches
  *      nothing and looks fake; the point of the readiness dashboard is that it
  *      finds things.
+ *
+ *   3. **Compliance frameworks are adopted but not swept, and the AI scan is not
+ *      run.** Both are one click in the UI — better as a live moment in a demo
+ *      recording than a number that was already there when it started.
  */
 
 import "dotenv/config";
@@ -47,11 +57,18 @@ import {
   licence,
   supplier,
   stockItem,
+  organizationFramework,
+  dataSet,
+  monitorEnvironment,
+  monitorReading,
+  monitorAlert,
+  timeEntry,
   type StageDefinition,
 } from "../src/lib/db/schema";
 import { appendAuditEntry } from "../src/lib/audit/chain";
 import { signLicence, buildLicencePayload } from "../src/lib/licence/sign";
 import { auth } from "../src/lib/auth/auth";
+import { putObject } from "../src/lib/storage";
 
 const ORG_SLUG = "demo-lab";
 const ORG_NAME = "Demo Reference Laboratory";
@@ -95,6 +112,9 @@ async function remove() {
       await db.delete(sample).where(inArray(sample.id, sampleIds));
     }
     await db.delete(notebook).where(inArray(notebook.projectId, projectIds));
+    // dataSet.projectId has no cascade, so a dataset generated against a demo
+    // project blocks the project delete below unless cleared first.
+    await db.delete(dataSet).where(eq(dataSet.organizationId, org.id));
     await db.delete(project).where(inArray(project.id, projectIds));
   }
 
@@ -622,6 +642,190 @@ async function seed() {
   }
   console.log("  quality   3 nonconformities (1 closed and verified, 1 overdue)");
 
+  // ── Compliance frameworks — adopted, sweep left for the demo to run live ──
+  // Deliberately not swept here: clicking "Run sweep" and watching the score
+  // populate against real data is a better moment on camera than a static
+  // number that was already there when the recording started.
+  const frameworkCodes = ["ISO-17025", "WHO-GLP", "ALCOA-PLUS", "FDA-21-CFR-11"];
+  for (const code of frameworkCodes) {
+    const fid = id();
+    await db.insert(organizationFramework).values({
+      id: fid,
+      organizationId: orgId,
+      frameworkCode: code,
+      rationale: "Adopted for routine molecular diagnostic testing and surveillance reporting.",
+      adoptedBy: users.qa,
+      adoptedAt: days(-180),
+    });
+    await audit("qa", "ADOPT_FRAMEWORK", "COMPLIANCE_FRAMEWORK", fid, { code });
+  }
+  console.log(`  frameworks ${frameworkCodes.length} adopted (${frameworkCodes.join(", ")}) — run a sweep to score them`);
+
+  // ── Monitoring — a week of freezer readings, one acknowledged excursion ───
+  const envId = id();
+  await db.insert(monitorEnvironment).values({
+    id: envId,
+    organizationId: orgId,
+    name: "-80 °C Freezer — Molecular Biology",
+    description: "Long-term storage for extracted DNA and reference panels.",
+    location: "Main laboratory",
+    parameters: [{ name: "temperature", unit: "°C", minThreshold: -85, maxThreshold: -70, alertEnabled: true }],
+    isActive: true,
+    createdBy: users.qa,
+    createdAt: days(-90),
+    updatedAt: days(-90),
+  });
+
+  let alertReadingId: string | null = null;
+  let alertValue = "";
+  const hourMs = 60 * 60 * 1000;
+  for (let hoursAgo = 168; hoursAgo >= 0; hoursAgo -= 4) {
+    const spike = hoursAgo === 44; // one excursion, roughly two days before seeding
+    const value = spike ? -64.2 : -79 + (Math.random() * 2 - 1);
+    const rid = id();
+    await db.insert(monitorReading).values({
+      id: rid,
+      environmentId: envId,
+      parameter: "temperature",
+      value: value.toFixed(1),
+      unit: "°C",
+      isAlert: spike,
+      recordedAt: new Date(Date.now() - hoursAgo * hourMs),
+    });
+    if (spike) {
+      alertReadingId = rid;
+      alertValue = value.toFixed(1);
+    }
+  }
+  if (alertReadingId) {
+    await db.insert(monitorAlert).values({
+      id: id(),
+      environmentId: envId,
+      parameter: "temperature",
+      readingId: alertReadingId,
+      value: alertValue,
+      threshold: "-70",
+      direction: "above",
+      kind: "threshold",
+      // Left unacknowledged deliberately — clicking "Acknowledge" live is a
+      // better demo moment than an alert that was already handled off-camera.
+      acknowledged: false,
+      createdAt: new Date(Date.now() - 44 * hourMs),
+    });
+  }
+  console.log("  monitoring 1 environment, 7 days of readings (1 unacknowledged excursion)");
+
+  // ── Datasets — real files, so opening or downloading one actually works ───
+  const surveillanceCsv =
+    "external_id,current_stage,status\n" +
+    sampleDefs.map((d) => `${d.ext},${d.stage},${d.status}`).join("\n") +
+    "\n";
+  const surveillancePath = `demo/${id()}.csv`;
+  await putObject(surveillancePath, Buffer.from(surveillanceCsv, "utf8"), "text/csv");
+
+  const ds1 = id();
+  await db.insert(dataSet).values({
+    id: ds1,
+    name: "Surveillance results — Q2 2026",
+    description: "Sample pipeline status export for the malaria surveillance project, generated for the quarterly report.",
+    fileName: `${ds1}.csv`,
+    originalName: "surveillance-q2-2026.csv",
+    mimeType: "text/csv",
+    size: Buffer.byteLength(surveillanceCsv, "utf8"),
+    storagePath: surveillancePath,
+    category: "Surveillance",
+    tags: ["malaria", "surveillance", "q2-2026"],
+    projectId: projA,
+    organizationId: orgId,
+    uploadedBy: users.analyst1,
+    origin: "generated",
+    source: "samples",
+    columns: ["external_id", "current_stage", "status"],
+    rowCount: sampleDefs.length,
+    format: "csv",
+    generatedAt: days(-14),
+    createdAt: days(-14),
+    updatedAt: days(-14),
+  });
+  await audit("analyst1", "GENERATE_DATASET", "DATASET", ds1, { name: "Surveillance results — Q2 2026" });
+
+  const markerCsv =
+    "marker,frequency_percent,n_samples\nkelch13_c580y,4.2,180\nkelch13_r561h,1.1,180\npfmdr1_n86y,22.8,180\n";
+  const markerPath = `demo/${id()}.csv`;
+  await putObject(markerPath, Buffer.from(markerCsv, "utf8"), "text/csv");
+
+  const ds2 = id();
+  await db.insert(dataSet).values({
+    id: ds2,
+    name: "Resistance marker frequencies",
+    description: "Artemisinin and partner-drug resistance marker frequencies across the genotyped cohort.",
+    fileName: `${ds2}.csv`,
+    originalName: "resistance-marker-frequencies.csv",
+    mimeType: "text/csv",
+    size: Buffer.byteLength(markerCsv, "utf8"),
+    storagePath: markerPath,
+    category: "Genotyping",
+    tags: ["drug-resistance", "kelch13", "pfmdr1"],
+    projectId: projB,
+    organizationId: orgId,
+    uploadedBy: users.analyst1,
+    origin: "upload",
+    columns: ["marker", "frequency_percent", "n_samples"],
+    rowCount: 3,
+    format: "csv",
+    createdAt: days(-25),
+    updatedAt: days(-25),
+  });
+  await audit("analyst1", "UPLOAD_DATASET", "DATASET", ds2, { name: "Resistance marker frequencies" });
+  console.log("  datasets  2 (with real, downloadable files)");
+
+  // ── Attendance — a working week, one person still clocked in ──────────────
+  const dayMs = 24 * hourMs;
+  const today = new Date();
+  const attendanceStaff: Array<keyof typeof users> = ["director", "qa", "analyst1", "analyst2"];
+  let timeEntryCount = 0;
+
+  for (let dayOffset = 5; dayOffset >= 1; dayOffset--) {
+    const day = new Date(today.getTime() - dayOffset * dayMs);
+    if (day.getDay() === 0 || day.getDay() === 6) continue; // skip weekends
+    for (const staffKey of attendanceStaff) {
+      const clockIn = new Date(day);
+      clockIn.setHours(8, Math.floor(Math.random() * 20), 0, 0);
+      const clockOut = new Date(clockIn.getTime() + (8 + Math.random()) * hourMs);
+      await db.insert(timeEntry).values({
+        id: id(),
+        organizationId: orgId,
+        userId: users[staffKey],
+        clockInAt: clockIn,
+        clockOutAt: clockOut,
+        durationMinutes: Math.round((clockOut.getTime() - clockIn.getTime()) / 60000),
+        createdAt: clockIn,
+        updatedAt: clockOut,
+      });
+      timeEntryCount++;
+    }
+  }
+
+  // Today: everyone clocked in, QA still working.
+  for (const staffKey of attendanceStaff) {
+    const clockIn = new Date(today);
+    clockIn.setHours(8, Math.floor(Math.random() * 15), 0, 0);
+    const stillIn = staffKey === "qa";
+    const clockOut = stillIn ? null : new Date(clockIn.getTime() + 4 * hourMs);
+    await db.insert(timeEntry).values({
+      id: id(),
+      organizationId: orgId,
+      userId: users[staffKey],
+      clockInAt: clockIn,
+      clockOutAt: clockOut,
+      durationMinutes: clockOut ? Math.round((clockOut.getTime() - clockIn.getTime()) / 60000) : null,
+      createdAt: clockIn,
+      updatedAt: clockOut ?? clockIn,
+    });
+    timeEntryCount++;
+  }
+  console.log(`  attendance ${timeEntryCount} time entries across the last working week (Quality Manager still clocked in)`);
+
   // ── Licence, so the paid surfaces are explorable ───────────────────────────
   if (process.env.LICENCE_SIGNING_KEY) {
     const payload = buildLicencePayload({
@@ -687,7 +891,14 @@ async function main() {
   console.log(`  Workspace:               /${ORG_SLUG}`);
   console.log(line);
   console.log(
-    "\nThis organisation is entirely separate from your own account. Remove it\n" +
+    "\nGood live moments for a walkthrough — deliberately left undone so they happen\n" +
+      "on camera instead of being static numbers:\n" +
+      "  • Compliance → Run sweep        scores the 4 adopted frameworks against live data\n" +
+      "  • Compliance → Run AI scan      reviews SOPs/protocols/nonconformities (needs AI_MODE configured)\n" +
+      "  • Compliance → Connected systems → Connect a system   verify flow against a real credential\n",
+  );
+  console.log(
+    "This organisation is entirely separate from your own account. Remove it\n" +
       "with:  npm run demo:seed -- --remove\n",
   );
   process.exit(0);

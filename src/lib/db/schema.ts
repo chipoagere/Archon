@@ -982,6 +982,57 @@ export const connectorSyncLog = pgTable(
   (table) => [index("connectorSyncLog_connectorId_idx").on(table.connectorId)],
 );
 
+/**
+ * A compliance check proposed for a connector that has no catalogue entry — or
+ * that needs a check the catalogue does not cover.
+ *
+ * `catalogue.ts` checks are hand-written TypeScript, vetted once and trusted
+ * forever. Nothing here runs AI-generated code: a proposal is a handful of
+ * declarative fields — a path, a method, which of the three existing evaluator
+ * functions applies — validated against the same enums the catalogue uses.
+ * The verdict at sweep time is still computed by Archon's own evaluator, never
+ * by the model. AI only helps fill in the form; it never gets to grade its own
+ * homework.
+ *
+ * `approved` gates whether `probeSystem` ever runs this. A proposal an
+ * administrator has not looked at must not silently start affecting the
+ * readiness score.
+ */
+export const connectorCustomCheck = pgTable(
+  "connector_custom_check",
+  {
+    id: text("id").primaryKey(),
+    connectorId: text("connector_id")
+      .notNull()
+      .references(() => externalConnector.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    /** One of the `Capability` values in connectors/catalogue.ts. */
+    capability: text("capability").notNull(),
+    description: text("description").notNull(),
+    path: text("path").notNull(),
+    /** GET or POST only — never a method that can change the far system. */
+    method: text("method").default("GET").notNull(),
+    query: jsonb("query").$type<Record<string, string>>().default({}).notNull(),
+    /** Which built-in evaluator interprets the response: presence | reachability | transport. */
+    evaluatorKind: text("evaluator_kind").notNull(),
+    /** Templates for the presence evaluator; unused by the other two. */
+    presentText: text("present_text"),
+    emptyText: text("empty_text"),
+    absentText: text("absent_text"),
+    proposedBy: text("proposed_by").default("ai").notNull(), // ai | human
+    approved: boolean("approved").default(false).notNull(),
+    approvedBy: text("approved_by").references(() => user.id),
+    approvedAt: timestamp("approved_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("connectorCustomCheck_connectorId_idx").on(table.connectorId),
+    unique("connectorCustomCheck_connector_key_unique").on(table.connectorId, table.key),
+  ],
+);
+
 // =========================================
 // Compliance
 // =========================================
@@ -1141,6 +1192,69 @@ export const complianceScan = pgTable(
     index("complianceScan_createdAt_idx").on(table.createdAt),
   ],
 );
+
+/**
+ * An AI-generated compliance concern, surfaced advisory-only.
+ *
+ * `readiness.ts` deliberately never asks a model to render a verdict — see the
+ * comment in `compliance/monitor.ts` about why an earlier version that did was
+ * removed. Findings here are the same content the assistant reads (SOPs,
+ * protocols, nonconformity narratives, MANUAL attestation notes) reviewed for
+ * things worth a human's attention, but they carry no weight of their own:
+ * nothing in `readiness.ts` reads this table, no score changes because of a row
+ * here, and a requirement's SATISFIED/PARTIAL/MANUAL state is never derived
+ * from it. It is a second pair of eyes, not a second scorer.
+ */
+export const complianceAiFinding = pgTable(
+  "compliance_ai_finding",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    /** What was reviewed: sop | protocol | nonconformity | attestation. */
+    sourceType: text("source_type").notNull(),
+    sourceId: text("source_id").notNull(),
+    /** Human-readable label for the source, e.g. the SOP's title. */
+    sourceLabel: text("source_label").notNull(),
+
+    severity: text("severity").notNull(), // info | low | medium | high
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    /** Framework codes this concern plausibly bears on, e.g. ["iso17025"]. */
+    frameworkCodes: jsonb("framework_codes").$type<string[]>().default([]).notNull(),
+    /** Which model produced this, so an assessor's question has an answer. */
+    model: text("model").notNull(),
+
+    status: text("status").default("open").notNull(), // open | dismissed
+    dismissedBy: text("dismissed_by").references(() => user.id),
+    dismissedAt: timestamp("dismissed_at"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()).notNull(),
+  },
+  (table) => [
+    index("complianceAiFinding_organizationId_idx").on(table.organizationId),
+    unique("complianceAiFinding_org_source_title_unique").on(
+      table.organizationId,
+      table.sourceType,
+      table.sourceId,
+      table.title,
+    ),
+  ],
+);
+
+export const complianceAiFindingRelations = relations(complianceAiFinding, ({ one }) => ({
+  organization: one(organization, {
+    fields: [complianceAiFinding.organizationId],
+    references: [organization.id],
+  }),
+  dismisser: one(user, {
+    fields: [complianceAiFinding.dismissedBy],
+    references: [user.id],
+  }),
+}));
 
 // =========================================
 // Open API Framework
@@ -1574,6 +1688,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   storageUnits: many(storageUnit),
   monitorEnvironments: many(monitorEnvironment),
   externalConnectors: many(externalConnector),
+  complianceAiFindings: many(complianceAiFinding),
 }));
 
 export const externalConnectorRelations = relations(externalConnector, ({ one, many }) => ({
@@ -1588,6 +1703,18 @@ export const externalConnectorRelations = relations(externalConnector, ({ one, m
   endpoints: many(connectorEndpoint),
   syncLogs: many(connectorSyncLog),
   probeResults: many(connectorProbeResult),
+  customChecks: many(connectorCustomCheck),
+}));
+
+export const connectorCustomCheckRelations = relations(connectorCustomCheck, ({ one }) => ({
+  connector: one(externalConnector, {
+    fields: [connectorCustomCheck.connectorId],
+    references: [externalConnector.id],
+  }),
+  approver: one(user, {
+    fields: [connectorCustomCheck.approvedBy],
+    references: [user.id],
+  }),
 }));
 
 export const connectorProbeResultRelations = relations(connectorProbeResult, ({ one }) => ({

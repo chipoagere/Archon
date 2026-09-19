@@ -25,6 +25,7 @@ import {
   complianceCheck,
   complianceItemStatus,
   complianceScan,
+  complianceAiFinding,
   orgIntegration,
   storageUnit,
   specimenLocation,
@@ -170,6 +171,7 @@ export type NewComplianceFramework = InferInsertModel<typeof complianceFramework
 export type ComplianceCheck = InferSelectModel<typeof complianceCheck>;
 export type ComplianceItemStatus = InferSelectModel<typeof complianceItemStatus>;
 export type ComplianceScan = InferSelectModel<typeof complianceScan>;
+export type ComplianceAiFinding = InferSelectModel<typeof complianceAiFinding>;
 
 export type ComplianceCheckWithItems = ComplianceCheck & {
   items: ComplianceItemStatus[];

@@ -158,7 +158,7 @@ function countRecords(json: unknown): number | null {
  * is present; it answered but empty, so it is present but unused; it 404s, so
  * the capability is absent.
  */
-function presenceCheck(
+export function presenceCheck(
   res: ConnectorResponse,
   opts: { present: (n: number) => string; empty: string; absent: string },
 ): CheckOutcome {
@@ -179,7 +179,7 @@ function presenceCheck(
   return { status: "PASS", detail: opts.present(n) };
 }
 
-function reachabilityCheck(res: ConnectorResponse): CheckOutcome {
+export function reachabilityCheck(res: ConnectorResponse): CheckOutcome {
   if (res.blocked) return { status: "ERROR", detail: res.error ?? "Request was refused by the outbound policy." };
   if (res.status === null) return { status: "ERROR", detail: res.error ?? "The system did not respond." };
   if (res.status === 401 || res.status === 403) {
@@ -190,7 +190,7 @@ function reachabilityCheck(res: ConnectorResponse): CheckOutcome {
 }
 
 /** Whether the connection itself was encrypted, which we know from the URL. */
-function transportCheck(res: ConnectorResponse, ctx: CheckContext): CheckOutcome {
+export function transportCheck(res: ConnectorResponse, ctx: CheckContext): CheckOutcome {
   if (ctx.baseUrl.startsWith("https://")) {
     const hsts = res.headers["strict-transport-security"];
     return {

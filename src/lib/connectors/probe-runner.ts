@@ -30,9 +30,10 @@
 
 import { and, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
+import { connectorCustomCheck, connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
 import { connectorFetch } from "./http";
 import { openAuth } from "./credentials";
+import { toCatalogueCheck } from "./custom-checks";
 import {
   catalogueEntry,
   type Capability,
@@ -95,16 +96,27 @@ export async function probeSystem(
     results: [],
   };
 
-  // A hand-configured connector has no declared checks. That is not a failure —
-  // Archon simply has no idea what to ask a system it was never taught about.
-  if (!entry) return assessment;
+  // Administrator-approved checks, whether AI-proposed or hand-written, run
+  // exactly like a catalogue entry's own checks — same evaluator functions,
+  // same downgrade-only scoring. Unapproved proposals are never fetched here.
+  const approvedCustom = await db.query.connectorCustomCheck.findMany({
+    where: and(eq(connectorCustomCheck.connectorId, connector.id), eq(connectorCustomCheck.approved, true)),
+  });
+  const customChecks = approvedCustom.map(toCatalogueCheck);
+
+  const checks: CatalogueCheck[] = [...(entry?.checks ?? []), ...customChecks];
+
+  // A hand-configured connector with nothing approved has no declared checks.
+  // That is not a failure — Archon simply has no idea what to ask a system it
+  // was never taught about.
+  if (checks.length === 0) return assessment;
 
   let auth;
   try {
     auth = openAuth(connector.auth);
   } catch (error) {
     assessment.unreachable = true;
-    assessment.results = entry.checks.map((check) => ({
+    assessment.results = checks.map((check) => ({
       checkKey: check.key,
       title: check.title,
       capability: check.capability,
@@ -118,7 +130,7 @@ export async function probeSystem(
 
   const ctx = { baseUrl: connector.baseUrl, connectorName: connector.name };
 
-  for (const check of entry.checks as CatalogueCheck[]) {
+  for (const check of checks) {
     const res = await connectorFetch({
       baseUrl: connector.baseUrl,
       path: check.path,
@@ -158,7 +170,7 @@ export async function probeSystem(
     // spend their full timeout rediscovering that. Stop and say so once.
     if (check.capability === "reachability" && (outcome.status === "FAIL" || outcome.status === "ERROR")) {
       assessment.unreachable = true;
-      for (const remaining of entry.checks.slice(entry.checks.indexOf(check) + 1)) {
+      for (const remaining of checks.slice(checks.indexOf(check) + 1)) {
         assessment.results.push({
           checkKey: remaining.key,
           title: remaining.title,

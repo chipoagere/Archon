@@ -17,12 +17,15 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
+import { connectorCustomCheck, connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
 import { tryOrgAccess, requireRole, type OrgContext } from "@/src/lib/auth/access";
 import { canStoreCredentials, sealAuth, summariseAuth } from "@/src/lib/connectors/credentials";
 import { connectorFetch } from "@/src/lib/connectors/http";
 import { catalogueEntry, CONNECTOR_CATALOGUE } from "@/src/lib/connectors/catalogue";
 import { probeSystem, assessEstate } from "@/src/lib/connectors/probe-runner";
+import { suggestConnectorChecks } from "@/src/lib/connectors/ai-suggest-checks";
+import { isAiEnabled } from "@/src/lib/env";
+import { describeAiError } from "@/src/lib/ai/openrouter";
 import { logAuditEvent } from "./audit";
 import type { ConnectorAuth } from "@/src/lib/db/schema";
 
@@ -405,4 +408,173 @@ export async function disconnectSystemAction(orgSlug: string, connectorId: strin
 
   revalidatePath(`/${orgSlug}/compliance/systems`);
   return { success: true as const };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// AI-assisted check onboarding
+//
+// See ai-suggest-checks.ts for what this deliberately does not do. In short:
+// the model proposes a declarative check, never a verdict; a proposal is
+// stored unapproved and inert until a human reviews it; approving does not
+// run it either — it merely lets the next sweep's `probeSystem` pick it up.
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** Ask AI to propose checks for a connected system, and store them unapproved for review. */
+export async function suggestConnectorChecksAction(
+  orgSlug: string,
+  connectorId: string,
+  description: string,
+) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return { success: false as const, error: auth.error };
+  const { ctx } = auth;
+
+  if (!isAiEnabled()) {
+    return {
+      success: false as const,
+      error: "The AI assistant is not configured for this deployment. Set it up in Settings first.",
+    };
+  }
+
+  const connector = await db.query.externalConnector.findFirst({
+    where: and(eq(externalConnector.id, connectorId), eq(externalConnector.organizationId, ctx.organizationId)),
+  });
+  if (!connector) return { success: false as const, error: "System not found." };
+
+  if (!description.trim()) {
+    return { success: false as const, error: "Describe the system's API — what it is, and any endpoints or documentation you know of." };
+  }
+
+  try {
+    const proposals = await suggestConnectorChecks({
+      systemName: connector.name,
+      baseUrl: connector.baseUrl,
+      description,
+    });
+
+    if (proposals.length === 0) {
+      return {
+        success: false as const,
+        error: "The AI could not propose specific checks from that description. Try including more detail — an endpoint path, or a link to the API docs.",
+      };
+    }
+
+    const created = [];
+    for (const p of proposals) {
+      const [row] = await db
+        .insert(connectorCustomCheck)
+        .values({
+          id: crypto.randomUUID(),
+          connectorId: connector.id,
+          key: p.key,
+          title: p.title,
+          capability: p.capability,
+          description: p.description,
+          path: p.path,
+          method: p.method,
+          evaluatorKind: p.evaluatorKind,
+          presentText: p.presentText ?? null,
+          emptyText: p.emptyText ?? null,
+          absentText: p.absentText ?? null,
+          proposedBy: "ai",
+          approved: false,
+        })
+        // A re-request for the same connector can propose the same key twice
+        // (e.g. "reachable") — keep the newer proposal rather than erroring.
+        .onConflictDoUpdate({
+          target: [connectorCustomCheck.connectorId, connectorCustomCheck.key],
+          set: {
+            title: p.title,
+            capability: p.capability,
+            description: p.description,
+            path: p.path,
+            method: p.method,
+            evaluatorKind: p.evaluatorKind,
+            presentText: p.presentText ?? null,
+            emptyText: p.emptyText ?? null,
+            absentText: p.absentText ?? null,
+            approved: false,
+            approvedBy: null,
+            approvedAt: null,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      if (row) created.push(row);
+    }
+
+    await logAuditEvent({
+      action: "AI_SUGGEST_CONNECTOR_CHECKS",
+      resourceType: "CONNECTOR",
+      resourceId: connector.id,
+      organizationId: ctx.organizationId,
+      metadata: { system: connector.name, proposedCount: created.length },
+    });
+
+    revalidatePath(`/${orgSlug}/compliance/systems`);
+    return { success: true as const, proposals: created };
+  } catch (error) {
+    const described = describeAiError(error);
+    return { success: false as const, error: described.message };
+  }
+}
+
+/** Approve a proposed check. From the next sweep on, it runs and can affect the requirements its capability bears on. */
+export async function approveCustomCheckAction(orgSlug: string, checkId: string) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return { success: false as const, error: auth.error };
+  const { ctx } = auth;
+
+  const owner = await customCheckOrgId(checkId);
+  if (owner !== ctx.organizationId) return { success: false as const, error: "Not found." };
+
+  const [updated] = await db
+    .update(connectorCustomCheck)
+    .set({ approved: true, approvedBy: ctx.userId, approvedAt: new Date() })
+    .where(eq(connectorCustomCheck.id, checkId))
+    .returning();
+
+  await logAuditEvent({
+    action: "APPROVE_CONNECTOR_CHECK",
+    resourceType: "CONNECTOR",
+    resourceId: updated.connectorId,
+    organizationId: ctx.organizationId,
+    metadata: { checkKey: updated.key, title: updated.title, proposedBy: updated.proposedBy },
+  });
+
+  revalidatePath(`/${orgSlug}/compliance/systems`);
+  return { success: true as const };
+}
+
+/** Reject (delete) a proposed or previously approved check. */
+export async function rejectCustomCheckAction(orgSlug: string, checkId: string) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return { success: false as const, error: auth.error };
+  const { ctx } = auth;
+
+  const owner = await customCheckOrgId(checkId);
+  if (owner !== ctx.organizationId) return { success: false as const, error: "Not found." };
+
+  const [deleted] = await db.delete(connectorCustomCheck).where(eq(connectorCustomCheck.id, checkId)).returning();
+
+  await logAuditEvent({
+    action: "REJECT_CONNECTOR_CHECK",
+    resourceType: "CONNECTOR",
+    resourceId: deleted.connectorId,
+    organizationId: ctx.organizationId,
+    metadata: { checkKey: deleted.key, title: deleted.title, wasApproved: deleted.approved },
+  });
+
+  revalidatePath(`/${orgSlug}/compliance/systems`);
+  return { success: true as const };
+}
+
+async function customCheckOrgId(checkId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ orgId: externalConnector.organizationId })
+    .from(connectorCustomCheck)
+    .innerJoin(externalConnector, eq(connectorCustomCheck.connectorId, externalConnector.id))
+    .where(eq(connectorCustomCheck.id, checkId))
+    .limit(1);
+  return row?.orgId ?? null;
 }

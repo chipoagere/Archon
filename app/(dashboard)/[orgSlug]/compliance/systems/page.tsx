@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/src/lib/db";
-import { connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
+import { connectorCustomCheck, connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
 import { guardFeature } from "@/src/lib/auth/page-guard";
 import { FeaturePaywall } from "@/src/components/billing/feature-paywall";
 import { FEATURES } from "@/src/lib/licence/types";
 import { isAdmin } from "@/src/lib/auth/access";
+import { isAiEnabled } from "@/src/lib/env";
 import { summariseAuth } from "@/src/lib/connectors/credentials";
 import { getCatalogueAction } from "@/src/lib/actions/connected-systems";
 import {
@@ -36,7 +37,7 @@ export default async function ConnectedSystemsPage({
   }
   if (!ctx) notFound();
 
-  const [connectors, results, catalogue] = await Promise.all([
+  const [connectors, results, customChecks, catalogue] = await Promise.all([
     db.query.externalConnector.findMany({
       where: eq(externalConnector.organizationId, ctx.organizationId),
       orderBy: (t, { asc }) => [asc(t.name)],
@@ -44,6 +45,20 @@ export default async function ConnectedSystemsPage({
     db.query.connectorProbeResult.findMany({
       where: eq(connectorProbeResult.organizationId, ctx.organizationId),
     }),
+    db
+      .select({
+        id: connectorCustomCheck.id,
+        connectorId: connectorCustomCheck.connectorId,
+        key: connectorCustomCheck.key,
+        title: connectorCustomCheck.title,
+        capability: connectorCustomCheck.capability,
+        description: connectorCustomCheck.description,
+        approved: connectorCustomCheck.approved,
+        proposedBy: connectorCustomCheck.proposedBy,
+      })
+      .from(connectorCustomCheck)
+      .innerJoin(externalConnector, eq(connectorCustomCheck.connectorId, externalConnector.id))
+      .where(eq(externalConnector.organizationId, ctx.organizationId)),
     getCatalogueAction(),
   ]);
 
@@ -71,6 +86,17 @@ export default async function ConnectedSystemsPage({
         detail: r.detail,
         measuredAt: r.measuredAt,
       })),
+    customChecks: customChecks
+      .filter((row) => row.connectorId === connector.id)
+      .map((row) => ({
+        id: row.id,
+        key: row.key,
+        title: row.title,
+        capability: row.capability,
+        description: row.description,
+        approved: row.approved,
+        proposedBy: row.proposedBy,
+      })),
   }));
 
   return (
@@ -79,6 +105,7 @@ export default async function ConnectedSystemsPage({
       catalogue={catalogue}
       systems={systems}
       isAdmin={isAdmin(ctx)}
+      aiEnabled={isAiEnabled()}
     />
   );
 }

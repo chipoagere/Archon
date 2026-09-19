@@ -10,6 +10,10 @@ import {
 } from "@/src/lib/db/queries/compliance";
 import { loadEstateFindings } from "@/src/lib/compliance/estate";
 import { getMember } from "@/src/lib/db/queries/members";
+import { db } from "@/src/lib/db";
+import { complianceAiFinding } from "@/src/lib/db/schema";
+import { eq, desc } from "drizzle-orm";
+import { isAiEnabled, env } from "@/src/lib/env";
 import { notFound } from "next/navigation";
 import { ComplianceView } from "@/src/components/compliance/compliance-view";
 import type { Metadata } from "next";
@@ -43,12 +47,17 @@ export default async function CompliancePage({
   const member = await getMember(org.id, ctx.userId);
   const isAdmin = member?.role === "owner" || member?.role === "admin";
 
-  const [frameworks, checks, scans, estateFindings, adopted] = await Promise.all([
+  const [frameworks, checks, scans, estateFindings, adopted, aiFindings] = await Promise.all([
     getFrameworksForOrg(org.id),
     getAllComplianceChecksForOrg(org.id),
     getRecentComplianceScans(org.id),
     loadEstateFindings(org.id),
     getAdoptedFrameworks(org.id),
+    db.query.complianceAiFinding.findMany({
+      where: eq(complianceAiFinding.organizationId, org.id),
+      orderBy: desc(complianceAiFinding.createdAt),
+      limit: 100,
+    }),
   ]);
 
   // Only the standards this laboratory has chosen to be held to. Nothing is
@@ -72,6 +81,9 @@ export default async function CompliancePage({
         connectedSystemCount: estateFindings.connectedSystemCount,
         affectedRequirementCount: estateFindings.byRequirement.size,
       }}
+      aiFindings={aiFindings}
+      aiEnabled={isAiEnabled()}
+      aiMode={env.AI_MODE}
       isAdmin={isAdmin}
     />
   );
