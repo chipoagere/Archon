@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+export const protocolFieldReferenceRangeSchema = z.object({
+  min: z.number().optional(),
+  max: z.number().optional(),
+  normalValues: z.array(z.string()).optional(),
+});
+
 export const protocolStepFieldSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -7,6 +13,7 @@ export const protocolStepFieldSchema = z.object({
   unit: z.string().optional(),
   options: z.array(z.string()).optional(),
   required: z.boolean().optional(),
+  referenceRange: protocolFieldReferenceRangeSchema.optional(),
 });
 
 export const protocolStepSchema = z.object({

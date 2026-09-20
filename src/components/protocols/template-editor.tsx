@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/src/lib/utils";
 import {
   createProtocolTemplateAction,
   updateProtocolTemplateAction,
@@ -276,70 +277,168 @@ export function TemplateEditor({
                 rows={2}
               />
 
-              {step.fields.map((field, fieldIdx) => (
+              {step.fields.map((field, fieldIdx) => {
+                const isNumeric = ["number", "temperature", "volume", "concentration"].includes(field.type);
+                return (
                 <div
                   key={fieldIdx}
-                  className="flex items-center gap-2 p-2 rounded bg-muted/50"
+                  className="p-2 rounded bg-muted/50 space-y-2"
                 >
-                  <Input
-                    value={field.name}
-                    onChange={(e) =>
-                      updateField(stepIdx, fieldIdx, { name: e.target.value })
-                    }
-                    className="h-7 flex-1"
-                    placeholder="Field name"
-                  />
-                  <Select
-                    value={field.type}
-                    onValueChange={(val) =>
-                      updateField(stepIdx, fieldIdx, {
-                        type: val as ProtocolStepField["type"],
-                      })
-                    }
-                  >
-                    <SelectTrigger className="h-7 w-32">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="text">Text</SelectItem>
-                      <SelectItem value="number">Number</SelectItem>
-                      <SelectItem value="select">Select</SelectItem>
-                      <SelectItem value="checkbox">Checkbox</SelectItem>
-                      <SelectItem value="image">Image</SelectItem>
-                      <SelectItem value="temperature">Temperature</SelectItem>
-                      <SelectItem value="volume">Volume</SelectItem>
-                      <SelectItem value="concentration">
-                        Concentration
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    value={field.unit || ""}
-                    onChange={(e) =>
-                      updateField(stepIdx, fieldIdx, { unit: e.target.value })
-                    }
-                    className="h-7 w-20"
-                    placeholder="Unit"
-                  />
-                  <div className="flex items-center gap-1">
-                    <Switch
-                      checked={field.required || false}
-                      onCheckedChange={(checked) =>
-                        updateField(stepIdx, fieldIdx, { required: checked })
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={field.name}
+                      onChange={(e) =>
+                        updateField(stepIdx, fieldIdx, { name: e.target.value })
                       }
+                      className="h-7 flex-1"
+                      placeholder="Field name"
                     />
-                    <Label className="text-[10px]">Req</Label>
+                    <Select
+                      value={field.type}
+                      onValueChange={(val) =>
+                        updateField(stepIdx, fieldIdx, {
+                          type: val as ProtocolStepField["type"],
+                          // A range shaped for the old type (options vs. min/max)
+                          // rarely means anything under the new one.
+                          referenceRange: undefined,
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-7 w-32">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="text">Text</SelectItem>
+                        <SelectItem value="number">Number</SelectItem>
+                        <SelectItem value="select">Select</SelectItem>
+                        <SelectItem value="checkbox">Checkbox</SelectItem>
+                        <SelectItem value="image">Image</SelectItem>
+                        <SelectItem value="temperature">Temperature</SelectItem>
+                        <SelectItem value="volume">Volume</SelectItem>
+                        <SelectItem value="concentration">
+                          Concentration
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      value={field.unit || ""}
+                      onChange={(e) =>
+                        updateField(stepIdx, fieldIdx, { unit: e.target.value })
+                      }
+                      className="h-7 w-20"
+                      placeholder="Unit"
+                    />
+                    <div className="flex items-center gap-1">
+                      <Switch
+                        checked={field.required || false}
+                        onCheckedChange={(checked) =>
+                          updateField(stepIdx, fieldIdx, { required: checked })
+                        }
+                      />
+                      <Label className="text-[10px]">Req</Label>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive"
+                      onClick={() => removeField(stepIdx, fieldIdx)}
+                    >
+                      <IconTrash className="h-3 w-3" />
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-destructive"
-                    onClick={() => removeField(stepIdx, fieldIdx)}
-                  >
-                    <IconTrash className="h-3 w-3" />
-                  </Button>
+
+                  {field.type === "select" && (
+                    <div className="grid gap-1 pl-1">
+                      <Label className="text-[10px] text-muted-foreground">
+                        Options (comma-separated)
+                      </Label>
+                      <Input
+                        value={(field.options ?? []).join(", ")}
+                        onChange={(e) =>
+                          updateField(stepIdx, fieldIdx, {
+                            options: e.target.value
+                              .split(",")
+                              .map((o) => o.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        className="h-7"
+                        placeholder="e.g. Negative, Trace, +, ++, +++"
+                      />
+                      {(field.options ?? []).length > 0 && (
+                        <div className="grid gap-1">
+                          <Label className="text-[10px] text-muted-foreground">
+                            Which option(s) are normal? (leave none selected for no flagging)
+                          </Label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(field.options ?? []).map((opt) => {
+                              const active = (field.referenceRange?.normalValues ?? []).includes(opt);
+                              return (
+                                <button
+                                  type="button"
+                                  key={opt}
+                                  onClick={() => {
+                                    const current = field.referenceRange?.normalValues ?? [];
+                                    const next = active
+                                      ? current.filter((v) => v !== opt)
+                                      : [...current, opt];
+                                    updateField(stepIdx, fieldIdx, {
+                                      referenceRange: next.length ? { normalValues: next } : undefined,
+                                    });
+                                  }}
+                                  className={cn(
+                                    "rounded-full border px-2 py-0.5 text-xs transition-colors",
+                                    active
+                                      ? "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400"
+                                      : "bg-background hover:bg-muted text-muted-foreground",
+                                  )}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isNumeric && (
+                    <div className="grid gap-1 pl-1">
+                      <Label className="text-[10px] text-muted-foreground">
+                        Reference range (blank = no flagging)
+                      </Label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          value={field.referenceRange?.min ?? ""}
+                          onChange={(e) => {
+                            const min = e.target.value === "" ? undefined : Number(e.target.value);
+                            updateField(stepIdx, fieldIdx, {
+                              referenceRange: { ...field.referenceRange, min },
+                            });
+                          }}
+                          className="h-7 w-24"
+                          placeholder="Min"
+                        />
+                        <span className="text-xs text-muted-foreground">to</span>
+                        <Input
+                          type="number"
+                          value={field.referenceRange?.max ?? ""}
+                          onChange={(e) => {
+                            const max = e.target.value === "" ? undefined : Number(e.target.value);
+                            updateField(stepIdx, fieldIdx, {
+                              referenceRange: { ...field.referenceRange, max },
+                            });
+                          }}
+                          className="h-7 w-24"
+                          placeholder="Max"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))}
+              );})}
               <Button
                 variant="outline"
                 size="sm"

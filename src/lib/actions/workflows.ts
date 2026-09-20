@@ -11,7 +11,8 @@ import { createWorkflowSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
 import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
-import type { StageDefinition } from "@/src/lib/db/schema";
+import { createProtocolTemplateAction } from "./protocol-templates";
+import type { StageDefinition, ProtocolStep } from "@/src/lib/db/schema";
 
 export async function createWorkflowAction(data: {
   name: string;
@@ -231,4 +232,172 @@ export async function seedMalariaWorkflowAction(
     stages,
     orgSlug,
   });
+}
+
+/**
+ * Clinical sample workflow example — Receive → Process → Report.
+ *
+ * Built for a urinalysis panel because that is the request that motivated it,
+ * but nothing here is urinalysis-specific: the shape (structured intake, an
+ * accept/reject quality gate, a named reusable test panel with per-analyte
+ * reference ranges, a verified report) is generic. A lab running a different
+ * panel — a chemistry panel, a rapid antigen test, anything with a fixed list
+ * of analytes and expected ranges — adapts this by editing the panel's fields
+ * under Protocols, or by using it as a template for a workflow of their own.
+ *
+ * Idempotent like `seedMalariaWorkflowAction`: safe to click more than once.
+ */
+export async function seedClinicalWorkflowAction(
+  organizationId: string,
+  orgSlug: string,
+) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const existingWorkflows = await getOrganizationWorkflows(access.ctx.organizationId);
+  const existing = existingWorkflows.find((w) => w.name === "Clinical Sample Workflow");
+  if (existing) return { success: true, data: existing };
+
+  // The panel is a named, reusable protocol template — not part of the
+  // workflow definition itself — so any lab can define its own panel(s) the
+  // same way and link them into a stage below.
+  const urinalysisSteps: ProtocolStep[] = [
+    {
+      id: "urinalysis",
+      order: 1,
+      title: "Urinalysis Panel",
+      instructions:
+        "Dipstick and visual assessment. Record each analyte; out-of-range results are flagged automatically.",
+      fields: [
+        {
+          id: "color",
+          name: "Urine Colour",
+          type: "select",
+          options: ["Pale yellow", "Yellow", "Dark yellow", "Amber", "Red", "Brown"],
+          required: true,
+          referenceRange: { normalValues: ["Pale yellow", "Yellow"] },
+        },
+        {
+          id: "wbc",
+          name: "White Blood Cells",
+          type: "number",
+          unit: "/hpf",
+          required: true,
+          referenceRange: { min: 0, max: 5 },
+        },
+        {
+          id: "rbc",
+          name: "Red Blood Cells",
+          type: "number",
+          unit: "/hpf",
+          required: true,
+          referenceRange: { min: 0, max: 3 },
+        },
+        {
+          id: "ph",
+          name: "pH",
+          type: "number",
+          required: true,
+          referenceRange: { min: 4.5, max: 8 },
+        },
+        {
+          id: "glucose",
+          name: "Glucose",
+          type: "select",
+          options: ["Negative", "Trace", "+", "++", "+++"],
+          required: true,
+          referenceRange: { normalValues: ["Negative"] },
+        },
+        {
+          id: "nitrates",
+          name: "Nitrates",
+          type: "select",
+          options: ["Negative", "Positive"],
+          required: true,
+          referenceRange: { normalValues: ["Negative"] },
+        },
+        {
+          id: "nitrites",
+          name: "Nitrites",
+          type: "select",
+          options: ["Negative", "Positive"],
+          required: true,
+          referenceRange: { normalValues: ["Negative"] },
+        },
+      ],
+    },
+  ];
+
+  const existingTemplates = await import("@/src/lib/db/queries/protocol-templates").then((m) =>
+    m.getOrganizationTemplates(access.ctx.organizationId),
+  );
+  let panelId: string | undefined = existingTemplates.find((t) => t.name === "Urinalysis Panel")?.id;
+
+  if (!panelId) {
+    const panelResult = await createProtocolTemplateAction({
+      name: "Urinalysis Panel",
+      description: "Clinical urinalysis: colour, WBC, RBC, pH, glucose, nitrates, nitrites.",
+      category: "Clinical",
+      organizationId: access.ctx.organizationId,
+      steps: urinalysisSteps,
+      isGlobal: false,
+      orgSlug,
+    });
+    if ("error" in panelResult || !panelResult.data) {
+      return { error: panelResult.error ?? "Failed to create the urinalysis panel" };
+    }
+    panelId = panelResult.data.id;
+  }
+
+  const stages: StageDefinition[] = [
+    {
+      key: "receive",
+      name: "Receive",
+      order: 1,
+      fields: [
+        { id: "patientName", name: "Patient Name", type: "text", required: true },
+        { id: "age", name: "Age", type: "number", required: true },
+        {
+          id: "sex",
+          name: "Sex",
+          type: "select",
+          options: ["Female", "Male", "Other"],
+          required: true,
+        },
+        { id: "ward", name: "Ward", type: "text", required: true },
+        { id: "sampleType", name: "Sample Type", type: "text", required: true },
+      ],
+    },
+    {
+      key: "process",
+      name: "Process",
+      order: 2,
+      // The quality gate: this is where a sample can be rejected instead of
+      // tested — see rejectSampleAction. The panel is auto-assigned, so
+      // opening this stage on a new sample already has the test ready to run.
+      allowReject: true,
+      fields: [],
+      protocolIds: [panelId],
+    },
+    {
+      key: "report",
+      name: "Report",
+      order: 3,
+      fields: [],
+    },
+  ];
+
+  const workflowResult = await createWorkflowAction({
+    name: "Clinical Sample Workflow",
+    description:
+      "Receive → Process (accept/reject + test panel) → Report (compile, verify, deliver). Example built around a urinalysis panel — swap the panel under Protocols to adapt it.",
+    organizationId,
+    stages,
+    orgSlug,
+  });
+
+  return workflowResult;
 }

@@ -19,11 +19,45 @@ import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import type { StageDefinition } from "@/src/lib/db/schema";
 import { db } from "@/src/lib/db";
-import { project as projectTable } from "@/src/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { project as projectTable, sample as sampleTable } from "@/src/lib/db/schema";
+import { eq, and, gte, desc } from "drizzle-orm";
+
+/**
+ * The next auto-generated sample ID for a project, e.g. "S-20260919-0007".
+ *
+ * Sequential per project per day — mirrors how purchase order references are
+ * generated in `src/lib/inventory/reorder.ts`. A lab that would rather choose
+ * its own scheme keeps the manual-entry option in the create-sample dialog;
+ * this exists for the lab that just wants intake to never block on "what do
+ * we call this one".
+ */
+async function generateSampleExternalId(projectId: string): Promise<string> {
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const prefix = `S-${day}-`;
+
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+
+  const todays = await db.query.sample.findMany({
+    where: and(eq(sampleTable.projectId, projectId), gte(sampleTable.createdAt, midnight)),
+    columns: { externalId: true },
+    orderBy: desc(sampleTable.createdAt),
+    limit: 500,
+  });
+
+  let highest = 0;
+  for (const row of todays) {
+    if (!row.externalId.startsWith(prefix)) continue;
+    const n = parseInt(row.externalId.slice(prefix.length), 10);
+    if (Number.isFinite(n) && n > highest) highest = n;
+  }
+
+  return `${prefix}${String(highest + 1).padStart(4, "0")}`;
+}
 
 export async function createSampleAction(data: {
-  externalId: string;
+  /** Omit (or leave blank) to have Archon assign one — see generateSampleExternalId. */
+  externalId?: string;
   projectId: string;
   workflowId: string;
   folderId?: string | null;
@@ -46,8 +80,13 @@ export async function createSampleAction(data: {
   const workflowAccess = await tryResourceAccess("workflow", data.workflowId, data.orgSlug);
   if (!workflowAccess.ok) return { error: workflowAccess.error };
 
+  // Assigning an ID happens before validation so a blank/omitted externalId
+  // — the "auto-generate" choice — still satisfies the schema's min-length
+  // requirement rather than needing a parallel "optional at intake" schema.
+  const externalId = data.externalId?.trim() || (await generateSampleExternalId(data.projectId));
+
   const validated = createSampleSchema.safeParse({
-    externalId: data.externalId,
+    externalId,
     projectId: data.projectId,
     workflowId: data.workflowId,
     folderId: data.folderId ?? null,
@@ -237,6 +276,10 @@ export async function advanceSampleAction(
     const sampleData = await getSampleWithStages(sampleId);
     if (!sampleData) return { error: "Sample not found" };
 
+    if (sampleData.status === "REJECTED") {
+      return { error: "This sample was rejected and cannot be advanced further." };
+    }
+
     const stages = (sampleData.workflow.stages as StageDefinition[]).sort(
       (a, b) => a.order - b.order,
     );
@@ -290,6 +333,85 @@ export async function advanceSampleAction(
   } catch (error) {
     console.error("Failed to advance sample:", error);
     return { error: "Failed to advance sample" };
+  }
+}
+
+/**
+ * Reject a sample at a quality-gate stage.
+ *
+ * Only a stage the workflow marked `allowReject` may be rejected from — see
+ * `StageDefinition.allowReject` — so this is not specific to any one named
+ * stage or workflow. Stops the sample where it stands: the stage is marked
+ * REJECTED (not COMPLETED, so the timeline shows where it happened) and
+ * `sample.status` becomes REJECTED, which `advanceSampleAction` refuses to
+ * move past. The reason is required and recorded on the stage the same way
+ * any other stage note is — no parallel place to look for it.
+ */
+export async function rejectSampleAction(
+  sampleId: string,
+  reason: string,
+  orgSlug: string,
+) {
+  const session = await getSession();
+  if (!session) return { error: "Unauthorized" };
+
+  const access = await tryResourceAccess("sample", sampleId, orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const trimmedReason = reason.trim();
+  if (!trimmedReason) return { error: "A rejection reason is required." };
+
+  try {
+    const sampleData = await getSampleWithStages(sampleId);
+    if (!sampleData) return { error: "Sample not found" };
+
+    if (sampleData.status === "REJECTED" || sampleData.status === "COMPLETED") {
+      return { error: `This sample is already ${sampleData.status.toLowerCase()}.` };
+    }
+
+    const stages = (sampleData.workflow.stages as StageDefinition[]).sort(
+      (a, b) => a.order - b.order,
+    );
+    const currentStageDef = stages.find((s) => s.key === sampleData.currentStage);
+    if (!currentStageDef) return { error: "Current stage not found" };
+    if (!currentStageDef.allowReject) {
+      return { error: `"${currentStageDef.name}" is not a quality-gate stage — it cannot reject a sample.` };
+    }
+
+    const currentStageRow = sampleData.stages.find((s) => s.stageKey === sampleData.currentStage);
+    if (currentStageRow) {
+      await updateSampleStageQuery(currentStageRow.id, {
+        status: "REJECTED",
+        notes: trimmedReason,
+        completedBy: session.user.id,
+        completedAt: new Date(),
+      });
+    }
+
+    await updateSampleQuery(sampleId, { status: "REJECTED" });
+
+    const proj = await db.query.project.findFirst({ where: eq(projectTable.id, sampleData.projectId) });
+    if (proj) {
+      await fireWebhookEvent(proj.organizationId, "sample.rejected", {
+        sampleId,
+        externalId: sampleData.externalId,
+        stageKey: currentStageDef.key,
+        reason: trimmedReason,
+      });
+    }
+
+    await logAuditEvent({
+      action: "REJECT_SAMPLE",
+      resourceType: "SAMPLE",
+      resourceId: sampleId,
+      metadata: { stageKey: currentStageDef.key, reason: trimmedReason },
+    });
+
+    revalidatePath(`/${orgSlug}/samples`, "page");
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to reject sample:", error);
+    return { error: "Failed to reject sample" };
   }
 }
 

@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { IconPlus } from "@tabler/icons-react";
+import { Switch } from "@/components/ui/switch";
 import { createSampleAction } from "@/src/lib/actions/samples";
 import { toast } from "sonner";
 import type { Workflow, User } from "@/src/types";
@@ -58,6 +59,7 @@ export function CreateSampleDialog({
   onOpenChange: setControlledOpen,
 }: CreateSampleDialogProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
+  const [autoGenerateId, setAutoGenerateId] = React.useState(true);
   const [externalId, setExternalId] = React.useState("");
   const [workflowId, setWorkflowId] = React.useState(workflows[0]?.id || "");
   const [assignedTo, setAssignedTo] = React.useState<string>("unassigned");
@@ -76,11 +78,11 @@ export function CreateSampleDialog({
   const setOpen = isControlled ? setControlledOpen : setInternalOpen;
 
   const handleCreate = async () => {
-    if (!externalId.trim() || !workflowId) return;
+    if ((!autoGenerateId && !externalId.trim()) || !workflowId) return;
 
     setIsCreating(true);
     const result = await createSampleAction({
-      externalId: externalId.trim(),
+      externalId: autoGenerateId ? undefined : externalId.trim(),
       projectId,
       workflowId,
       folderId: folderId === "unfiled" ? null : folderId,
@@ -90,7 +92,11 @@ export function CreateSampleDialog({
     setIsCreating(false);
 
     if (result.success) {
-      toast.success("Sample created successfully");
+      toast.success(
+        autoGenerateId && result.data
+          ? `Sample ${result.data.externalId} created`
+          : "Sample created successfully",
+      );
       setOpen?.(false);
       setExternalId("");
       setAssignedTo("unassigned");
@@ -120,13 +126,31 @@ export function CreateSampleDialog({
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <Label htmlFor="externalId">Sample ID</Label>
-            <Input
-              id="externalId"
-              placeholder="e.g. MSQ-2024-001"
-              value={externalId}
-              onChange={(e) => setExternalId(e.target.value)}
-            />
+            <div className="flex items-center justify-between">
+              <Label htmlFor="externalId">Sample ID</Label>
+              <div className="flex items-center gap-1.5">
+                <Switch
+                  id="autoGenerateId"
+                  checked={autoGenerateId}
+                  onCheckedChange={setAutoGenerateId}
+                />
+                <Label htmlFor="autoGenerateId" className="text-xs font-normal text-muted-foreground">
+                  Auto-generate
+                </Label>
+              </div>
+            </div>
+            {autoGenerateId ? (
+              <p className="text-sm text-muted-foreground rounded-md border border-dashed px-3 py-2">
+                Archon will assign the next ID on save (e.g. S-{new Date().toISOString().slice(0, 10).replace(/-/g, "")}-0001).
+              </p>
+            ) : (
+              <Input
+                id="externalId"
+                placeholder="e.g. MSQ-2024-001"
+                value={externalId}
+                onChange={(e) => setExternalId(e.target.value)}
+              />
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="workflow">Workflow</Label>
@@ -194,7 +218,10 @@ export function CreateSampleDialog({
           <Button variant="outline" onClick={() => setOpen?.(false)}>
             Cancel
           </Button>
-          <Button onClick={handleCreate} disabled={isCreating || !externalId.trim() || !workflowId}>
+          <Button
+            onClick={handleCreate}
+            disabled={isCreating || (!autoGenerateId && !externalId.trim()) || !workflowId}
+          >
             {isCreating ? "Creating..." : "Create Sample"}
           </Button>
         </DialogFooter>

@@ -482,6 +482,7 @@ export function SampleListView({
             <TabsTrigger value="in_progress">In Progress</TabsTrigger>
             <TabsTrigger value="completed">Completed</TabsTrigger>
             <TabsTrigger value="on_hold">On Hold</TabsTrigger>
+            <TabsTrigger value="rejected">Rejected</TabsTrigger>
           </TabsList>
           <TabsContent value="all">
             {filteredSamples.length === 0 && searchTerm ? (
@@ -498,6 +499,9 @@ export function SampleListView({
           </TabsContent>
           <TabsContent value="on_hold">
             <DataTable columns={columns} data={filteredSamples.filter((s) => s.status === "ON_HOLD")} />
+          </TabsContent>
+          <TabsContent value="rejected">
+            <DataTable columns={columns} data={filteredSamples.filter((s) => s.status === "REJECTED")} />
           </TabsContent>
         </Tabs>
       )}

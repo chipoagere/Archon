@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getSampleWithStages } from "@/src/lib/db/queries/samples";
 import { SampleDetailView } from "@/src/components/samples/sample-detail-view";
 import { logAuditEvent } from "@/src/lib/actions/audit";
+import { getSampleReportStatusAction } from "@/src/lib/actions/sample-reports";
 import { guardResource } from "@/src/lib/auth/page-guard";
 
 export default async function SampleDetailPage({
@@ -27,5 +28,14 @@ export default async function SampleDetailPage({
     metadata: { externalId: sample.externalId },
   });
 
-  return <SampleDetailView sample={sample} orgSlug={orgSlug} />;
+  const reportStatus = await getSampleReportStatusAction(sampleId, orgSlug);
+
+  return (
+    <SampleDetailView
+      sample={sample}
+      orgSlug={orgSlug}
+      currentUserId={ctx.userId}
+      reportVerified={"isVerified" in reportStatus ? reportStatus.isVerified : false}
+    />
+  );
 }

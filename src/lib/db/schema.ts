@@ -445,6 +445,12 @@ export const sampleStatusEnum = pgEnum("sample_status", [
   "IN_PROGRESS",
   "COMPLETED",
   "ON_HOLD",
+  /**
+   * Failed a quality gate (e.g. accept/reject on receipt) and stopped there —
+   * see `rejectSampleAction`. Terminal, like COMPLETED: the sample does not
+   * advance further, but unlike COMPLETED nothing downstream was produced.
+   */
+  "REJECTED",
 ]);
 
 export const sampleStageStatusEnum = pgEnum("sample_stage_status", [
@@ -452,6 +458,8 @@ export const sampleStageStatusEnum = pgEnum("sample_stage_status", [
   "IN_PROGRESS",
   "COMPLETED",
   "SKIPPED",
+  /** This is the stage a quality-gate rejection happened at; see sample.status. */
+  "REJECTED",
 ]);
 
 export const protocolExecutionStatusEnum = pgEnum("protocol_execution_status", [
@@ -480,6 +488,12 @@ export type StageDefinition = {
   protocolIds?: string[];
   /** SOP IDs auto-assigned when a sample enters this stage */
   sopIds?: string[];
+  /**
+   * A quality gate: this stage can be rejected instead of completed, which
+   * stops the sample here (`sample.status` → REJECTED) rather than advancing
+   * it. Off by default — most stages are not a pass/fail decision point.
+   */
+  allowReject?: boolean;
 };
 
 export type FrameworkRequirement = {
@@ -708,6 +722,23 @@ export const sopCompletion = pgTable(
   ],
 );
 
+/**
+ * The expected range for one analyte's result, so a value can be flagged
+ * normal/abnormal (or in-range/out-of-range) the moment it is entered rather
+ * than left for a reader to work out by eye.
+ *
+ * Two shapes because "normal" means different things for a number (pH between
+ * 4.5 and 8) and a category (glucose is "Negative"; any other option on the
+ * list is a positive result). A field carries whichever one fits its type.
+ */
+export type ProtocolFieldReferenceRange = {
+  /** For number / temperature / volume / concentration fields. */
+  min?: number;
+  max?: number;
+  /** For select fields: which option value(s) count as normal/negative. */
+  normalValues?: string[];
+};
+
 export type ProtocolStepField = {
   id: string;
   name: string;
@@ -715,6 +746,8 @@ export type ProtocolStepField = {
   unit?: string;
   options?: string[];
   required?: boolean;
+  /** Optional — most fields (instrument settings, notes) have no "normal" value. */
+  referenceRange?: ProtocolFieldReferenceRange;
 };
 
 export type ProtocolStep = {

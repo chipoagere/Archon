@@ -34,6 +34,7 @@ import {
   completeProtocolExecutionAction,
   abortProtocolExecutionAction,
 } from "@/src/lib/actions/protocol-executions";
+import { evaluateReferenceRange, formatReferenceRange } from "@/src/lib/protocols/reference-range";
 import type {
   ProtocolExecution,
   ProtocolTemplate,
@@ -342,6 +343,24 @@ export function ProtocolExecutionView({
   );
 }
 
+/** "Normal" / "Abnormal" next to a result, evaluated against the field's reference range. */
+function ResultFlag({ field, value }: { field: ProtocolStepField; value: unknown }) {
+  const flag = evaluateReferenceRange(field, value);
+  if (!flag) return null;
+  return (
+    <span
+      className={cn(
+        "ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium",
+        flag === "normal"
+          ? "bg-green-500/10 text-green-600 dark:text-green-400"
+          : "bg-red-500/10 text-red-600 dark:text-red-400",
+      )}
+    >
+      {flag === "normal" ? "Normal" : "Abnormal"}
+    </span>
+  );
+}
+
 function renderProtocolField(
   field: ProtocolStepField,
   value: unknown,
@@ -357,6 +376,12 @@ function renderProtocolField(
           ({field.unit})
         </span>
       )}
+      {field.referenceRange && (
+        <span className="text-muted-foreground ml-1 text-xs font-normal">
+          &middot; ref: {formatReferenceRange(field.referenceRange, field.unit)}
+        </span>
+      )}
+      <ResultFlag field={field} value={value} />
     </Label>
   );
 

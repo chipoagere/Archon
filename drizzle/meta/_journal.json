@@ -127,6 +127,13 @@
       "when": 1789836164143,
       "tag": "0017_chemical_the_phantom",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1789841966407,
+      "tag": "0018_petite_pixie",
+      "breakpoints": true
     }
   ]
 }

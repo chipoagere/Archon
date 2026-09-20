@@ -10,6 +10,7 @@ import {
   IconChevronLeft,
   IconFlask,
   IconExternalLink,
+  IconBan,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +34,8 @@ import {
 } from "@/src/lib/actions/samples";
 import { SampleStageBadge } from "./sample-stage-badge";
 import { StageDataForm } from "./stage-data-form";
+import { RejectSampleDialog } from "./reject-sample-dialog";
+import { SampleReportPanel } from "./sample-report-panel";
 import { Badge } from "@/components/ui/badge";
 import type {
   Sample,
@@ -95,12 +98,16 @@ export function SampleDetailView({
   sample: initialSample,
   orgSlug,
   currentUserId,
+  reportVerified = false,
 }: {
   sample: SampleWithDetails;
   orgSlug: string;
   currentUserId?: string;
+  /** A non-stale VERIFICATION signature already exists on this sample's report. */
+  reportVerified?: boolean;
 }) {
   const [sample, setSample] = React.useState(initialSample);
+  const [rejectOpen, setRejectOpen] = React.useState(false);
   const { setOverride } = useBreadcrumbOverride();
   React.useEffect(() => {
     setOverride(sample.id, sample.externalId);
@@ -236,6 +243,33 @@ export function SampleDetailView({
     (s) => s.key === sample.currentStage,
   );
   const isLastStage = currentStageIndex >= stages.length - 1;
+  const isRejected = sample.status === "REJECTED";
+  const rejectedStageRow = isRejected
+    ? sample.stages.find((s) => s.status === "REJECTED")
+    : undefined;
+
+  // Same rule as the server enforces in verifySampleReportAction — computed
+  // here too so the "Verify & Sign" button can be disabled up front rather
+  // than only failing after a password prompt. Keyed off `completedBy`, not
+  // the execution's `executedBy` — see that function's comment for why.
+  const testPerformerIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const stage of sample.stages) {
+      if (stage.protocolExecutions.length > 0 && stage.completedBy) {
+        ids.add(stage.completedBy);
+      }
+    }
+    return Array.from(ids);
+  }, [sample.stages]);
+
+  // Once the sample itself is rejected, nothing on it is editable any more —
+  // not just the stage that rejected it. A stage individually marked
+  // COMPLETED/SKIPPED/REJECTED is locked the same way it always was.
+  const stageLocked =
+    isRejected ||
+    selectedStageRow?.status === "COMPLETED" ||
+    selectedStageRow?.status === "SKIPPED" ||
+    selectedStageRow?.status === "REJECTED";
 
   return (
     <div className="p-6 h-full flex flex-col gap-6 overflow-auto bg-muted/5">
@@ -255,6 +289,25 @@ export function SampleDetailView({
         </div>
         <SampleStageBadge status={sample.status} className="text-sm" />
       </div>
+
+      {isRejected && (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3">
+          <IconBan className="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
+          <div className="text-sm">
+            <p className="font-medium text-destructive">
+              Rejected{rejectedStageRow ? ` at ${stages.find((s) => s.key === rejectedStageRow.stageKey)?.name ?? rejectedStageRow.stageKey}` : ""}
+            </p>
+            {rejectedStageRow?.notes && (
+              <p className="text-muted-foreground mt-0.5">{rejectedStageRow.notes}</p>
+            )}
+            {rejectedStageRow?.completer && rejectedStageRow.completedAt && (
+              <p className="text-xs text-muted-foreground mt-1">
+                By {rejectedStageRow.completer.name} &middot; {format(new Date(rejectedStageRow.completedAt), "PPp")}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Stage Timeline */}
       <div className="flex items-center gap-1 overflow-x-auto pb-2">
@@ -293,15 +346,19 @@ export function SampleDetailView({
                     "w-6 h-6 rounded-full flex items-center justify-center text-xs",
                     status === "COMPLETED"
                       ? "bg-green-500 text-white"
-                      : status === "SKIPPED"
-                        ? "bg-yellow-500 text-white"
-                        : status === "IN_PROGRESS"
-                          ? "bg-blue-500 text-white"
-                          : "bg-muted text-muted-foreground",
+                      : status === "REJECTED"
+                        ? "bg-red-500 text-white"
+                        : status === "SKIPPED"
+                          ? "bg-yellow-500 text-white"
+                          : status === "IN_PROGRESS"
+                            ? "bg-blue-500 text-white"
+                            : "bg-muted text-muted-foreground",
                   )}
                 >
                   {status === "COMPLETED" ? (
                     <IconCheck className="h-3.5 w-3.5" />
+                  ) : status === "REJECTED" ? (
+                    <IconBan className="h-3.5 w-3.5" />
                   ) : status === "SKIPPED" ? (
                     <IconPlayerSkipForward className="h-3.5 w-3.5" />
                   ) : (
@@ -332,9 +389,7 @@ export function SampleDetailView({
                       )}
                     </CardDescription>
                   </div>
-                  {selectedStage.skippable &&
-                    selectedStageRow?.status !== "COMPLETED" &&
-                    selectedStageRow?.status !== "SKIPPED" && (
+                  {selectedStage.skippable && !stageLocked && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -354,10 +409,7 @@ export function SampleDetailView({
                     fields={selectedStage.fields}
                     values={stageData}
                     onChange={setStageData}
-                    disabled={
-                      selectedStageRow?.status === "COMPLETED" ||
-                      selectedStageRow?.status === "SKIPPED"
-                    }
+                    disabled={stageLocked}
                     sampleStageId={selectedStageRow?.id}
                   />
                 )}
@@ -372,16 +424,12 @@ export function SampleDetailView({
                     onChange={(e) => setStageNotes(e.target.value)}
                     placeholder="Add any observations or notes..."
                     rows={3}
-                    disabled={
-                      selectedStageRow?.status === "COMPLETED" ||
-                      selectedStageRow?.status === "SKIPPED"
-                    }
+                    disabled={stageLocked}
                   />
                 </div>
 
                 {/* Save button */}
-                {selectedStageRow?.status !== "COMPLETED" &&
-                  selectedStageRow?.status !== "SKIPPED" && (
+                {!stageLocked && (
                     <div className="flex gap-2 justify-end">
                       <Button
                         onClick={handleSaveStage}
@@ -394,43 +442,66 @@ export function SampleDetailView({
               </CardContent>
             </Card>
 
-            {/* Advance button */}
+            {/* Advance button, or Accept/Reject at a quality-gate stage */}
             {selectedStageKey === sample.currentStage &&
-              sample.status !== "COMPLETED" && (
+              sample.status !== "COMPLETED" &&
+              !isRejected && (
                 <Card className="shadow-none border-muted/60">
                   <CardContent className="pt-6">
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="font-medium">
-                          {isLastStage
-                            ? "Complete Sample"
-                            : "Advance to Next Stage"}
+                          {selectedStage.allowReject
+                            ? "Accept or reject this sample"
+                            : isLastStage
+                              ? "Complete Sample"
+                              : "Advance to Next Stage"}
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          {isLastStage
-                            ? "Mark this sample as fully completed."
-                            : `Move to: ${stages[currentStageIndex + 1]?.name}`}
+                          {selectedStage.allowReject
+                            ? "This is a quality gate — reject stops the workflow here, with a reason recorded."
+                            : isLastStage
+                              ? "Mark this sample as fully completed."
+                              : `Move to: ${stages[currentStageIndex + 1]?.name}`}
                         </p>
                       </div>
-                      <Button
-                        onClick={handleAdvance}
-                        disabled={isAdvancing}
-                        className="gap-2"
-                      >
-                        {isAdvancing ? (
-                          "Processing..."
-                        ) : isLastStage ? (
-                          <>
-                            <IconCheck className="h-4 w-4" />
-                            Complete
-                          </>
-                        ) : (
-                          <>
-                            Advance
-                            <IconArrowRight className="h-4 w-4" />
-                          </>
+                      <div className="flex gap-2">
+                        {selectedStage.allowReject && (
+                          <Button
+                            variant="outline"
+                            className="text-destructive gap-2"
+                            onClick={() => setRejectOpen(true)}
+                            disabled={isAdvancing}
+                          >
+                            <IconBan className="h-4 w-4" />
+                            Reject
+                          </Button>
                         )}
-                      </Button>
+                        <Button
+                          onClick={handleAdvance}
+                          disabled={isAdvancing}
+                          className="gap-2"
+                        >
+                          {isAdvancing ? (
+                            "Processing..."
+                          ) : selectedStage.allowReject ? (
+                            <>
+                              <IconCheck className="h-4 w-4" />
+                              Accept &amp; Continue
+                            </>
+                          ) : isLastStage ? (
+                            <>
+                              <IconCheck className="h-4 w-4" />
+                              Complete
+                            </>
+                          ) : (
+                            <>
+                              Advance
+                              <IconArrowRight className="h-4 w-4" />
+                            </>
+                          )}
+                        </Button>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -459,9 +530,16 @@ export function SampleDetailView({
                 )}
                 {selectedStageRow?.completedBy && selectedStageRow.completer && (
                   <div className="flex items-center gap-2 text-sm">
-                    <IconCheck className="h-4 w-4 text-green-500" />
+                    {selectedStageRow.status === "REJECTED" ? (
+                      <IconBan className="h-4 w-4 text-destructive" />
+                    ) : (
+                      <IconCheck className="h-4 w-4 text-green-500" />
+                    )}
                     <div>
-                      <p className="font-medium">Completed by {selectedStageRow.completer.name}</p>
+                      <p className="font-medium">
+                        {selectedStageRow.status === "REJECTED" ? "Rejected by" : "Completed by"}{" "}
+                        {selectedStageRow.completer.name}
+                      </p>
                       {selectedStageRow.completedAt && (
                         <p className="text-xs text-muted-foreground">
                           {format(new Date(selectedStageRow.completedAt), "PPp")}
@@ -560,9 +638,29 @@ export function SampleDetailView({
                 </CardContent>
               </Card>
             )}
+
+            <SampleReportPanel
+              orgSlug={orgSlug}
+              sampleId={sample.id}
+              sampleExternalId={sample.externalId}
+              eligible={!isRejected}
+              isVerified={reportVerified}
+              currentUserId={currentUserId}
+              testPerformerIds={testPerformerIds}
+            />
           </div>
         </div>
       )}
+
+      <RejectSampleDialog
+        open={rejectOpen}
+        onOpenChange={setRejectOpen}
+        orgSlug={orgSlug}
+        sampleId={sample.id}
+        sampleExternalId={sample.externalId}
+        stageName={selectedStage?.name ?? sample.currentStage}
+        onRejected={() => window.location.reload()}
+      />
     </div>
   );
 }

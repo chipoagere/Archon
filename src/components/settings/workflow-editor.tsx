@@ -38,6 +38,7 @@ import {
   updateWorkflowAction,
   deleteWorkflowAction,
   seedMalariaWorkflowAction,
+  seedClinicalWorkflowAction,
 } from "@/src/lib/actions/workflows";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -85,7 +86,11 @@ export function WorkflowEditor({
     setEditingWorkflow(workflow);
     setName(workflow.name);
     setDescription(workflow.description || "");
-    setStages((workflow.stages as StageDefinition[]) || []);
+    // Stages created before `fields` was required (older seed data) may not
+    // carry it at all — backfill so the rest of the editor can assume it exists.
+    setStages(
+      ((workflow.stages as StageDefinition[]) || []).map((s) => ({ ...s, fields: s.fields ?? [] })),
+    );
   };
 
   const handleSave = async () => {
@@ -152,6 +157,16 @@ export function WorkflowEditor({
     const result = await seedMalariaWorkflowAction(organizationId, orgSlug);
     if (result.success) {
       toast.success("Malaria workflow seeded");
+      window.location.reload();
+    } else {
+      toast.error(("error" in result ? result.error : null) || "Failed to seed");
+    }
+  };
+
+  const handleSeedClinical = async () => {
+    const result = await seedClinicalWorkflowAction(organizationId, orgSlug);
+    if (result.success) {
+      toast.success("Clinical Sample Workflow seeded — see Protocols for the Urinalysis Panel");
       window.location.reload();
     } else {
       toast.error(("error" in result ? result.error : null) || "Failed to seed");
@@ -244,6 +259,11 @@ export function WorkflowEditor({
               Seed Malaria Pipeline
             </Button>
           )}
+          {!workflows.some((w) => w.name === "Clinical Sample Workflow") && (
+            <Button variant="outline" onClick={handleSeedClinical}>
+              Seed Clinical Workflow (Urinalysis example)
+            </Button>
+          )}
           <Button onClick={startCreate}>
             <IconPlus className="h-4 w-4 mr-1" />
             New Workflow
@@ -287,7 +307,7 @@ export function WorkflowEditor({
                     <span className="text-sm px-2 py-1 rounded bg-muted">
                       {stage.name}
                       <span className="text-xs text-muted-foreground ml-1">
-                        ({stage.fields.length} fields)
+                        ({(stage.fields ?? []).length} fields)
                       </span>
                     </span>
                   </React.Fragment>
@@ -371,6 +391,15 @@ export function WorkflowEditor({
                             checked={stage.skippable || false}
                             onCheckedChange={(checked) =>
                               updateStage(stageIdx, { skippable: checked })
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Label className="text-xs mr-1">Quality gate</Label>
+                          <Switch
+                            checked={stage.allowReject || false}
+                            onCheckedChange={(checked) =>
+                              updateStage(stageIdx, { allowReject: checked })
                             }
                           />
                         </div>

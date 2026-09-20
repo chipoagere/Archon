@@ -25,6 +25,7 @@ export type WebhookEvent =
   | "sample.created"
   | "sample.updated"
   | "sample.completed"
+  | "sample.rejected"
   | "notebook.created"
   | "notebook.finalized"
   | "protocol.executed"

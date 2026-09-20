@@ -42,6 +42,9 @@ export const createWorkflowSchema = z.object({
           }),
         ),
         skippable: z.boolean().optional(),
+        protocolIds: z.array(z.string()).optional(),
+        sopIds: z.array(z.string()).optional(),
+        allowReject: z.boolean().optional(),
       }),
     )
     .min(1, "At least one stage is required"),
