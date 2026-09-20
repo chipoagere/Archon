@@ -68,8 +68,7 @@ interface Props {
   } | null;
   providers: ProviderSummary[];
   // No `code` here on purpose: this is a client component, so anything in it is
-  // shipped to every administrator of every laboratory. The pilot code is
-  // handed out by email now — see PILOT_CODE.
+  // shipped to every administrator of every laboratory — see PILOT_CODE.
   pilot: {
     remaining: number;
     total: number;

@@ -20,23 +20,20 @@
 import type { Tier } from "./types";
 
 /**
- * The pilot code. **Not published.**
- *
- * It used to be printed under the tiers on `/pricing` for anyone to take. It is
- * now given out deliberately — by email, to laboratories we have chosen to put
- * in the cohort — so that the five places go where they are useful rather than
- * to whoever reads the pricing page first.
+ * The pilot code. **Not printed on the site** — handed out through whatever
+ * channel is live (2026-09-12: the Product Hunt launch post/comments).
  *
  * The value is unchanged, so any code already handed out still redeems.
  *
- * Withholding it is not the security control and must not be relied on as one:
- * the redemption cap enforced in SQL, one pilot per laboratory, and the rate
- * limit on `redeemPilotCodeAction` are what actually bound this. Not printing
- * it is a commercial choice about who gets in. Consequently this constant must
- * never reach a client component or a public page — `PilotAvailability`
- * deliberately does not carry it.
+ * Withholding it from the site is not the security control and must not be
+ * relied on as one: the redemption cap enforced in SQL, one pilot per
+ * laboratory, and the rate limit on `redeemPilotCodeAction` are what actually
+ * bound this — a code posted publicly on Product Hunt is still capped at
+ * `PILOT_MAX_REDEMPTIONS`. Consequently this constant must never reach a
+ * client component or a public *page* — `PilotAvailability` deliberately does
+ * not carry it — even though the code itself is now intentionally public.
  */
-export const PILOT_CODE = "ARCHON-PILOT-QRN6-4T2K";
+export const PILOT_CODE = "PRODUCTHUNT";
 
 /** How many distinct laboratories may redeem it, in total, ever. */
 export const PILOT_MAX_REDEMPTIONS = 5;

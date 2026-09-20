@@ -50,6 +50,7 @@ export function LandingPage({ pilot }: { pilot: PilotAvailability }) {
       <main className="flex-1">
         <Hero pilot={pilot} />
         <Premise />
+        <Cost />
         <Integrity />
         <Modules />
         <Accreditation />
@@ -156,6 +157,45 @@ function Premise() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{point.body}</p>
             </div>
           ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cost of non-compliance                                                    */
+/* -------------------------------------------------------------------------- */
+
+function Cost() {
+  return (
+    <section className="border-b">
+      <div className="mx-auto w-full max-w-6xl px-6 py-16 lg:py-20">
+        <div className="max-w-3xl">
+          <Eyebrow>What non-compliance costs</Eyebrow>
+          <h2 className="mt-4 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+            This is not a hypothetical. It is what laboratories are already losing.
+          </h2>
+          <p className="mt-5 text-base leading-relaxed text-muted-foreground">
+            A failed audit rarely ends with a corrective action plan and an apology. It ends with a
+            recall, a suspended accreditation, or a regulator who stops taking the laboratory&rsquo;s
+            word for anything — and the record that would prove otherwise is exactly what was
+            missing.
+          </p>
+        </div>
+
+        <div className="mt-8 max-w-3xl rounded-lg border-l-2 border-l-primary bg-muted/40 py-4 pl-5 pr-4">
+          <p className="text-sm leading-relaxed">
+            The U.S. Department of Justice fined one generic drug manufacturer{" "}
+            <strong className="font-semibold">$500 million</strong> after investigators found its
+            laboratories had fabricated the stability and quality data behind FDA approval of its
+            drugs — the same class of failure a tamper-evident audit chain exists to rule out.
+          </p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            U.S. Department of Justice, Office of Public Affairs, May 13, 2013 — Ranbaxy USA Inc.
+            guilty plea and $500 million settlement for cGMP violations and false statements to the
+            FDA.
+          </p>
         </div>
       </div>
     </section>
