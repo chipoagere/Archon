@@ -16,6 +16,9 @@ import {
   IconPackageImport,
   IconQrcode,
   IconTruckDelivery,
+  IconAlertTriangle,
+  IconX,
+  IconCheck,
 } from "@tabler/icons-react";
 import { StockScanStation } from "./stock-scan-station";
 import { ItemLabelsPanel } from "./item-labels-panel";
@@ -71,12 +74,17 @@ import {
   updateStockItemAction,
   adjustStockQuantityAction,
   deleteStockItemAction,
+  acknowledgeStockAlertAction,
 } from "@/src/lib/actions/stockroom";
-import type { StockItem, StockTransaction, Supplier } from "@/src/types";
+import type { StockItem, StockTransaction, StockAlert, Supplier } from "@/src/types";
 
 type StockItemWithDetails = StockItem & {
   supplier: Supplier | null;
   transactions: StockTransaction[];
+};
+
+type StockAlertWithItem = StockAlert & {
+  stockItem?: { id: string; name: string; unit: string; location: string | null } | null;
 };
 
 const statusColors: Record<string, string> = {
@@ -86,14 +94,28 @@ const statusColors: Record<string, string> = {
   DISCONTINUED: "bg-muted text-muted-foreground",
 };
 
+/** One line describing an alert, for the banner and any per-item listing. */
+function describeStockAlert(alert: StockAlertWithItem): string {
+  const unit = alert.stockItem?.unit ?? "";
+  if (alert.kind === "low_stock") {
+    return `↓ ${alert.value} ${unit} left (reorder point: ${alert.threshold})`;
+  }
+  const date = format(new Date(alert.value), "PP");
+  return alert.direction === "passed"
+    ? `Expired ${date}`
+    : `Expires ${date} (within ${alert.threshold})`;
+}
+
 type ItemFormData = {
   name: string; description: string; catalogNumber: string;
   category: string; unit: string; quantity: string; minimumQuantity: string; location: string;
+  expiryDate: string; expiryAlertDays: string;
 };
 
 const emptyItemForm: ItemFormData = {
   name: "", description: "", catalogNumber: "", category: "",
   unit: "", quantity: "0", minimumQuantity: "0", location: "",
+  expiryDate: "", expiryAlertDays: "30",
 };
 
 function StockItemFormDialog({
@@ -116,6 +138,8 @@ function StockItemFormDialog({
         catalogNumber: initial.catalogNumber ?? "", category: initial.category ?? "",
         unit: initial.unit, quantity: String(initial.quantity),
         minimumQuantity: String(initial.minimumQuantity), location: initial.location ?? "",
+        expiryDate: initial.expiryDate ? new Date(initial.expiryDate).toISOString().slice(0, 10) : "",
+        expiryAlertDays: String(initial.expiryAlertDays ?? 30),
       } : emptyItemForm);
       setSupplierId(initial?.supplierId ?? "none");
     }
@@ -133,6 +157,8 @@ function StockItemFormDialog({
     if (initial) {
       const r = await updateStockItemAction(initial.id, {
         ...form, minimumQuantity: Number(form.minimumQuantity),
+        expiryDate: form.expiryDate || null,
+        expiryAlertDays: Number(form.expiryAlertDays) || 30,
         supplierId: supplierId === "none" ? undefined : supplierId, orgSlug,
       });
       setLoading(false);
@@ -141,6 +167,8 @@ function StockItemFormDialog({
     } else {
       const r = await createStockItemAction({
         ...form, quantity: Number(form.quantity), minimumQuantity: Number(form.minimumQuantity),
+        expiryDate: form.expiryDate || null,
+        expiryAlertDays: Number(form.expiryAlertDays) || 30,
         supplierId: supplierId === "none" ? undefined : supplierId, organizationId, orgSlug,
       });
       setLoading(false);
@@ -163,6 +191,14 @@ function StockItemFormDialog({
           <div className="space-y-1"><Label>Location</Label><Input {...field("location")} placeholder="Fridge A, Shelf 2..." /></div>
           <div className="space-y-1"><Label>Quantity</Label><Input type="number" min={0} {...field("quantity")} /></div>
           <div className="space-y-1"><Label>Min Quantity</Label><Input type="number" min={0} {...field("minimumQuantity")} /></div>
+          <div className="space-y-1">
+            <Label>Expiry Date</Label>
+            <Input type="date" {...field("expiryDate")} />
+          </div>
+          <div className="space-y-1">
+            <Label>Alert (days before)</Label>
+            <Input type="number" min={0} {...field("expiryAlertDays")} disabled={!form.expiryDate} />
+          </div>
           <div className="col-span-2 space-y-1">
             <Label>Supplier</Label>
             <Select value={supplierId} onValueChange={setSupplierId}>
@@ -307,15 +343,19 @@ export function StockRoomView({
   organizationId,
   orgSlug,
   members = [],
+  alerts: initialAlerts = [],
 }: {
   items: StockItemWithDetails[];
   suppliers: Supplier[];
   organizationId: string;
   orgSlug: string;
   members?: { userId: string; name: string; email: string }[];
+  alerts?: StockAlertWithItem[];
 }) {
   const router = useRouter();
   const [items, setItems] = React.useState(initialItems);
+  const [alerts, setAlerts] = React.useState(initialAlerts);
+  const [alertBannerDismissed, setAlertBannerDismissed] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [catFilter, setCatFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -334,6 +374,17 @@ export function StockRoomView({
   const refresh = React.useCallback(() => router.refresh(), [router]);
 
   React.useEffect(() => setItems(initialItems), [initialItems]);
+  React.useEffect(() => setAlerts(initialAlerts), [initialAlerts]);
+
+  const handleAcknowledgeAlert = async (alertId: string) => {
+    const r = await acknowledgeStockAlertAction(alertId, orgSlug);
+    if (r.success) {
+      setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+      toast.success("Alert acknowledged");
+    } else {
+      toast.error(r.error ?? "Failed");
+    }
+  };
 
   const categories = React.useMemo(() => {
     const s = new Set<string>();
@@ -386,6 +437,50 @@ export function StockRoomView({
         <p className="text-sm text-muted-foreground">Lab consumables, reagents, and supplies.</p>
       </div>
 
+      {alerts.length > 0 && !alertBannerDismissed && (
+        <div className="flex flex-col gap-2 p-4 rounded-lg border border-destructive/40 bg-destructive/5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-destructive font-medium text-sm">
+              <IconAlertTriangle className="h-4 w-4" />
+              {alerts.length} Stock Alert{alerts.length !== 1 ? "s" : ""}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 text-muted-foreground"
+              onClick={() => setAlertBannerDismissed(true)}
+            >
+              <IconX className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="space-y-1.5">
+            {alerts.slice(0, 5).map((alert) => (
+              <div key={alert.id} className="flex items-center justify-between gap-3 text-sm">
+                <div className="flex items-center gap-2 text-foreground min-w-0">
+                  <span className="font-medium text-muted-foreground shrink-0">
+                    {alert.stockItem?.name ?? "—"}
+                  </span>
+                  <span className="text-muted-foreground shrink-0">·</span>
+                  <span className="truncate">{describeStockAlert(alert)}</span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-6 text-xs px-2 shrink-0"
+                  onClick={() => handleAcknowledgeAlert(alert.id)}
+                >
+                  <IconCheck className="h-3 w-3 mr-1" />
+                  Acknowledge
+                </Button>
+              </div>
+            ))}
+            {alerts.length > 5 && (
+              <p className="text-xs text-muted-foreground">and {alerts.length - 5} more…</p>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative w-full sm:w-64">
           <IconSearch className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -424,6 +519,7 @@ export function StockRoomView({
                 <TableHead>Category</TableHead>
                 <TableHead>Quantity</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Expiry</TableHead>
                 <TableHead>Supplier</TableHead>
                 <TableHead>Location</TableHead>
                 <TableHead className="w-10" />
@@ -445,9 +541,36 @@ export function StockRoomView({
                     <TableCell>{item.category ?? "—"}</TableCell>
                     <TableCell>{item.quantity} {item.unit}</TableCell>
                     <TableCell>
-                      <Badge variant="outline" className={`text-xs ${statusColors[item.status]}`}>
-                        {item.status.replace("_", " ")}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="outline" className={`text-xs ${statusColors[item.status]}`}>
+                          {item.status.replace("_", " ")}
+                        </Badge>
+                        {(() => {
+                          const count = alerts.filter(a => a.stockItemId === item.id).length;
+                          return count > 0 ? (
+                            <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">
+                              {count} alert{count !== 1 ? "s" : ""}
+                            </Badge>
+                          ) : null;
+                        })()}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {item.expiryDate ? (
+                        (() => {
+                          const expiry = new Date(item.expiryDate!);
+                          const warnAt = new Date(expiry.getTime() - item.expiryAlertDays * 86400000);
+                          const now = new Date();
+                          const cls = now >= expiry
+                            ? "text-red-600"
+                            : now >= warnAt
+                              ? "text-amber-600"
+                              : "text-muted-foreground";
+                          return <span className={`text-sm ${cls}`}>{format(expiry, "PP")}</span>;
+                        })()
+                      ) : (
+                        <span className="text-sm text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{item.supplier?.name ?? "—"}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{item.location ?? "—"}</TableCell>
@@ -473,7 +596,7 @@ export function StockRoomView({
                   </TableRow>
                   {expandedId === item.id && (
                     <TableRow>
-                      <TableCell colSpan={8} className="bg-muted/10 px-4 py-3">
+                      <TableCell colSpan={9} className="bg-muted/10 px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground mb-2">Transaction History</p>
                         {item.transactions.length === 0 ? (
                           <p className="text-xs text-muted-foreground">No transactions yet.</p>
@@ -511,6 +634,8 @@ export function StockRoomView({
             ? { ...i, quantity: newQty, status: newStatus as any, transactions: [tx, ...i.transactions] }
             : i
           ));
+          // The server may have just raised a low-stock alert; pick it up.
+          refresh();
         }} />
 
       <AlertDialog open={!!deleteId} onOpenChange={o => !o && setDeleteId(null)}>

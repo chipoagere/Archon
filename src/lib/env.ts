@@ -249,8 +249,12 @@ export const env = {
     process.env.OPENROUTER_MODEL_CLASSIFICATION || "anthropic/claude-haiku-4.5",
 
   /**
-   * Shared secret for the sensor offline watchdog endpoint. When unset the
-   * endpoint is open — acceptable on a private network, not on the internet.
+   * Shared secret for the watchdog endpoints — sensor offline
+   * (/api/v1/monitor/watchdog) and consumable expiry (/api/v1/inventory/watchdog).
+   * One secret for both: they exist for the same reason (an external
+   * scheduler triggering a periodic sweep) and are equally low-stakes to
+   * share. When unset the endpoints are open — acceptable on a private
+   * network, not on the internet.
    */
   WATCHDOG_SECRET: optional("WATCHDOG_SECRET"),
 

@@ -18,6 +18,7 @@ import {
   supplier,
   stockItem,
   stockTransaction,
+  stockAlert,
   equipment,
   maintenanceRecord,
   dataSet,
@@ -153,6 +154,10 @@ export type NewStockItem = InferInsertModel<typeof stockItem>;
 export type StockTransaction = InferSelectModel<typeof stockTransaction>;
 export type NewStockTransaction = InferInsertModel<typeof stockTransaction>;
 
+// Stock Alert (low stock, expiry)
+export type StockAlert = InferSelectModel<typeof stockAlert>;
+export type NewStockAlert = InferInsertModel<typeof stockAlert>;
+
 // Equipment
 export type Equipment = InferSelectModel<typeof equipment>;
 export type NewEquipment = InferInsertModel<typeof equipment>;
@@ -187,7 +192,7 @@ export type { StageDefinition, StageFieldDefinition, ProtocolStep, ProtocolStepF
 
 // Extended types for new modules
 export type SupplierWithCreator = Supplier & { creator: User | null };
-export type StockItemWithSupplier = StockItem & { supplier: Supplier | null; creator: User | null; transactions: StockTransaction[] };
+export type StockItemWithSupplier = StockItem & { supplier: Supplier | null; creator: User | null; transactions: StockTransaction[]; alerts?: StockAlert[] };
 export type EquipmentWithRecords = Equipment & { creator: User | null; maintenanceRecords: MaintenanceRecord[] };
 export type DataSetWithUploader = DataSet & { uploader: User; project: Project | null };
 

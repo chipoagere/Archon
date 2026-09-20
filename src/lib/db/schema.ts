@@ -2073,6 +2073,20 @@ export const stockItem = pgTable("stock_item", {
   supplierId: text("supplier_id").references(() => supplier.id),
 
   /**
+   * When this batch expires. Null for supplies that don't — a centrifuge
+   * tube rack has no expiry date, and requiring one would just train people
+   * to enter a meaningless far-future date.
+   */
+  expiryDate: timestamp("expiry_date"),
+  /**
+   * How many days before `expiryDate` counts as "approaching" for alerting.
+   * Per item rather than a global constant: a slow-moving frozen reagent and
+   * a same-week reactive both live in this table, and one warning window does
+   * not fit both.
+   */
+  expiryAlertDays: integer("expiry_alert_days").default(30).notNull(),
+
+  /**
    * The barcode printed on the manufacturer's packaging, read on arrival.
    * Not globally unique — two organizations stock the same catalogue item —
    * so uniqueness is enforced per organization by the index below.
@@ -2181,6 +2195,33 @@ export const stockTransaction = pgTable("stock_transaction", {
   performedBy: text("performed_by").references(() => user.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/**
+ * Stock alerts — low stock and expiry.
+ *
+ * Deliberately the same shape as `monitorAlert`: a `kind` distinguishing what
+ * triggered it, `value`/`threshold`/`direction` describing the breach, and an
+ * acknowledge trail. A laboratory that already knows how to work an
+ * environmental-monitoring alert should not have to learn a second UI for a
+ * stockroom one. One open (unacknowledged) alert per item per kind, exactly
+ * like a threshold breach — see `raiseLowStockAlert` / `runExpiryWatchdog`.
+ */
+export const stockAlert = pgTable(
+  "stock_alert",
+  {
+    id: text("id").primaryKey(),
+    stockItemId: text("stock_item_id").notNull().references(() => stockItem.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // "low_stock" | "expiry"
+    value: text("value").notNull(),
+    threshold: text("threshold").notNull(),
+    direction: text("direction").notNull(), // "below" | "approaching" | "passed"
+    acknowledged: boolean("acknowledged").default(false).notNull(),
+    acknowledgedBy: text("acknowledged_by").references(() => user.id),
+    acknowledgedAt: timestamp("acknowledged_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("stockAlert_stockItemId_idx").on(table.stockItemId)],
+);
 
 export const equipmentStatusEnum = pgEnum("equipment_status", [
   "OPERATIONAL",
@@ -2319,6 +2360,7 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
     references: [user.id],
   }),
   transactions: many(stockTransaction),
+  alerts: many(stockAlert),
 }));
 
 export const stockTransactionRelations = relations(stockTransaction, ({ one }) => ({
@@ -2328,6 +2370,17 @@ export const stockTransactionRelations = relations(stockTransaction, ({ one }) =
   }),
   performer: one(user, {
     fields: [stockTransaction.performedBy],
+    references: [user.id],
+  }),
+}));
+
+export const stockAlertRelations = relations(stockAlert, ({ one }) => ({
+  stockItem: one(stockItem, {
+    fields: [stockAlert.stockItemId],
+    references: [stockItem.id],
+  }),
+  acknowledger: one(user, {
+    fields: [stockAlert.acknowledgedBy],
     references: [user.id],
   }),
 }));

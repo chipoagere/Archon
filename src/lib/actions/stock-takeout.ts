@@ -12,6 +12,7 @@ import {
   itemQrUrl,
 } from "@/src/lib/inventory/item-qr";
 import { maybeReorder, type ReorderOutcome } from "@/src/lib/inventory/reorder";
+import { raiseLowStockAlert } from "@/src/lib/inventory/stock-alerts";
 import { logAuditEvent } from "./audit";
 
 /**
@@ -180,6 +181,20 @@ export async function takeOutStockAction(input: {
 
   let reorder: ReorderOutcome | null = null;
   if (remaining <= item.minimumQuantity) {
+    // Alerting and auto-reordering are separate concerns raised from the same
+    // event: the alert is always visible to the whole lab; the reorder only
+    // fires when this item has opted in. See adjustStockQuantityAction in
+    // stockroom.ts for the identical call on the manual fallback path.
+    try {
+      await raiseLowStockAlert({
+        stockItemId: item.id,
+        quantity: remaining,
+        minimumQuantity: item.minimumQuantity,
+      });
+    } catch (error) {
+      console.error("Low stock alert failed:", error);
+    }
+
     try {
       reorder = await maybeReorder({
         stockItemId: item.id,
