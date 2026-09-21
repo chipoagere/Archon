@@ -49,7 +49,10 @@ export type AuditAction =
   // Staff attendance
   | "CLOCK_IN" | "CLOCK_OUT" | "CREATE_TIME_ENTRY" | "UPDATE_TIME_ENTRY" | "DELETE_TIME_ENTRY"
   // Sample quality gate and reporting
-  | "REJECT_SAMPLE" | "EMAIL_SAMPLE_REPORT";
+  | "REJECT_SAMPLE" | "EMAIL_SAMPLE_REPORT"
+  // Daily instrument checks (ISO/IEC 17025 6.4.10)
+  | "CREATE_INSTRUMENT_CHECK" | "UPDATE_INSTRUMENT_CHECK"
+  | "RECORD_INSTRUMENT_CHECK" | "RETURN_EQUIPMENT_TO_SERVICE";
 
 export type AuditResourceType =
   | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
@@ -67,7 +70,8 @@ export type AuditResourceType =
   | "COMPETENCY" | "CALIBRATION" | "EVIDENCE_PACK"
   | "COMPLIANCE_SCAN"
   | "COMPLIANCE_AI_FINDING"
-  | "TIME_ENTRY";
+  | "TIME_ENTRY"
+  | "INSTRUMENT_CHECK";
 
 /**
  * Maps an audit resource type to the ownership chain used to resolve which

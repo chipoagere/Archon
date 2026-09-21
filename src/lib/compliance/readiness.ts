@@ -24,6 +24,7 @@ import { db } from "@/src/lib/db";
 import {
   auditLog,
   calibrationRecord,
+  instrumentCheck,
   competency,
   competencyRecord,
   complianceCheck,
@@ -40,6 +41,7 @@ import {
   sample,
   sop,
 } from "@/src/lib/db/schema";
+import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
 import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
 import { verifyAuditChain } from "@/src/lib/audit/chain";
 import { applyEstateFindings, loadEstateFindings } from "./estate";
@@ -129,6 +131,12 @@ export interface LabFacts {
   calibrationRecordCount: number;
   calibrationsWithTraceability: number;
 
+  // Intermediate (daily) instrument checks — ISO/IEC 17025 6.4.10.
+  instrumentCheckCount: number;
+  instrumentCheckExpected: number;
+  instrumentCheckPerformed: number;
+  instrumentCheckAdherence: number;
+
   competencyCount: number;
   competencyRecordCount: number;
   competentRecordCount: number;
@@ -160,6 +168,8 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     competencyRecordRows,
     nonconformityRows,
     auditRows,
+    instrumentCheckRows,
+    checkAdherence,
   ] = await Promise.all([
     db
       .select({
@@ -269,6 +279,15 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
       })
       .from(auditLog)
       .where(eq(auditLog.organizationId, organizationId)),
+
+    db
+      .select({ total: count() })
+      .from(instrumentCheck)
+      .where(
+        and(eq(instrumentCheck.organizationId, organizationId), eq(instrumentCheck.active, true)),
+      ),
+
+    getCheckAdherence(organizationId, 30),
   ]);
 
   // Chain verification is the expensive one; run it only when there is a trail.
@@ -317,6 +336,11 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     equipmentOverdue: equipmentRows[0]?.overdue ?? 0,
     calibrationRecordCount: calibrationRows[0]?.total ?? 0,
     calibrationsWithTraceability: calibrationRows[0]?.traceable ?? 0,
+
+    instrumentCheckCount: instrumentCheckRows[0]?.total ?? 0,
+    instrumentCheckExpected: checkAdherence.expected,
+    instrumentCheckPerformed: checkAdherence.performed,
+    instrumentCheckAdherence: checkAdherence.percent,
 
     competencyCount: competencyRows[0]?.total ?? 0,
     competencyRecordCount: competencyRecordRows[0]?.total ?? 0,
@@ -489,8 +513,21 @@ const probeEquipment: Probe = (f) => {
       "/inventory/equipment",
     );
   }
+  // Calibration is in order. Intermediate checks (ISO/IEC 17025 6.4.10) are
+  // what show the instrument was still true this morning, so a lab recording
+  // them poorly is worth flagging even when its certificates are current.
+  if (f.instrumentCheckCount > 0 && f.instrumentCheckAdherence < 90) {
+    return partial(
+      `All ${f.equipmentRequiringCalibration} instrument(s) are within their calibration interval, but only ${f.instrumentCheckPerformed} of ${f.instrumentCheckExpected} expected daily instrument check(s) were performed in the last 30 days (${f.instrumentCheckAdherence}%).`,
+      "Perform the defined daily checks, or change the frequency to one the laboratory actually keeps. A gap in the record is read as an unchecked instrument.",
+      "/quality/daily-checks",
+    );
+  }
   return satisfied(
-    `All ${f.equipmentRequiringCalibration} instrument(s) requiring calibration are within interval, supported by ${f.calibrationRecordCount} calibration record(s).`,
+    `All ${f.equipmentRequiringCalibration} instrument(s) requiring calibration are within interval, supported by ${f.calibrationRecordCount} calibration record(s).` +
+      (f.instrumentCheckCount > 0
+        ? ` ${f.instrumentCheckCount} daily instrument check(s) are defined, at ${f.instrumentCheckAdherence}% adherence over the last 30 days.`
+        : " No intermediate (daily) instrument checks are defined — consider recording them for instruments whose readings affect a reported result."),
   );
 };
 

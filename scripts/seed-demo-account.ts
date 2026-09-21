@@ -47,6 +47,8 @@ import {
   sop,
   protocolTemplate,
   equipment,
+  instrumentCheck,
+  instrumentCheckResult,
   calibrationRecord,
   competency,
   competencyRecord,
@@ -440,8 +442,11 @@ async function seed() {
     { name: "Gel documentation system", model: "GelDoc Go", serial: "BR-GD-3320", cal: false, interval: null, last: null, next: null },
   ];
 
+  const instrumentIds: Record<string, string> = {};
+
   for (const inst of instruments) {
     const eid = id();
+    instrumentIds[inst.name] = eid;
     const overdue = inst.next !== null && inst.next < 0;
     await db.insert(equipment).values({
       id: eid,
@@ -485,6 +490,166 @@ async function seed() {
     }
   }
   console.log("  equipment 5 instruments (1 overdue and withdrawn from service)");
+
+  // ── Daily instrument checks — ISO/IEC 17025 6.4.10 ─────────────────────────
+  // The annual certificate says the balance was true last March. These say it
+  // was true this morning. One failure nine days ago, corrected and returned
+  // to service, because a register with no failure in it reads as a register
+  // nobody uses.
+  const dayString = (n: number) => {
+    const d = days(n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  const checkDefs = [
+    {
+      instrument: "Analytical balance",
+      name: "200 g check weight",
+      unit: "g",
+      target: 200,
+      tolerance: 0.003,
+      reference: "Class E2 200 g weight, cert. CW-4471",
+      instructions: "Allow 30 minutes warm-up. Close the draught shield before reading.",
+      // A little drift, one excursion nine days ago.
+      readings: (n: number) => (n === -9 ? 200.0071 : 200 + (n % 3) * 0.0008 - 0.0004),
+    },
+    {
+      instrument: "-80 °C freezer",
+      name: "Reference thermometer reading",
+      unit: "°C",
+      target: -80,
+      tolerance: 3,
+      reference: "Traceable reference thermometer RT-19, cert. TH-2209",
+      instructions: "Read the reference probe, not the door display.",
+      readings: (n: number) => -80 + ((n % 4) - 1.5) * 0.8,
+    },
+    {
+      instrument: "Thermocycler A (Bio-Rad C1000)",
+      name: "Block temperature verification (95 °C hold)",
+      unit: "°C",
+      target: 95,
+      tolerance: 0.5,
+      reference: "Calibrated block probe TP-07, cert. TP-1183",
+      instructions: "Run the verification programme and read the block probe at the 95 °C hold.",
+      readings: (n: number) => 95 + ((n % 5) - 2) * 0.09,
+    },
+  ];
+
+  let checkResultCount = 0;
+
+  for (const def of checkDefs) {
+    const equipmentId = instrumentIds[def.instrument];
+    if (!equipmentId) continue;
+
+    const checkId = id();
+    await db.insert(instrumentCheck).values({
+      id: checkId,
+      equipmentId,
+      organizationId: orgId,
+      name: def.name,
+      kind: "NUMERIC",
+      frequency: "DAILY",
+      unit: def.unit,
+      targetValue: def.target,
+      tolerance: def.tolerance,
+      referenceStandard: def.reference,
+      instructions: def.instructions,
+      quarantineOnFail: true,
+      createdBy: users.qa,
+      createdAt: days(-120),
+      updatedAt: days(-120),
+    });
+    await audit("qa", "CREATE_INSTRUMENT_CHECK", "INSTRUMENT_CHECK", checkId, {
+      equipmentName: def.instrument,
+      name: def.name,
+      tolerance: def.tolerance,
+      unit: def.unit,
+    });
+
+    // Fourteen working days of readings. The freezer check is deliberately
+    // missing today, so the board opens with something outstanding.
+    for (let n = -13; n <= 0; n++) {
+      const day = days(n);
+      if (day.getDay() === 0 || day.getDay() === 6) continue;
+      if (n === 0 && def.instrument === "-80 °C freezer") continue;
+
+      const value = Number(def.readings(n).toFixed(4));
+      const deviation = Number((value - def.target).toFixed(4));
+      const magnitude = Math.abs(deviation);
+      const outcome =
+        magnitude > def.tolerance ? "FAIL" : magnitude >= def.tolerance * 0.75 ? "MARGINAL" : "PASS";
+
+      const performedAt = new Date(day);
+      performedAt.setHours(7, 40 + (n % 7), 0, 0);
+
+      const resultId = id();
+      await db.insert(instrumentCheckResult).values({
+        id: resultId,
+        checkId,
+        equipmentId,
+        organizationId: orgId,
+        checkDate: dayString(n),
+        performedAt,
+        value,
+        deviation,
+        outcome,
+        correctiveAction:
+          outcome === "FAIL"
+            ? "Balance re-levelled and the draught shield reseated; repeat check within tolerance. Instrument withdrawn from service until the repeat was verified by the quality manager."
+            : null,
+        quarantined: outcome === "FAIL",
+        performedBy: n % 2 === 0 ? users.analyst2 : users.analyst1,
+        createdAt: performedAt,
+      });
+      checkResultCount++;
+
+      await audit(
+        n % 2 === 0 ? "analyst2" : "analyst1",
+        "RECORD_INSTRUMENT_CHECK",
+        "INSTRUMENT_CHECK",
+        checkId,
+        {
+          resultId,
+          equipmentName: def.instrument,
+          checkName: def.name,
+          checkDate: dayString(n),
+          value,
+          deviation,
+          outcome,
+          instrumentQuarantined: outcome === "FAIL",
+        },
+      );
+
+      // The excursion was corrected the same morning: a repeat reading, then a
+      // documented return to service.
+      if (outcome === "FAIL") {
+        const repeatAt = new Date(performedAt);
+        repeatAt.setHours(9, 15, 0, 0);
+        const repeatId = id();
+        await db.insert(instrumentCheckResult).values({
+          id: repeatId,
+          checkId,
+          equipmentId,
+          organizationId: orgId,
+          checkDate: dayString(n),
+          performedAt: repeatAt,
+          value: Number((def.target + def.tolerance * 0.2).toFixed(4)),
+          deviation: Number((def.tolerance * 0.2).toFixed(4)),
+          outcome: "PASS",
+          observation: "Repeat check after re-levelling.",
+          performedBy: users.qa,
+          createdAt: repeatAt,
+        });
+        checkResultCount++;
+        await audit("qa", "RETURN_EQUIPMENT_TO_SERVICE", "EQUIPMENT", equipmentId, {
+          equipmentName: def.instrument,
+          reason:
+            "Repeat check within tolerance after re-levelling. No results were reported on this instrument during the affected period.",
+        });
+      }
+    }
+  }
+  console.log(`  checks    ${checkDefs.length} daily instrument checks, ${checkResultCount} readings (1 excursion, corrected)`);
 
   // ── Competencies — one lapsed, one expiring soon ───────────────────────────
   const comps = [

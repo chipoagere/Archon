@@ -22,6 +22,7 @@ import {
   IconAlertTriangle,
   IconSchool,
   IconRuler,
+  IconClipboardCheck,
   IconLock,
   IconClock,
 } from "@tabler/icons-react";
@@ -250,6 +251,12 @@ export function NavMain() {
             icon={IconRuler}
             label="Calibration"
             isActive={!!pathname?.includes("/quality/calibration")}
+          />
+          <NavItem
+            href={`/${slug}/quality/daily-checks`}
+            icon={IconClipboardCheck}
+            label="Daily Checks"
+            isActive={!!pathname?.includes("/quality/daily-checks")}
           />
         </SidebarMenu>
       </SidebarGroup>

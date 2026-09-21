@@ -3,6 +3,7 @@ import {
   pgTable,
   text,
   timestamp,
+  date,
   boolean,
   index,
   jsonb,
@@ -2979,6 +2980,135 @@ export const calibrationRecord = pgTable(
   ],
 );
 
+/**
+ * Daily instrument checks — ISO/IEC 17025 §6.4.10, GLP §4.
+ *
+ * The annual calibration in `calibration_record` establishes traceability once
+ * a year. It says nothing about whether the balance was reading true this
+ * morning. §6.4.10 covers exactly that gap: "when intermediate checks are
+ * necessary to maintain confidence in the performance of the equipment, these
+ * checks shall be carried out according to a procedure."
+ *
+ * So a check is a standing definition — the 200 g class E2 weight, the pH 7.00
+ * buffer, the reference thermometer — and each day's reading is a result
+ * against it. The tolerance lives on the definition rather than in the
+ * operator's head, which is what lets the system, not the operator, decide
+ * whether a reading passed.
+ */
+
+export const instrumentCheckFrequencyEnum = pgEnum("instrument_check_frequency", [
+  "DAILY",
+  "WEEKDAYS",
+  "WEEKLY",
+  "MONTHLY",
+]);
+
+export const instrumentCheckKindEnum = pgEnum("instrument_check_kind", [
+  // A reading compared against a target and tolerance.
+  "NUMERIC",
+  // An observation with no number attached — a seal intact, a lamp lit.
+  "PASS_FAIL",
+]);
+
+export const instrumentCheckOutcomeEnum = pgEnum("instrument_check_outcome", [
+  "PASS",
+  // Inside tolerance but in its outer band: a drift warning, not a failure.
+  "MARGINAL",
+  "FAIL",
+]);
+
+export const instrumentCheck = pgTable(
+  "instrument_check",
+  {
+    id: text("id").primaryKey(),
+    equipmentId: text("equipment_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    name: text("name").notNull(),
+    kind: instrumentCheckKindEnum("kind").default("NUMERIC").notNull(),
+    frequency: instrumentCheckFrequencyEnum("frequency").default("DAILY").notNull(),
+
+    // Acceptance criteria for a NUMERIC check: target ± tolerance, in `unit`.
+    unit: text("unit"),
+    targetValue: real("target_value"),
+    tolerance: real("tolerance"),
+
+    // The artefact the instrument is checked against. Without it the reading
+    // means nothing — an assessor asks which weight, which buffer, which lot.
+    referenceStandard: text("reference_standard"),
+    instructions: text("instructions"),
+
+    // A failed check withdraws the instrument from service. True for anything
+    // whose reading affects a reported result; false for advisory checks.
+    quarantineOnFail: boolean("quarantine_on_fail").default(true).notNull(),
+
+    // Retired checks stop appearing on the board but keep their results.
+    active: boolean("active").default(true).notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("instrumentCheck_equipmentId_idx").on(table.equipmentId),
+    index("instrumentCheck_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+export const instrumentCheckResult = pgTable(
+  "instrument_check_result",
+  {
+    id: text("id").primaryKey(),
+    checkId: text("check_id")
+      .notNull()
+      .references(() => instrumentCheck.id, { onDelete: "cascade" }),
+    // Denormalised so the board and the evidence pack can filter by instrument
+    // without a join through the definition.
+    equipmentId: text("equipment_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+
+    // The day the reading counts for, as the laboratory reckons days. Distinct
+    // from `performedAt`, so a check done at 07:00 and entered at 16:00 still
+    // sits on the right day.
+    checkDate: date("check_date").notNull(),
+    performedAt: timestamp("performed_at").defaultNow().notNull(),
+
+    value: real("value"),
+    // value − target, stored so trends can be read without recomputing against
+    // a tolerance that may since have been retuned.
+    deviation: real("deviation"),
+    outcome: instrumentCheckOutcomeEnum("outcome").notNull(),
+
+    observation: text("observation"),
+    // Mandatory on a failure: what was done about it.
+    correctiveAction: text("corrective_action"),
+    notes: text("notes"),
+
+    // Set when this result took the instrument out of service.
+    quarantined: boolean("quarantined").default(false).notNull(),
+    nonconformityId: text("nonconformity_id").references(() => nonconformity.id, {
+      onDelete: "set null",
+    }),
+
+    performedBy: text("performed_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("instrumentCheckResult_checkId_idx").on(table.checkId),
+    index("instrumentCheckResult_equipmentId_idx").on(table.equipmentId),
+    index("instrumentCheckResult_org_date_idx").on(table.organizationId, table.checkDate),
+  ],
+);
+
 // Accreditation evidence packs — the export an assessor is handed.
 
 export const evidencePack = pgTable(
@@ -3090,6 +3220,29 @@ export const calibrationRecordRelations = relations(calibrationRecord, ({ one })
   }),
   performer: one(user, {
     fields: [calibrationRecord.performedByUserId],
+    references: [user.id],
+  }),
+}));
+
+export const instrumentCheckRelations = relations(instrumentCheck, ({ one, many }) => ({
+  equipment: one(equipment, {
+    fields: [instrumentCheck.equipmentId],
+    references: [equipment.id],
+  }),
+  results: many(instrumentCheckResult),
+}));
+
+export const instrumentCheckResultRelations = relations(instrumentCheckResult, ({ one }) => ({
+  check: one(instrumentCheck, {
+    fields: [instrumentCheckResult.checkId],
+    references: [instrumentCheck.id],
+  }),
+  equipment: one(equipment, {
+    fields: [instrumentCheckResult.equipmentId],
+    references: [equipment.id],
+  }),
+  performer: one(user, {
+    fields: [instrumentCheckResult.performedBy],
     references: [user.id],
   }),
 }));
@@ -3607,4 +3760,6 @@ export type CapaAction = typeof capaAction.$inferSelect;
 export type Competency = typeof competency.$inferSelect;
 export type CompetencyRecord = typeof competencyRecord.$inferSelect;
 export type CalibrationRecord = typeof calibrationRecord.$inferSelect;
+export type InstrumentCheck = typeof instrumentCheck.$inferSelect;
+export type InstrumentCheckResult = typeof instrumentCheckResult.$inferSelect;
 export type EvidencePack = typeof evidencePack.$inferSelect;

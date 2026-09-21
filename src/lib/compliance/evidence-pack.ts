@@ -25,6 +25,8 @@ import {
   competencyRecord,
   electronicSignature,
   equipment,
+  instrumentCheck,
+  instrumentCheckResult,
   nonconformity,
   capaAction,
   organization,
@@ -32,6 +34,7 @@ import {
   user as userTable,
 } from "@/src/lib/db/schema";
 import { verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
+import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
 import { assessReadiness, type FrameworkReadiness, type OrgReadiness } from "./readiness";
 
 export interface EvidencePackOptions {
@@ -226,7 +229,7 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
     .where(eq(organization.id, organizationId))
     .limit(1);
 
-  const [readiness, chain, sops, equipmentRows, calibrations, competencies, competencyRecords, ncs, signatures, auditExtract, auditTotals] =
+  const [readiness, chain, sops, equipmentRows, calibrations, dailyChecks, checkAdherence, competencies, competencyRecords, ncs, signatures, auditExtract, auditTotals] =
     await Promise.all([
       assessReadiness(organizationId),
       verifyAuditChain(organizationId),
@@ -272,6 +275,34 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
         .where(eq(calibrationRecord.organizationId, organizationId))
         .orderBy(desc(calibrationRecord.performedAt))
         .limit(200),
+
+      // Intermediate checks — ISO/IEC 17025 6.4.10. The assessor wants the
+      // daily record, not just the annual certificate, so the pack carries a
+      // window of actual readings.
+      db
+        .select({
+          equipmentName: equipment.name,
+          checkName: instrumentCheck.name,
+          unit: instrumentCheck.unit,
+          targetValue: instrumentCheck.targetValue,
+          tolerance: instrumentCheck.tolerance,
+          referenceStandard: instrumentCheck.referenceStandard,
+          checkDate: instrumentCheckResult.checkDate,
+          value: instrumentCheckResult.value,
+          deviation: instrumentCheckResult.deviation,
+          outcome: instrumentCheckResult.outcome,
+          correctiveAction: instrumentCheckResult.correctiveAction,
+          performedByName: userTable.name,
+        })
+        .from(instrumentCheckResult)
+        .innerJoin(instrumentCheck, eq(instrumentCheckResult.checkId, instrumentCheck.id))
+        .innerJoin(equipment, eq(instrumentCheckResult.equipmentId, equipment.id))
+        .leftJoin(userTable, eq(instrumentCheckResult.performedBy, userTable.id))
+        .where(eq(instrumentCheckResult.organizationId, organizationId))
+        .orderBy(desc(instrumentCheckResult.checkDate), asc(equipment.name))
+        .limit(200),
+
+      getCheckAdherence(organizationId, 30),
 
       db
         .select({ id: competency.id, name: competency.name, category: competency.category })
@@ -515,6 +546,33 @@ ${table(
     esc(fmtDate(c.nextDueAt)),
   ]),
   "No calibration records exist.",
+)}
+<h3>Daily instrument checks</h3>
+<p class="sub">ISO/IEC 17025 §6.4.10 — intermediate checks maintaining confidence in equipment performance between calibrations. Adherence over the last 30 days: ${checkAdherence.performed} of ${checkAdherence.expected} expected check(s), ${checkAdherence.percent}%.</p>
+${table(
+  ["Day", "Instrument", "Check", "Acceptance criteria", "Reading", "Outcome", "Performed by"],
+  dailyChecks.map((c) => [
+    esc(c.checkDate),
+    esc(c.equipmentName),
+    `${esc(c.checkName)}${c.referenceStandard ? `<br><span class="sub">${esc(c.referenceStandard)}</span>` : ""}`,
+    c.targetValue !== null && c.tolerance !== null
+      ? esc(`${c.targetValue} ± ${c.tolerance}${c.unit ? ` ${c.unit}` : ""}`)
+      : "Pass / fail",
+    c.value !== null
+      ? `${esc(String(c.value))}${c.unit ? ` ${esc(c.unit)}` : ""}${
+          c.deviation !== null
+            ? `<br><span class="sub">${esc(`${c.deviation > 0 ? "+" : ""}${Number(c.deviation.toFixed(6))}`)}</span>`
+            : ""
+        }`
+      : "—",
+    c.outcome === "PASS"
+      ? `<span class="badge ok">Pass</span>`
+      : c.outcome === "MARGINAL"
+        ? `<span class="badge warn">Marginal</span>`
+        : `<span class="badge bad">Fail</span>${c.correctiveAction ? `<br><span class="sub">${esc(c.correctiveAction)}</span>` : ""}`,
+    esc(c.performedByName ?? "—"),
+  ]),
+  "No daily instrument checks have been recorded. An annual calibration certificate shows the instrument was true on the day it was calibrated; assessors commonly ask what demonstrates it was true on the day the result was produced.",
 )}`;
 
   const sopSection = `<h2>5. Controlled document register</h2>
@@ -675,6 +733,8 @@ ${body}
       sops: f.sopCount,
       equipment: f.equipmentCount,
       equipmentOverdue: f.equipmentOverdue,
+      dailyChecksDefined: f.instrumentCheckCount,
+      dailyCheckAdherence: f.instrumentCheckAdherence,
       signatures: f.signatureCount,
       nonconformities: f.nonconformityCount,
       openNonconformities: f.openNonconformityCount,

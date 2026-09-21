@@ -134,6 +134,13 @@
       "when": 1789841966407,
       "tag": "0018_petite_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1790008514399,
+      "tag": "0019_elite_justin_hammer",
+      "breakpoints": true
     }
   ]
 }
