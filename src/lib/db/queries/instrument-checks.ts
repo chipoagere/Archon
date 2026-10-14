@@ -280,10 +280,25 @@ export async function getCheckHistory(checkId: string, limit = 200): Promise<Che
  * actually performed. This is the number an assessor asks for, and the one a
  * laboratory is least able to produce from a paper logbook.
  */
+/**
+ * Adherence as a percentage, or `null` when there was nothing to adhere to.
+ *
+ * `0 of 0 expected` is not 100% adherence — it is a question that does not
+ * apply yet, because no check is defined or none has fallen due within the
+ * window. Reporting 100% there reads as "fully compliant" on a dashboard an
+ * assessor is looking at, when the honest statement is "not yet applicable".
+ * Exported so the evidence pack and the daily-checks board compute the same
+ * answer from the same rule rather than each rounding this corner separately.
+ */
+export function computeAdherencePercent(expected: number, performed: number): number | null {
+  if (expected === 0) return null;
+  return Math.round((performed / expected) * 100);
+}
+
 export async function getCheckAdherence(
   organizationId: string,
   days = 30,
-): Promise<{ expected: number; performed: number; failures: number; percent: number }> {
+): Promise<{ expected: number; performed: number; failures: number; percent: number | null }> {
   const today = toDayString(new Date());
   const from = shiftDay(today, -(days - 1));
 
@@ -298,7 +313,7 @@ export async function getCheckAdherence(
       and(eq(instrumentCheck.organizationId, organizationId), eq(instrumentCheck.active, true)),
     );
 
-  if (definitions.length === 0) return { expected: 0, performed: 0, failures: 0, percent: 100 };
+  if (definitions.length === 0) return { expected: 0, performed: 0, failures: 0, percent: null };
 
   const rows = await db
     .select({
@@ -352,6 +367,6 @@ export async function getCheckAdherence(
     expected,
     performed,
     failures,
-    percent: expected === 0 ? 100 : Math.round((performed / expected) * 100),
+    percent: computeAdherencePercent(expected, performed),
   };
 }

@@ -158,7 +158,18 @@ export const organization = pgTable("organization", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").defaultNow().$onUpdate(() => new Date()),
   defaultRole: text("default_role").default("member").notNull(),
+  /** Better-Auth's own column (organization plugin). Not ours to repurpose. */
   metadata: text("metadata"),
+  /**
+   * The laboratory's own declared contact details — shown on assessor-facing
+   * documents (the evidence pack cover page) in place of whichever staff
+   * member happened to generate the document that day. A pack is a record of
+   * the laboratory, not of the individual who clicked the button; printing a
+   * personal account email there is both a minor privacy leak and the wrong
+   * fact to put on an institutional document.
+   */
+  contactEmail: text("contact_email"),
+  contactAddress: text("contact_address"),
 });
 
 export const member = pgTable(
@@ -501,7 +512,16 @@ export type FrameworkRequirement = {
   key: string;
   title: string;
   description: string;
+  /** Plain-English theme — "Personnel", "Equipment" — not a clause number. */
   section?: string;
+  /**
+   * The standard's own numbered clause, where one is confidently known —
+   * e.g. "§6.2.2" for ISO 15189:2022. Absent for frameworks (or individual
+   * requirements) where the grouping is thematic rather than a single
+   * citable clause; the evidence pack labels those "Theme summary" rather
+   * than inventing a citation.
+   */
+  clause?: string;
 };
 
 export const workflow = pgTable(
@@ -3173,6 +3193,95 @@ export const evidencePack = pgTable(
   },
   (table) => [index("evidencePack_organizationId_idx").on(table.organizationId)],
 );
+
+/**
+ * The keypair that externally anchors one organization's audit chain.
+ *
+ * Generated on first use, one row per organization. The private key is
+ * encrypted at rest with the application's own field encryption — but that is
+ * not what makes the anchor "external": the point is that the *public* key is
+ * meant to leave the system. A laboratory that copies this public key out to
+ * its own QA file, a printed record, or its accreditation body can later
+ * confirm that a signature claiming to be this laboratory's really was
+ * produced by this keypair, even if an attacker had since gained full database
+ * access and rewritten history, hashes and all — rewriting history would still
+ * not let them forge a new signature under the old anchored head without this
+ * private key, and the laboratory's externally-held public key is what makes
+ * that forgery detectable instead of merely theoretical.
+ */
+export const auditAnchorKey = pgTable(
+  "audit_anchor_key",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .unique()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Raw 32-byte Ed25519 public key, base64. Meant to be copied out and kept. */
+    publicKey: text("public_key").notNull(),
+    /** Raw 32-byte Ed25519 private key, encrypted at rest. Never leaves this table. */
+    privateKeyEncrypted: text("private_key_encrypted").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+);
+
+/**
+ * One signed attestation of the audit chain's state at a point in time.
+ *
+ * Append-only — nothing ever updates or deletes a row here. Each anchor signs
+ * exactly `{organizationId, chainIndex, headHash, anchoredAt}` (see
+ * `canonicalAnchorMessage` in `src/lib/audit/anchor.ts`), so a later dispute
+ * about whether the trail was altered *before* this anchor was produced can be
+ * settled by anyone holding the public key: recompute the chain head as it
+ * stands now, and if an earlier anchor names a `headIndex` the current chain
+ * still agrees with at that index, nothing between those two points was
+ * rewritten.
+ */
+export const auditAnchor = pgTable(
+  "audit_anchor",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    chainIndex: integer("chain_index"),
+    headHash: text("head_hash"),
+    /** The exact canonical string that was signed — kept for independent reverification. */
+    message: text("message").notNull(),
+    /** Ed25519 signature over `message`, base64. */
+    signature: text("signature").notNull(),
+    /** SHA-256 of the public key that produced this signature, hex, for display. */
+    publicKeyFingerprint: text("public_key_fingerprint").notNull(),
+    anchoredAt: timestamp("anchored_at").defaultNow().notNull(),
+    anchoredBy: text("anchored_by").references(() => user.id),
+  },
+  (table) => [
+    index("auditAnchor_organizationId_idx").on(table.organizationId),
+    index("auditAnchor_org_anchoredAt_idx").on(table.organizationId, table.anchoredAt),
+  ],
+);
+
+export const auditAnchorKeyRelations = relations(auditAnchorKey, ({ one }) => ({
+  organization: one(organization, {
+    fields: [auditAnchorKey.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export const auditAnchorRelations = relations(auditAnchor, ({ one }) => ({
+  organization: one(organization, {
+    fields: [auditAnchor.organizationId],
+    references: [organization.id],
+  }),
+  signer: one(user, {
+    fields: [auditAnchor.anchoredBy],
+    references: [user.id],
+  }),
+}));
+
+export type AuditAnchorKey = typeof auditAnchorKey.$inferSelect;
+export type AuditAnchor = typeof auditAnchor.$inferSelect;
+
 
 export const electronicSignatureRelations = relations(electronicSignature, ({ one }) => ({
   organization: one(organization, {

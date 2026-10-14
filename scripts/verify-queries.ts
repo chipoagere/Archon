@@ -60,6 +60,12 @@ async function main() {
   }
   const orgId = org.id;
 
+  const [anyMember] = await db
+    .select({ userId: member.userId })
+    .from(member)
+    .where(eq(member.organizationId, orgId))
+    .limit(1);
+
   // ── Onboarding guide counts ────────────────────────────────────────────────
   await check("onboarding: project count", () =>
     db.select({ n: count() }).from(project).where(eq(project.organizationId, orgId)),
@@ -163,7 +169,7 @@ async function main() {
       organizationId: orgId,
       frameworkCode: "ALL",
       generatedByName: "Self Check",
-      generatedByEmail: "selfcheck@archon.local",
+      generatedByUserId: anyMember?.userId ?? null,
     }),
   );
 }

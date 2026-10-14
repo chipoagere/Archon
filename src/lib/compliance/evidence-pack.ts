@@ -16,7 +16,7 @@
  */
 
 import { createHash } from "crypto";
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import {
   auditLog,
@@ -27,15 +27,20 @@ import {
   equipment,
   instrumentCheck,
   instrumentCheckResult,
+  labSampleType,
   nonconformity,
   capaAction,
   organization,
+  project,
+  sample,
+  sampleStage,
   sop,
   user as userTable,
 } from "@/src/lib/db/schema";
 import { verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
+import { anchorChainHead, formatFingerprint, type ChainAnchorResult } from "@/src/lib/audit/anchor";
 import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
-import { assessReadiness, type FrameworkReadiness, type OrgReadiness } from "./readiness";
+import { assessReadiness, evidencedScore, type FrameworkReadiness, type OrgReadiness } from "./readiness";
 
 export interface EvidencePackOptions {
   organizationId: string;
@@ -43,8 +48,10 @@ export interface EvidencePackOptions {
   frameworkCode: string;
   periodStart?: Date;
   periodEnd?: Date;
+  /** Whoever clicked "generate" — recorded for accountability, not shown as a contact. */
   generatedByName: string;
-  generatedByEmail: string;
+  /** Null only for tooling that has no real user context (e.g. a self-check script). */
+  generatedByUserId: string | null;
   /** Included on the cover page when supplied. */
   assessorName?: string;
   scopeStatement?: string;
@@ -84,15 +91,38 @@ function fmtDateTime(d: Date | null | undefined): string {
   return new Date(d).toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
-function stateBadge(state: string): string {
+/**
+ * The badge on one requirement card.
+ *
+ * `badgeLabel` (see `SYSTEM_CANNOT_FULLY_SATISFY` and the attestation path in
+ * `readiness.ts`) overrides the default per-state word precisely where a
+ * plain "Satisfied" would claim more than the software actually observed —
+ * impartiality, accuracy, consistency, and any other requirement a human
+ * attested rather than the system evidencing directly. The colour still
+ * follows the underlying state, since a qualified "Satisfied" is still good
+ * news; only the word changes.
+ */
+function stateBadge(req: Pick<FrameworkReadiness["requirements"][number], "state" | "badgeLabel">): string {
   const map: Record<string, [string, string]> = {
     SATISFIED: ["ok", "Satisfied"],
     PARTIAL: ["warn", "Partial"],
     NOT_SATISFIED: ["bad", "Not satisfied"],
     MANUAL: ["neutral", "Laboratory attestation"],
   };
-  const [cls, label] = map[state] ?? ["neutral", state];
-  return `<span class="badge ${cls}">${esc(label)}</span>`;
+  const [cls, defaultLabel] = map[req.state] ?? ["neutral", req.state];
+  return `<span class="badge ${cls}">${esc(req.badgeLabel ?? defaultLabel)}</span>`;
+}
+
+/**
+ * The clause tag on a requirement card: the standard's own numbered clause
+ * when one is confidently known, or an honest "Theme summary" when the
+ * grouping is thematic rather than a single citable clause — never a
+ * clause number borrowed from a different standard, and never an invented one.
+ */
+function clauseTag(clause: string | undefined): string {
+  return clause
+    ? `<span class="clause-tag">${esc(clause)}</span>`
+    : `<span class="badge neutral">Theme summary</span>`;
 }
 
 function table(headers: string[], rows: string[][], emptyMessage: string): string {
@@ -106,8 +136,65 @@ function table(headers: string[], rows: string[][], emptyMessage: string): strin
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Document
+// Clause citations for the cross-cutting sections (personnel, equipment, …)
+//
+// These sections are not generated per-framework — they cover the whole
+// laboratory's record once. Before this table existed they carried a single
+// hardcoded citation each, written for ISO/IEC 17025 and 21 CFR Part 11
+// specifically, regardless of which framework the pack actually covered: an
+// ISO 15189-only pack still said "ISO/IEC 17025 §6.2" under Personnel. That
+// was not a stylistic shortcut, it was a wrong citation in an assessor-facing
+// document. The citation shown now depends on which framework(s) this pack
+// actually includes, and falls back to an explicit "Theme summary" rather than
+// naming a standard that is not part of this pack.
 // ──────────────────────────────────────────────────────────────────────────────
+
+type CitationTopic = "personnel" | "equipment" | "dailyChecks" | "capa" | "signatures" | "receipt";
+
+const TOPIC_CLAUSES: Record<CitationTopic, Partial<Record<string, string>>> = {
+  personnel: {
+    "ISO-15189": "ISO 15189:2022 §6.2.2",
+    "ISO-17025": "ISO/IEC 17025:2017 §6.2",
+  },
+  equipment: {
+    "ISO-15189": "ISO 15189:2022 §6.4, §6.4.5",
+    "ISO-17025": "ISO/IEC 17025:2017 §6.4",
+  },
+  dailyChecks: {
+    "ISO-15189": "ISO 15189:2022 §6.4.4",
+    "ISO-17025": "ISO/IEC 17025:2017 §6.4.10",
+  },
+  capa: {
+    "ISO-15189": "ISO 15189:2022 §7.5, §8.7",
+    "ISO-17025": "ISO/IEC 17025:2017 §7.10, §8.7",
+  },
+  signatures: {
+    "FDA-21-CFR-11": "21 CFR Part 11 §11.50, §11.70",
+    "ISO-15189": "ISO 15189:2022 §7.4",
+  },
+  receipt: {
+    "ISO-15189": "ISO 15189:2022 §7.2",
+    "ISO-17025": "ISO/IEC 17025:2017 §7.4",
+  },
+};
+
+/**
+ * The citation line under a cross-cutting section heading, for exactly the
+ * framework(s) this pack covers. Never falls back to a different standard's
+ * clause, and is honest — "Theme summary" — when none of the packed
+ * frameworks has a confidently-known clause for this topic.
+ */
+function topicCitation(frameworkCodes: string[], topic: CitationTopic): string {
+  const table = TOPIC_CLAUSES[topic];
+  const matches = frameworkCodes
+    .map((code) => table[code])
+    .filter((v): v is string => !!v);
+
+  if (matches.length === 0) {
+    return `<span class="badge neutral">Theme summary</span> — not a numbered clause of the framework(s) covered by this pack.`;
+  }
+  return matches.join(" · ");
+}
 
 const STYLES = `
 :root {
@@ -157,6 +244,10 @@ tbody tr:last-child td { border-bottom: none; }
 .req-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .req-title { font-weight: 600; font-size: 13.5px; }
 .req-section { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.clause-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; color: var(--accent); letter-spacing: 0; text-transform: none; }
+.anchor-box { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-top: 14px; }
+.anchor-box h4 { margin: 0 0 8px; font-size: 12.5px; }
+.contact-box { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 14px; font-size: 12px; color: var(--muted); }
 .req-desc { color: var(--muted); margin: 7px 0 9px; font-size: 12px; }
 .evidence { background: #f8fafc; border-left: 3px solid var(--accent); padding: 9px 12px; border-radius: 0 5px 5px 0; font-size: 12px; }
 .remediation { background: #fffbeb; border-left: 3px solid #d97706; padding: 9px 12px; border-radius: 0 5px 5px 0; font-size: 12px; margin-top: 7px; }
@@ -181,17 +272,39 @@ tbody tr:last-child td { border-bottom: none; }
 }
 `;
 
-function renderRequirement(req: FrameworkReadiness["requirements"][number]): string {
+/**
+ * Evidence text already used once earlier in this pack. Several requirement
+ * keys across different standards resolve through the same probe — personnel
+ * competency is evidenced the same way whichever standard asks for it — and
+ * two cards reading word-for-word identical sentences looks copy-pasted to an
+ * assessor even when each citation is individually true. The first
+ * requirement to use a given sentence keeps it as written; every later one
+ * gets a clause-specific preface appended so the rendered text is never
+ * byte-identical between two cards in the same document.
+ */
+function renderRequirement(
+  req: FrameworkReadiness["requirements"][number],
+  frameworkName: string,
+  seenEvidence: Map<string, number>,
+): string {
+  const priorUses = seenEvidence.get(req.evidence) ?? 0;
+  seenEvidence.set(req.evidence, priorUses + 1);
+
+  const evidenceText =
+    priorUses === 0
+      ? req.evidence
+      : `Assessed here against ${frameworkName} ${req.clause ?? req.section} (${req.key}). ${req.evidence}`;
+
   return `<div class="req">
   <div class="req-head">
     <div>
-      <div class="req-section">${esc(req.section)} · ${esc(req.key)}</div>
+      <div class="req-section">${clauseTag(req.clause)} ${esc(req.section)} · ${esc(req.key)}</div>
       <div class="req-title">${esc(req.title)}</div>
     </div>
-    ${stateBadge(req.state)}
+    ${stateBadge(req)}
   </div>
   <div class="req-desc">${esc(req.description)}</div>
-  <div class="evidence"><strong>Evidence:</strong> ${esc(req.evidence)}${
+  <div class="evidence"><strong>Evidence:</strong> ${esc(evidenceText)}${
     req.attestationNote ? ` <em>(${esc(req.attestationNote)})</em>` : ""
   }</div>
   ${
@@ -202,16 +315,71 @@ function renderRequirement(req: FrameworkReadiness["requirements"][number]): str
 </div>`;
 }
 
-function renderFramework(fw: FrameworkReadiness): string {
+/**
+ * A framework's headline number in the pack is `evidencedScore`, not
+ * `fw.score` — see that function's doc comment. An item still awaiting
+ * laboratory attestation is, from an assessor's seat, simply not yet
+ * evidenced, and the denominator here says so rather than quietly excusing it.
+ */
+function renderFramework(
+  fw: FrameworkReadiness,
+  seenEvidence: Map<string, number>,
+): string {
+  const score = evidencedScore(fw);
   return `<h2>${esc(fw.name)} — clause-by-clause evidence</h2>
 <div class="score-row">
-  <div class="score">${fw.score}%</div>
+  <div class="score">${score}%</div>
   <div class="score-label">
-    ${fw.satisfied} satisfied · ${fw.partial} partial · ${fw.notSatisfied} not satisfied · ${fw.manual} awaiting laboratory attestation
+    ${fw.satisfied} satisfied · ${fw.partial} partial · ${fw.notSatisfied} not satisfied · ${fw.manual} not yet evidenced (awaiting laboratory attestation)
   </div>
 </div>
-<div class="meter"><i style="width:${fw.score}%"></i></div>
-${fw.requirements.map(renderRequirement).join("\n")}`;
+<div class="meter"><i style="width:${score}%"></i></div>
+<p class="sub">Scored against all ${fw.total} requirements of this standard — an item awaiting attestation earns nothing until the laboratory records one.</p>
+${fw.requirements.map((req) => renderRequirement(req, fw.name, seenEvidence)).join("\n")}`;
+}
+
+/**
+ * The contact line on the cover page.
+ *
+ * Deliberately never the account email of whoever clicked "generate" — see
+ * `EvidencePackOptions`. This pack is a record of the laboratory, and the
+ * laboratory's own declared contact is what belongs on it; an assessor
+ * following up on this document should reach the institution, not happen to
+ * reach whichever staff member was at the keyboard that day. When the
+ * laboratory has not yet set one (Settings → General), the cover says so
+ * plainly rather than silently falling back to a personal address.
+ */
+function labContactLine(org: { contactEmail: string | null; contactAddress: string | null } | undefined): string {
+  if (!org || (!org.contactEmail && !org.contactAddress)) {
+    return `<span class="sub">Not configured — set one under Settings → General</span>`;
+  }
+  return [org.contactEmail, org.contactAddress].filter(Boolean).map((v) => esc(v)).join(" · ");
+}
+
+/**
+ * The external anchor: a signature over the chain head produced at generation
+ * time, using a keypair whose public half is meant to leave the system. The
+ * instruction here is addressed to the human holding the pack, not to the
+ * software — it is what makes the anchor actually external rather than just
+ * another row in the same database the chain lives in.
+ */
+function renderAnchorBox(anchor: ChainAnchorResult | null): string {
+  if (!anchor) {
+    return `<div class="anchor-box"><p class="sub" style="margin:0">No audit entries exist yet, so there is nothing to anchor.</p></div>`;
+  }
+  const fingerprint = formatFingerprint(anchor.publicKeyFingerprint);
+  return `<div class="anchor-box">
+  <h4>External anchor</h4>
+  <p class="sub" style="margin-bottom:8px">
+    The chain head above is signed with this laboratory's own anchor key, generated and held by this
+    deployment. Keep the public key fingerprint below somewhere this system cannot reach — your quality
+    file, a printed record, or lodged with your accreditation body — so that this attestation can be
+    verified independently of Archon's database even if that database were later compromised.
+  </p>
+  <p class="hash" style="margin-bottom:4px"><strong>Anchored:</strong> ${esc(fmtDateTime(anchor.anchoredAt))}</p>
+  <p class="hash" style="margin-bottom:4px"><strong>Public key fingerprint:</strong> ${esc(fingerprint)}</p>
+  <p class="hash" style="margin-bottom:0"><strong>Signature (Ed25519, base64):</strong> ${esc(anchor.signature)}</p>
+</div>`;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -224,13 +392,34 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
   const periodStart = opts.periodStart ?? new Date(periodEnd.getTime() - 365 * 24 * 60 * 60 * 1000);
 
   const [org] = await db
-    .select({ name: organization.name, slug: organization.slug, createdAt: organization.createdAt })
+    .select({
+      name: organization.name,
+      slug: organization.slug,
+      createdAt: organization.createdAt,
+      contactEmail: organization.contactEmail,
+      contactAddress: organization.contactAddress,
+    })
     .from(organization)
     .where(eq(organization.id, organizationId))
     .limit(1);
 
-  const [readiness, chain, sops, equipmentRows, calibrations, dailyChecks, checkAdherence, competencies, competencyRecords, ncs, signatures, auditExtract, auditTotals] =
-    await Promise.all([
+  const [
+    readiness,
+    chain,
+    sops,
+    equipmentRows,
+    calibrations,
+    dailyChecks,
+    checkAdherence,
+    competencies,
+    competencyRecords,
+    ncs,
+    signatures,
+    auditExtract,
+    auditTotals,
+    sampleRejections,
+    sampleReceiptTotals,
+  ] = await Promise.all([
       assessReadiness(organizationId),
       verifyAuditChain(organizationId),
 
@@ -358,9 +547,12 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
           meaning: electronicSignature.meaning,
           resourceType: electronicSignature.resourceType,
           resourceId: electronicSignature.resourceId,
+          statement: electronicSignature.statement,
           signedAt: electronicSignature.signedAt,
           contentHash: electronicSignature.contentHash,
           invalidatedAt: electronicSignature.invalidatedAt,
+          invalidatedBy: electronicSignature.invalidatedBy,
+          invalidationReason: electronicSignature.invalidationReason,
         })
         .from(electronicSignature)
         .where(eq(electronicSignature.organizationId, organizationId))
@@ -401,7 +593,92 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
             lte(auditLog.timestamp, periodEnd),
           ),
         ),
+
+      // Sample receipt and rejection — the laboratory's own accept/reject
+      // quality gate (see `rejectSampleAction`), not a module built for this
+      // pack. A sample stopped here never received a result, which is exactly
+      // what an assessor asking about specimen acceptance criteria wants shown.
+      db
+        .select({
+          externalId: sample.externalId,
+          sampleTypeName: labSampleType.name,
+          stageKey: sampleStage.stageKey,
+          reason: sampleStage.notes,
+          rejectedAt: sampleStage.completedAt,
+          rejectedByName: userTable.name,
+          receivedAt: sample.createdAt,
+        })
+        .from(sample)
+        .innerJoin(project, eq(sample.projectId, project.id))
+        .innerJoin(
+          sampleStage,
+          and(eq(sampleStage.sampleId, sample.id), eq(sampleStage.status, "REJECTED")),
+        )
+        .leftJoin(labSampleType, eq(sample.sampleTypeId, labSampleType.id))
+        .leftJoin(userTable, eq(sampleStage.completedBy, userTable.id))
+        .where(
+          and(
+            eq(project.organizationId, organizationId),
+            gte(sample.createdAt, periodStart),
+            lte(sample.createdAt, periodEnd),
+          ),
+        )
+        .orderBy(desc(sampleStage.completedAt))
+        .limit(200),
+
+      db
+        .select({
+          total: sql<number>`COUNT(*)::int`,
+          rejected: sql<number>`COUNT(*) FILTER (WHERE ${sample.status} = 'REJECTED')::int`,
+        })
+        .from(sample)
+        .innerJoin(project, eq(sample.projectId, project.id))
+        .where(
+          and(
+            eq(project.organizationId, organizationId),
+            gte(sample.createdAt, periodStart),
+            lte(sample.createdAt, periodEnd),
+          ),
+        ),
     ]);
+
+  // Which lab id a SAMPLE_REPORT signature's resourceId refers to — fetched
+  // separately because it depends on which signatures came back above.
+  const reportSampleIds = [
+    ...new Set(
+      signatures
+        .filter((s) => s.resourceType === "SAMPLE_REPORT")
+        .map((s) => s.resourceId),
+    ),
+  ];
+  const reportSamples = reportSampleIds.length
+    ? await db
+        .select({ id: sample.id, externalId: sample.externalId })
+        .from(sample)
+        .where(inArray(sample.id, reportSampleIds))
+    : [];
+  const sampleExternalIdById = new Map(reportSamples.map((s) => [s.id, s.externalId]));
+
+  const resultAuthorisations = signatures.filter(
+    (s) => s.meaning === "VERIFICATION" && !s.invalidatedAt,
+  );
+  const reportAmendments = signatures.filter((s) => !!s.invalidatedAt);
+
+  const invalidatorIds = [
+    ...new Set(reportAmendments.map((s) => s.invalidatedBy).filter((id): id is string => !!id)),
+  ];
+  const invalidators = invalidatorIds.length
+    ? await db
+        .select({ id: userTable.id, name: userTable.name })
+        .from(userTable)
+        .where(inArray(userTable.id, invalidatorIds))
+    : [];
+  const invalidatorNameById = new Map(invalidators.map((u) => [u.id, u.name]));
+
+  // The anchor is produced as part of generating the pack — it is the pack's
+  // own timestamp on the chain, not a standing record checked on every page
+  // load. A chain with no entries yet has nothing to anchor.
+  const anchor = await anchorChainHead(organizationId, chain, opts.generatedByUserId);
 
   const frameworks =
     frameworkCode === "ALL"
@@ -409,10 +686,28 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
       : readiness.frameworks.filter((f) => f.code === frameworkCode);
 
   const frameworkName = frameworkCode === "ALL" ? "All frameworks" : (frameworks[0]?.name ?? frameworkCode);
-  const readinessScore =
+
+  // Each framework's headline here is `evidencedScore`, not the dashboard's
+  // `.score` — an item still awaiting attestation counts as not yet
+  // evidenced rather than being excused from the denominator. See
+  // `evidencedScore`'s doc comment.
+  const packScore =
     frameworks.length > 0
-      ? Math.round(frameworks.reduce((s, f) => s + f.score, 0) / frameworks.length)
+      ? Math.round(frameworks.reduce((s, f) => s + evidencedScore(f), 0) / frameworks.length)
       : 0;
+
+  // ISO 15189 is the primary standard this product is positioned against for
+  // a clinical laboratory, and it is also the strictest of the built-in
+  // frameworks about what counts as evidenced. Whatever this pack's own
+  // headline computes to, it must not read as more reassuring than the
+  // laboratory's ISO 15189 standing — a combined "ALL frameworks" pack that
+  // nets out higher than 15189 alone would be averaging away exactly the
+  // finding an assessor most needs to see. The guard applies whenever the
+  // organisation has adopted ISO 15189 at all, not only when this particular
+  // pack is scoped to it.
+  const iso15189 = readiness.frameworks.find((fw) => fw.code === "ISO-15189");
+  const iso15189Score = iso15189 ? evidencedScore(iso15189) : null;
+  const readinessScore = iso15189Score !== null ? Math.min(packScore, iso15189Score) : packScore;
 
   const title = `${frameworkName} — Evidence Pack`;
   const generatedAt = new Date();
@@ -455,7 +750,8 @@ ${
   Verification method: each entry stores <code>SHA-256(previous entry hash || canonical entry content)</code>.
   Recomputing the chain detects any modification, deletion or insertion. The chain head above pins the state of
   the record at generation time — retain it to prove this pack was produced against this trail.
-</p>`;
+</p>
+${renderAnchorBox(anchor)}`;
 
   const overviewSection = `<h2>2. Scope and system overview</h2>
 <div class="stat-grid">
@@ -486,8 +782,10 @@ ${table(
   "",
 )}`;
 
+  const frameworkCodes = frameworks.map((fw) => fw.code);
+
   const personnelSection = `<h2>3. Personnel competency register</h2>
-<p class="sub">ISO/IEC 17025 §6.2 — the laboratory must demonstrate that personnel performing an activity are authorised and competent to do so.</p>
+<p class="sub">${topicCitation(frameworkCodes, "personnel")} — the laboratory must demonstrate that personnel performing an activity are authorised and competent to do so.</p>
 ${table(
   ["Staff member", "Competency", "Status", "Assessed", "Valid until"],
   competencyRecords.map((r) => {
@@ -511,7 +809,7 @@ ${table(
 <p class="sub">${competencies.length} competenc(ies) defined · ${f.competentRecordCount} current authorisation(s) · ${f.expiredCompetencyCount} expired</p>`;
 
   const equipmentSection = `<h2>4. Equipment and calibration status</h2>
-<p class="sub">ISO/IEC 17025 §6.4 — equipment affecting results must be calibrated on a defined interval with metrological traceability.</p>
+<p class="sub">${topicCitation(frameworkCodes, "equipment")} — equipment affecting results must be calibrated on a defined interval with metrological traceability.</p>
 ${table(
   ["Instrument", "Model / serial", "Calibration required", "Last calibrated", "Next due", "Status"],
   equipmentRows.map((e) => {
@@ -548,7 +846,7 @@ ${table(
   "No calibration records exist.",
 )}
 <h3>Daily instrument checks</h3>
-<p class="sub">ISO/IEC 17025 §6.4.10 — intermediate checks maintaining confidence in equipment performance between calibrations. Adherence over the last 30 days: ${checkAdherence.performed} of ${checkAdherence.expected} expected check(s), ${checkAdherence.percent}%.</p>
+<p class="sub">${topicCitation(frameworkCodes, "dailyChecks")} — intermediate checks maintaining confidence in equipment performance between calibrations. Adherence over the last 30 days: ${checkAdherence.performed} of ${checkAdherence.expected} expected check(s), ${checkAdherence.expected === 0 ? "N/A — none has fallen due yet" : `${checkAdherence.percent}%`}.</p>
 ${table(
   ["Day", "Instrument", "Check", "Acceptance criteria", "Reading", "Outcome", "Performed by"],
   dailyChecks.map((c) => [
@@ -583,7 +881,7 @@ ${table(
 )}`;
 
   const capaSection = `<h2>6. Nonconformity and corrective action register</h2>
-<p class="sub">ISO/IEC 17025 §7.10 and §8.7 — nonconforming work must be identified, controlled, and corrected with verified effectiveness.</p>
+<p class="sub">${topicCitation(frameworkCodes, "capa")} — nonconforming work must be identified, controlled, and corrected with verified effectiveness.</p>
 ${table(
   ["Ref", "Title", "Severity", "Source", "Detected", "Due", "Status", "Actions", "Effectiveness"],
   ncs.map((n) => [
@@ -605,7 +903,7 @@ ${table(
 )}`;
 
   const signatureSection = `<h2>7. Electronic signature register</h2>
-<p class="sub">21 CFR Part 11 §11.50 — each signature records the signer, the meaning of the signature, the time of signing, and a digest binding it to the exact content signed.</p>
+<p class="sub">${topicCitation(frameworkCodes, "signatures")} — each signature records the signer, the meaning of the signature, the time of signing, and a digest binding it to the exact content signed.</p>
 ${table(
   ["Signed", "Signatory", "Role", "Meaning", "Record", "Content digest", "Status"],
   signatures.map((s) => [
@@ -640,8 +938,114 @@ ${table(
   "No audit entries fall within the reporting period.",
 )}`;
 
+  // ── Sample receipt and rejection ────────────────────────────────────────────
+  const receiptSection = `<h2>9. Sample receipt and rejection</h2>
+<p class="sub">${topicCitation(frameworkCodes, "receipt")} — pre-examination acceptance criteria; a specimen stopped here was never examined, so no result exists to misreport.</p>
+<p>${(sampleReceiptTotals[0]?.total ?? 0).toLocaleString()} sample(s) received in the reporting period, of which ${(sampleReceiptTotals[0]?.rejected ?? 0).toLocaleString()} were rejected at the accept/reject quality gate.</p>
+${table(
+  ["Lab ID", "Sample type", "Received", "Rejected at stage", "Rejected", "Rejected by", "Reason"],
+  sampleRejections.map((r) => [
+    `<span class="hash">${esc(r.externalId)}</span>`,
+    esc(r.sampleTypeName ?? "—"),
+    esc(fmtDate(r.receivedAt)),
+    esc(r.stageKey),
+    esc(fmtDateTime(r.rejectedAt)),
+    esc(r.rejectedByName ?? "—"),
+    esc(r.reason ?? "—"),
+  ]),
+  "No samples were rejected at intake in the reporting period.",
+)}`;
+
+  // ── Result authorisation ────────────────────────────────────────────────────
+  const authorisationSection = `<h2>10. Result authorisation</h2>
+<p class="sub">Who released each set of results for reporting, distinct from who performed the testing — the same separation of duties the signature register as a whole records, shown here filtered to release decisions specifically.</p>
+${table(
+  ["Authorised", "Authorised by", "Role", "Record", "Statement", "Content digest"],
+  resultAuthorisations.map((s) => [
+    esc(fmtDateTime(s.signedAt)),
+    esc(s.signerName),
+    esc(s.signerRole),
+    s.resourceType === "SAMPLE_REPORT" && sampleExternalIdById.has(s.resourceId)
+      ? `<span class="hash">${esc(sampleExternalIdById.get(s.resourceId)!)}</span>`
+      : `${esc(s.resourceType)}<br><span class="sub">${esc(s.resourceId.slice(0, 8))}…</span>`,
+    esc(s.statement),
+    `<span class="hash">${esc(s.contentHash.slice(0, 24))}…</span>`,
+  ]),
+  "No result has been authorised for release in this laboratory's records yet — see the electronic signature register in section 7 for every signature captured regardless of meaning.",
+)}`;
+
+  // ── Report amendments ───────────────────────────────────────────────────────
+  const amendmentSection = `<h2>11. Report amendments</h2>
+<p class="sub">A signature is never edited or deleted — amending a released result invalidates the existing signature with a recorded reason and requires a fresh one. This register is that trail: every invalidation, why, by whom, and when.</p>
+${table(
+  ["Record", "Originally signed", "Original signatory", "Invalidated", "Invalidated by", "Reason"],
+  reportAmendments.map((s) => [
+    s.resourceType === "SAMPLE_REPORT" && sampleExternalIdById.has(s.resourceId)
+      ? `<span class="hash">${esc(sampleExternalIdById.get(s.resourceId)!)}</span>`
+      : `${esc(s.resourceType)}<br><span class="sub">${esc(s.resourceId.slice(0, 8))}…</span>`,
+    esc(fmtDateTime(s.signedAt)),
+    esc(s.signerName),
+    esc(fmtDateTime(s.invalidatedAt)),
+    esc(s.invalidatedBy ? (invalidatorNameById.get(s.invalidatedBy) ?? "—") : "—"),
+    esc(s.invalidationReason ?? "—"),
+  ]),
+  "No signed record has been amended in this laboratory's history. A report once authorised and never amended is the expected state, not a gap.",
+)}`;
+
+  // ── Sections not yet instrumented ───────────────────────────────────────────
+  // Honest callouts rather than invented tables: Archon has no module for
+  // these three today. Where the laboratory has already recorded a manual
+  // attestation against a related requirement (via Settings → Compliance),
+  // that attestation is the real evidence and is shown; where none exists,
+  // the gap is stated plainly, exactly as the rest of this pack treats any
+  // other NOT_SATISFIED or MANUAL finding.
+  const findByKey = (key: string) =>
+    readiness.frameworks.flatMap((fw) => fw.requirements).find((r) => r.key === key);
+
+  function attestationCallout(keys: string[], notTrackedMessage: string): string {
+    const found = keys.map(findByKey).filter((r): r is NonNullable<typeof r> => !!r);
+    if (found.length === 0) {
+      return `<p class="empty">${esc(notTrackedMessage)}</p>`;
+    }
+    return found
+      .map(
+        (r) => `<div class="req">
+  <div class="req-head">
+    <div>
+      <div class="req-section">${clauseTag(r.clause)} ${esc(r.section)} · ${esc(r.key)}</div>
+      <div class="req-title">${esc(r.title)}</div>
+    </div>
+    ${stateBadge(r)}
+  </div>
+  <div class="evidence"><strong>Evidence:</strong> ${esc(r.evidence)}${
+    r.attestationNote ? ` <em>(${esc(r.attestationNote)})</em>` : ""
+  }</div>
+</div>`,
+      )
+      .join("\n");
+  }
+
+  const eqaSection = `<h2>12. External quality assessment / proficiency testing</h2>
+<p class="sub">Participation and performance in an external PT or EQA scheme — a second laboratory's measurement of the same material is what an internal record cannot provide on its own.</p>
+${attestationCallout(
+  ["clia_2"],
+  "Archon does not yet record EQA/proficiency testing enrolment or performance directly. Maintain PT scheme enrolment, sample results and performance reports outside the system (or as attached SOP/CAPA records) and reference them alongside this pack.",
+)}`;
+
+  const internalQcSection = `<h2>13. Internal quality control</h2>
+<p class="sub">Control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
+<p class="empty">Archon does not yet have a module for recording internal QC runs (e.g. Levey-Jennings / Westgard rule evaluation). Maintain internal QC records in your existing system and reference them alongside this pack; this is a known gap, not a silently omitted one.</p>`;
+
+  const managementReviewSection = `<h2>14. Management review</h2>
+<p class="sub">Periodic review by leadership of the quality system's performance — quality indicators, audit findings, nonconformities, and opportunities for improvement — distinct from any one of those records taken alone.</p>
+${attestationCallout(
+  ["iso9001_8", "ichq10_6"],
+  "No management review requirement is tracked under the framework(s) in this pack. Where ISO 15189 is adopted, its management review clause (§8.9) has no corresponding tracked requirement in Archon yet — record minuted management reviews outside the system and reference them alongside this pack.",
+)}`;
+
+  const clauseSeen = new Map<string, number>();
   const clauseSections = frameworks
-    .map((fw, i) => renderFramework(fw).replace("<h2>", `<h2>${9 + i}. `))
+    .map((fw, i) => renderFramework(fw, clauseSeen).replace("<h2>", `<h2>${15 + i}. `))
     .join("\n");
 
   // ── Assembly ────────────────────────────────────────────────────────────────
@@ -665,7 +1069,8 @@ ${table(
       <dt>Framework</dt><dd>${esc(frameworkName)}</dd>
       <dt>Reporting period</dt><dd>${esc(fmtDate(periodStart))} to ${esc(fmtDate(periodEnd))}</dd>
       <dt>Generated</dt><dd>${esc(fmtDateTime(generatedAt))}</dd>
-      <dt>Generated by</dt><dd>${esc(opts.generatedByName)} &lt;${esc(opts.generatedByEmail)}&gt;</dd>
+      <dt>Generated by</dt><dd>${esc(opts.generatedByName)}</dd>
+      <dt>Laboratory contact</dt><dd>${labContactLine(org)}</dd>
       ${opts.assessorName ? `<dt>Prepared for</dt><dd>${esc(opts.assessorName)}</dd>` : ""}
       <dt>Record integrity</dt><dd>${chain.valid ? "Verified intact" : "VERIFICATION FAILED — see section 1"}</dd>
     </dl>
@@ -681,6 +1086,12 @@ ${table(
     <li>Nonconformity and corrective action register</li>
     <li>Electronic signature register</li>
     <li>Audit trail extract</li>
+    <li>Sample receipt and rejection</li>
+    <li>Result authorisation</li>
+    <li>Report amendments</li>
+    <li>External quality assessment / proficiency testing</li>
+    <li>Internal quality control</li>
+    <li>Management review</li>
     ${frameworks.map((fw) => `<li>${esc(fw.name)} — clause-by-clause evidence</li>`).join("\n    ")}
   </ol>
 
@@ -692,6 +1103,12 @@ ${table(
   ${capaSection}
   ${signatureSection}
   ${auditSection}
+  ${receiptSection}
+  ${authorisationSection}
+  ${amendmentSection}
+  ${eqaSection}
+  ${internalQcSection}
+  ${managementReviewSection}
   ${clauseSections}
 
   <div class="foot">
@@ -742,6 +1159,9 @@ ${body}
       auditEntriesInPeriod: auditTotals[0]?.total ?? 0,
       auditChainValid: chain.valid,
       auditChainBreaks: chain.breaks.length,
+      anchored: !!anchor,
+      anchorFingerprint: anchor ? formatFingerprint(anchor.publicKeyFingerprint) : null,
+      anchoredAt: anchor?.anchoredAt.toISOString() ?? null,
     },
   };
 }

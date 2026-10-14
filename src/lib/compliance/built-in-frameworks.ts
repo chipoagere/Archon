@@ -587,6 +587,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_1",
         section: "Personnel",
+        clause: "§6.2.2",
         title: "Personnel Competence",
         description:
           "Personnel performing examinations shall be competent to do so, with competence assessed initially and at defined intervals against documented criteria.",
@@ -594,6 +595,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_2",
         section: "Equipment",
+        clause: "§6.4.5",
         title: "Equipment Management",
         description:
           "Equipment used for examinations shall be calibrated and verified as fit for purpose before use and at appropriate intervals thereafter, with calibration and maintenance records retained.",
@@ -601,6 +603,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_3",
         section: "Traceability",
+        clause: "§6.4.4",
         title: "Metrological Traceability of Results",
         description:
           "Results reported in patient-relevant units shall be traceable to SI units or a stated reference material or reference procedure, through an unbroken chain of comparisons.",
@@ -608,6 +611,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_4",
         section: "Examination Processes",
+        clause: "§7.3",
         title: "Examination Process Control",
         description:
           "Examination procedures shall be documented, validated or verified for their intended use, and made available at the point of use, covering the pre-, intra-, and post-examination phases.",
@@ -615,6 +619,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_5",
         section: "Nonconforming Work",
+        clause: "§7.5",
         title: "Nonconforming Examination Work",
         description:
           "The laboratory shall have a procedure to identify and manage examination work that does not conform to its own procedures or agreed requirements, including release-decision criteria.",
@@ -622,6 +627,10 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_6",
         section: "Quality Indicators",
+        // Spans two clauses of the harmonised management-system structure
+        // rather than naming one — the evidence pack labels this "Theme
+        // summary" instead of a single clause citation. See `clause` left
+        // unset here, and `topicCitation` in evidence-pack.ts.
         title: "Quality Indicators and Internal Audit",
         description:
           "The laboratory shall establish quality indicators to monitor and evaluate performance across critical aspects of examination, and conduct internal audits at planned intervals.",
@@ -629,6 +638,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_7",
         section: "Impartiality",
+        clause: "§4.1, §4.2",
         title: "Impartiality and Confidentiality",
         description:
           "Laboratory activities shall be undertaken impartially, and patient information shall be treated as confidential, with access restricted to those with a legitimate need.",
@@ -636,6 +646,7 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_8",
         section: "Reporting",
+        clause: "§7.4",
         title: "Reporting of Results",
         description:
           "Results shall be reported accurately, clearly, and unambiguously, including any factors known to affect the validity of the result, and critical results communicated without delay.",

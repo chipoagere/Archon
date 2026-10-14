@@ -53,6 +53,8 @@ export interface RequirementAssessment {
   key: string;
   title: string;
   section: string;
+  /** The standard's own numbered clause, when confidently known. See `FrameworkRequirement.clause`. */
+  clause?: string;
   description: string;
   state: RequirementState;
   /** What the system found, phrased for an assessor to read. */
@@ -64,7 +66,40 @@ export interface RequirementAssessment {
   /** True when a human has recorded a manual determination for this key. */
   manuallyAttested?: boolean;
   attestationNote?: string;
+  /**
+   * Overrides the default per-state label ("Satisfied", "Partial", …) shown
+   * on the badge. Set when the state, while technically SATISFIED or PARTIAL
+   * for scoring purposes, rests on something a system setting cannot actually
+   * attest to by itself — impartiality, measurement accuracy, consistency of
+   * practice — so calling it flatly "Satisfied" would overstate what the
+   * software observed. See `qualifyBadgeLabel`.
+   */
+  badgeLabel?: string;
 }
+
+/**
+ * Requirements that are, by their nature, not something a system setting can
+ * fully satisfy — they describe an organisational commitment or a judgement
+ * about the quality of work, not a configuration the software can check.
+ * `probe` is set here still contributes real, partial evidence (e.g.
+ * confidentiality controls); `badgeLabel` says so instead of claiming the
+ * requirement is simply "Satisfied".
+ */
+const SYSTEM_CANNOT_FULLY_SATISFY: Record<string, string> = {
+  // The system evidences confidentiality; it cannot evidence impartiality —
+  // conflicts of interest and undue pressure are facts about people, not data.
+  iso15189_7: "Supported by system controls",
+  // ALCOA+ "Accurate": the system can show a value was never altered after
+  // the fact, which is not the same claim as "the value was factually
+  // correct when recorded" — that is an analytical judgement, not a log entry.
+  alcoa_ac: "Supported by system controls",
+  // ALCOA+ "Consistent": timestamp sequencing supports this but does not by
+  // itself confirm the laboratory's procedures were followed in order.
+  alcoa_cn: "Supported by system controls",
+};
+
+/** The label a MANUAL requirement earns once a human has attested it compliant. */
+const ATTESTED_MANUAL_LABEL = "Requires laboratory procedure";
 
 export interface FrameworkReadiness {
   code: string;
@@ -135,7 +170,8 @@ export interface LabFacts {
   instrumentCheckCount: number;
   instrumentCheckExpected: number;
   instrumentCheckPerformed: number;
-  instrumentCheckAdherence: number;
+  /** Null when nothing was expected in the window — not yet applicable, not 100%. */
+  instrumentCheckAdherence: number | null;
 
   competencyCount: number;
   competencyRecordCount: number;
@@ -516,7 +552,14 @@ const probeEquipment: Probe = (f) => {
   // Calibration is in order. Intermediate checks (ISO/IEC 17025 6.4.10) are
   // what show the instrument was still true this morning, so a lab recording
   // them poorly is worth flagging even when its certificates are current.
-  if (f.instrumentCheckCount > 0 && f.instrumentCheckAdherence < 90) {
+  // `instrumentCheckAdherence` is null rather than low when nothing was
+  // expected in the window yet (e.g. checks defined today) — that is not a
+  // gap, so it must not fall into the "poorly recorded" branch below.
+  if (
+    f.instrumentCheckCount > 0 &&
+    f.instrumentCheckAdherence !== null &&
+    f.instrumentCheckAdherence < 90
+  ) {
     return partial(
       `All ${f.equipmentRequiringCalibration} instrument(s) are within their calibration interval, but only ${f.instrumentCheckPerformed} of ${f.instrumentCheckExpected} expected daily instrument check(s) were performed in the last 30 days (${f.instrumentCheckAdherence}%).`,
       "Perform the defined daily checks, or change the frequency to one the laboratory actually keeps. A gap in the record is read as an unchecked instrument.",
@@ -526,7 +569,9 @@ const probeEquipment: Probe = (f) => {
   return satisfied(
     `All ${f.equipmentRequiringCalibration} instrument(s) requiring calibration are within interval, supported by ${f.calibrationRecordCount} calibration record(s).` +
       (f.instrumentCheckCount > 0
-        ? ` ${f.instrumentCheckCount} daily instrument check(s) are defined, at ${f.instrumentCheckAdherence}% adherence over the last 30 days.`
+        ? f.instrumentCheckAdherence === null
+          ? ` ${f.instrumentCheckCount} daily instrument check(s) are defined; none has fallen due in the last 30 days yet.`
+          : ` ${f.instrumentCheckCount} daily instrument check(s) are defined, at ${f.instrumentCheckAdherence}% adherence over the last 30 days.`
         : " No intermediate (daily) instrument checks are defined — consider recording them for instruments whose readings affect a reported result."),
   );
 };
@@ -645,6 +690,28 @@ const probeConfidentiality: Probe = (f) =>
         ? ""
         : " NOTE: the AI assistant is configured in cloud mode, which transmits laboratory data to an external API."),
   );
+
+/**
+ * ISO 15189 §4.1/§4.2 bundles impartiality with confidentiality into one
+ * requirement. The system can genuinely evidence confidentiality — see
+ * `probeConfidentiality` — but impartiality (freedom from undue commercial,
+ * financial or other pressure, absence of conflicts of interest) is a fact
+ * about the people running the laboratory, not about its software, and no
+ * system setting can attest to it. Folding the two together and reporting
+ * flat "Satisfied" would claim the software observed something it did not.
+ * This probe reports PARTIAL — confidentiality covered, impartiality not —
+ * with a `badgeLabel` that says so explicitly rather than implying full cover.
+ */
+const probeImpartialityAndConfidentiality: Probe = (f) => ({
+  ...partial(
+    `Confidentiality: data is confined to this self-hosted deployment, every query is organisation-scoped, and file access is authorised against record ownership${
+      f.aiSovereign ? "; the AI assistant is configured so that no patient data leaves this deployment" : ""
+    }. Impartiality: this is an organisational commitment — freedom from undue commercial, financial or other pressure on technical judgement, and the absence of conflicts of interest — that no system setting can evidence.`,
+    "Document the laboratory's impartiality policy: the risks to impartiality identified (ownership, referral relationships, dependence on a single customer) and how each is mitigated. Attest to it once recorded — confidentiality is already covered by the system.",
+    "/compliance",
+  ),
+  badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.iso15189_7,
+});
 
 const probeDatasetMetadata: Probe = (f) => {
   if (f.datasetCount === 0) {
@@ -866,7 +933,7 @@ const PROBES: Record<string, Probe> = {
   iso15189_3: probeTraceability,
   iso15189_4: probeSops,
   iso15189_5: probeCapa,
-  iso15189_7: probeConfidentiality,
+  iso15189_7: probeImpartialityAndConfidentiality,
 
   // ISO 13485
   iso13485_1: probeSops,
@@ -922,6 +989,27 @@ const STATE_WEIGHT: Record<RequirementState, number> = {
   NOT_SATISFIED: 0,
   MANUAL: 0,
 };
+
+/**
+ * `FrameworkReadiness.score`, excluding MANUAL items not yet attested from the
+ * denominator — the live dashboard's long-standing behaviour. It answers "of
+ * what the software can assess, how much is in order", which is the right
+ * question for a running health check that should not be dragged down by a
+ * clause nobody has gotten round to documenting yet.
+ *
+ * An evidence pack handed to an assessor is a different document with a
+ * different question: "of everything this standard requires, how much is
+ * actually evidenced right now". A clause still awaiting attestation is, from
+ * that reader's seat, simply not yet evidenced — it belongs in the
+ * denominator and it earns nothing until it is. `evidencedScore` is that
+ * harder number; see its use in `src/lib/compliance/evidence-pack.ts`.
+ */
+export function evidencedScore(fw: Pick<FrameworkReadiness, "requirements">): number {
+  const total = fw.requirements.length;
+  if (total === 0) return 0;
+  const earned = fw.requirements.reduce((sum, r) => sum + STATE_WEIGHT[r.state], 0);
+  return Math.round((earned / total) * 100);
+}
 
 /**
  * Assess every built-in framework against the organization's live data.
@@ -1007,11 +1095,19 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
           key: req.key,
           title: req.title,
           section: req.section ?? "",
+          clause: req.clause,
           description: req.description,
           state: attested.state,
           evidence: attested.evidence,
           manuallyAttested: true,
           attestationNote: attestation.notes ?? undefined,
+          // An attestation is a human saying "I have checked this outside the
+          // system" — real evidence, but never the same claim as "the
+          // software observed this directly". Only applies when the system
+          // genuinely had nothing of its own to say (no PROBES[key]); a
+          // requirement the system *can* assess that happens to also carry a
+          // standing attestation keeps its ordinary SATISFIED badge.
+          badgeLabel: !probe ? ATTESTED_MANUAL_LABEL : undefined,
         };
       }
 
@@ -1021,10 +1117,19 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
         key: req.key,
         title: req.title,
         section: req.section ?? "",
+        clause: req.clause,
         description: req.description,
         ...base,
         state: adjusted.state,
         evidence: adjusted.evidence,
+        // Covers the handful of SATISFIED system probes whose underlying
+        // requirement (accuracy, consistency, …) is still partly a human
+        // judgement the probe cannot fully stand behind — see
+        // `SYSTEM_CANNOT_FULLY_SATISFY`. A probe that already set its own
+        // `badgeLabel` (e.g. the impartiality/confidentiality probe) keeps it.
+        badgeLabel:
+          base.badgeLabel ??
+          (adjusted.state === "SATISFIED" ? SYSTEM_CANNOT_FULLY_SATISFY[req.key] : undefined),
       };
     });
 

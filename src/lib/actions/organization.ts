@@ -41,6 +41,8 @@ export async function updateOrganization(
       slug: data.slug,
       description: data.description,
       defaultRole: data.defaultRole,
+      contactEmail: data.contactEmail ? data.contactEmail.trim() : null,
+      contactAddress: data.contactAddress ? data.contactAddress.trim() : null,
     });
 
     // `defaultRole` decides what every future member is granted on joining, so

@@ -3,7 +3,7 @@
 import { desc, eq, and } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { evidencePack, complianceFramework } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { assessReadiness, topGaps, type OrgReadiness } from "@/src/lib/compliance/readiness";
 import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
@@ -79,7 +79,7 @@ export async function generateEvidencePackAction(input: {
   assessorName?: string;
   scopeStatement?: string;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.EVIDENCE_PACKS);
@@ -111,7 +111,7 @@ export async function generateEvidencePackAction(input: {
       periodStart,
       periodEnd,
       generatedByName: ctx.userName,
-      generatedByEmail: ctx.userEmail,
+      generatedByUserId: ctx.userId,
       assessorName: input.assessorName,
       scopeStatement: input.scopeStatement,
     });
@@ -159,6 +159,26 @@ export async function generateEvidencePackAction(input: {
         periodEnd: periodEnd.toISOString(),
       },
     });
+
+    // The pack generation above externally anchored the chain head with a
+    // signature from this organization's own keypair — see
+    // `src/lib/audit/anchor.ts`. Logged as its own event, separate from
+    // GENERATE_EVIDENCE_PACK, because "when was the trail last anchored" is a
+    // question an assessor asks about the chain, not about any one pack.
+    if (pack.summary.anchored) {
+      await logAuditEvent({
+        action: "ANCHOR_AUDIT_CHAIN",
+        resourceType: "AUDIT_ANCHOR",
+        resourceId: ctx.organizationId,
+        organizationId: ctx.organizationId,
+        metadata: {
+          fingerprint: pack.summary.anchorFingerprint,
+          anchoredAt: pack.summary.anchoredAt,
+          chainHead: head.head,
+          chainIndex: head.index,
+        },
+      });
+    }
 
     return {
       success: true as const,

@@ -29,6 +29,14 @@ export const updateOrganizationSchema = z.object({
     ),
   description: z.string().optional(),
   defaultRole: z.nativeEnum(MemberRole).optional().default(MemberRole.MEMBER),
+  /**
+   * The laboratory's own declared contact — shown on assessor-facing
+   * documents (the evidence pack cover page) instead of whichever staff
+   * member happened to generate one. Distinct from any individual's account
+   * email on purpose.
+   */
+  contactEmail: z.string().email("Enter a valid email address").optional().or(z.literal("")),
+  contactAddress: z.string().max(500).optional(),
 });
 
 export type UpdateOrganizationSchema = z.infer<typeof updateOrganizationSchema>;

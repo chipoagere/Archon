@@ -43,6 +43,8 @@ export function OrgSettingsForm() {
       slug: organization?.slug ?? "",
       description: organization?.description ?? "",
       defaultRole: (organization?.defaultRole as "member" | "owner" | "admin" | undefined) ?? MemberRole.MEMBER,
+      contactEmail: organization?.contactEmail ?? "",
+      contactAddress: organization?.contactAddress ?? "",
     },
   });
 
@@ -100,6 +102,46 @@ export function OrgSettingsForm() {
               <FormControl>
                 <Textarea
                   placeholder="Tell us a little bit about your organization"
+                  className="resize-none"
+                  disabled={isPending}
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="contactEmail"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Laboratory contact email</FormLabel>
+              <FormControl>
+                <Input
+                  type="email"
+                  placeholder="lab@yourdomain.com"
+                  disabled={isPending}
+                  {...field}
+                />
+              </FormControl>
+              <p className="text-sm text-muted-foreground">
+                Shown on accreditation evidence packs and other laboratory-facing documents —
+                not any individual&apos;s personal account email.
+              </p>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="contactAddress"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Laboratory contact address</FormLabel>
+              <FormControl>
+                <Textarea
+                  placeholder="Postal or physical address shown on compliance documents"
                   className="resize-none"
                   disabled={isPending}
                   {...field}

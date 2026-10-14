@@ -65,7 +65,7 @@ interface Props {
   orgSlug: string;
   today: string;
   board: CheckBoardRow[];
-  adherence: { expected: number; performed: number; failures: number; percent: number };
+  adherence: { expected: number; performed: number; failures: number; percent: number | null };
   instruments: Instrument[];
   canManage: boolean;
 }
@@ -272,9 +272,21 @@ export function DailyChecksView({
         <Stat label="Failed" value={stats.failed} tone={stats.failed > 0 ? "bad" : undefined} />
         <Stat
           label="30-day adherence"
-          value={`${adherence.percent}%`}
-          hint={`${adherence.performed} of ${adherence.expected} expected`}
-          tone={adherence.percent >= 95 ? "ok" : adherence.percent >= 80 ? "warn" : "bad"}
+          value={adherence.percent === null ? "N/A" : `${adherence.percent}%`}
+          hint={
+            adherence.percent === null
+              ? "No check has fallen due yet"
+              : `${adherence.performed} of ${adherence.expected} expected`
+          }
+          tone={
+            adherence.percent === null
+              ? undefined
+              : adherence.percent >= 95
+                ? "ok"
+                : adherence.percent >= 80
+                  ? "warn"
+                  : "bad"
+          }
         />
       </div>
 
