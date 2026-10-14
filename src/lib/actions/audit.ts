@@ -52,7 +52,20 @@ export type AuditAction =
   | "REJECT_SAMPLE" | "EMAIL_SAMPLE_REPORT"
   // Daily instrument checks (ISO/IEC 17025 6.4.10)
   | "CREATE_INSTRUMENT_CHECK" | "UPDATE_INSTRUMENT_CHECK"
-  | "RECORD_INSTRUMENT_CHECK" | "RETURN_EQUIPMENT_TO_SERVICE";
+  | "RECORD_INSTRUMENT_CHECK" | "RETURN_EQUIPMENT_TO_SERVICE"
+  // Dynamic LIMS configuration. Every one of these changes what the laboratory
+  // collects or how it judges a result, so an assessor asking "who widened this
+  // reference range, and when" must be answerable — which is the spec's open
+  // question about auditing admin changes, answered yes.
+  | "CREATE_LAB_FIELD" | "UPDATE_LAB_FIELD" | "REORDER_LAB_FIELDS" | "DEACTIVATE_LAB_FIELD"
+  | "CREATE_LAB_ID_TEMPLATE" | "UPDATE_LAB_ID_TEMPLATE" | "ACTIVATE_LAB_ID_TEMPLATE"
+  | "CREATE_SAMPLE_TYPE" | "UPDATE_SAMPLE_TYPE" | "DEACTIVATE_SAMPLE_TYPE" | "DELETE_SAMPLE_TYPE"
+  | "CREATE_TEST_GROUP" | "UPDATE_TEST_GROUP" | "DELETE_TEST_GROUP"
+  | "CREATE_LAB_TEST" | "UPDATE_LAB_TEST" | "DELETE_LAB_TEST"
+  | "UPDATE_REFERENCE_RANGES" | "REORDER_LAB_TESTS"
+  // Clinical registration and results
+  | "REGISTER_PATIENT" | "UPDATE_PATIENT" | "CREATE_VISIT" | "UPDATE_VISIT"
+  | "REGISTER_SAMPLES" | "ENTER_RESULTS" | "CRITICAL_RESULT";
 
 export type AuditResourceType =
   | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
@@ -71,7 +84,9 @@ export type AuditResourceType =
   | "COMPLIANCE_SCAN"
   | "COMPLIANCE_AI_FINDING"
   | "TIME_ENTRY"
-  | "INSTRUMENT_CHECK";
+  | "INSTRUMENT_CHECK"
+  | "LAB_FIELD" | "LAB_ID_TEMPLATE" | "SAMPLE_TYPE" | "TEST_GROUP" | "LAB_TEST"
+  | "PATIENT" | "PATIENT_VISIT" | "SAMPLE_RESULT";
 
 /**
  * Maps an audit resource type to the ownership chain used to resolve which
@@ -94,6 +109,14 @@ const RESOURCE_KIND: Partial<Record<AuditResourceType, ResourceKind>> = {
   STORAGE_UNIT: "storageUnit",
   MONITOR_ENVIRONMENT: "monitorEnvironment",
   ATTACHMENT: "attachment",
+  LAB_FIELD: "labFieldDefinition",
+  LAB_ID_TEMPLATE: "labIdTemplate",
+  SAMPLE_TYPE: "labSampleType",
+  TEST_GROUP: "labTestGroup",
+  LAB_TEST: "labTest",
+  PATIENT: "patient",
+  PATIENT_VISIT: "patientVisit",
+  SAMPLE_RESULT: "sampleResult",
 };
 
 interface LogEventParams {

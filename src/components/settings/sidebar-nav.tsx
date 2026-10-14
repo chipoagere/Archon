@@ -15,6 +15,7 @@ import {
   IconKey,
   IconFileDescription,
   IconCreditCard,
+  IconFlask,
 } from "@tabler/icons-react";
 import {
   Tooltip,
@@ -45,6 +46,11 @@ const navItems = [
     title: "Integrations",
     href: "/integrations",
     icon: IconCloud,
+  },
+  {
+    title: "Laboratory",
+    href: "/lab",
+    icon: IconFlask,
   },
   {
     title: "Workflows",

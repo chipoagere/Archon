@@ -40,11 +40,26 @@ import {
   specimenLocation,
   memberPermissions,
   researchMember,
+  labFieldDefinition,
+  labIdTemplate,
+  labSampleType,
+  labTestGroup,
+  labTest,
+  patient,
+  patientVisit,
+  sampleResult,
   type MemberPermissionSet,
 } from "@/src/lib/db/schema";
 import { hasPermission } from "@/src/lib/permissions/check";
 import { getEntitlements, minimumTierFor } from "@/src/lib/licence/entitlements";
-import type { Entitlements, Feature } from "@/src/lib/licence/types";
+import {
+  FEATURES,
+  TIER_LABELS,
+  canRecordWork,
+  licenceRequiredMessage,
+  type Entitlements,
+  type Feature,
+} from "@/src/lib/licence/types";
 
 /**
  * Standing in the laboratory.
@@ -84,7 +99,7 @@ export interface OrgContext {
   role: OrgRole;
   memberId: string;
   permissions: MemberPermissionSet | null;
-  /** What this organization's licence unlocks. Community when unlicensed. */
+  /** What this organization's licence unlocks. Read-only when unlicensed. */
   entitlements: Entitlements;
 }
 
@@ -362,7 +377,13 @@ export async function tryResearchAccess(
   }
 }
 
-/** Refuse a write to a research the caller may not contribute to. */
+/**
+ * Refuse a write to a research the caller may not contribute to.
+ *
+ * Licensing is checked here too, and deliberately *last*: a laboratory whose
+ * licence has lapsed should be told that, not told it lacks permission, and a
+ * person who genuinely lacks permission should not be sent to the billing page.
+ */
 export function requireContribution(ctx: ResearchContext): void {
   if (ctx.isArchived) {
     throw new AccessError(
@@ -373,6 +394,7 @@ export function requireContribution(ctx: ResearchContext): void {
   if (!ctx.canContribute) {
     throw new AccessError("You have read-only access to this research.", "FORBIDDEN");
   }
+  requireRecording(ctx);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -405,9 +427,121 @@ export function checkEntitlement(
   const tier = minimumTierFor(feature);
   return {
     ok: false,
-    error: `This feature requires a ${tier} licence.`,
+    error: `This feature requires a ${TIER_LABELS[tier]} licence.`,
     upgradeTo: tier,
   };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Recording — the capability every write depends on
+//
+// Archon has no free tier of the software. Reading and exporting records a
+// laboratory has already written are open forever and are never gated; writing
+// a new one requires a current licence — a trial, a pilot grant, or a paid key.
+//
+// These three wrappers exist so that enforcement lands in the same call that
+// already establishes tenancy, rather than as a second line somebody can
+// forget. **A mutation guarded with `tryOrgAccess` instead of `tryWriteAccess`
+// is an unlicensed write**, which is why the write variants are the default
+// shape in `src/lib/actions/` and the read variants are the exception.
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** Whether this laboratory may record new work at all. */
+export function canRecord(ctx: OrgContext): boolean {
+  return canRecordWork(ctx.entitlements);
+}
+
+/**
+ * Refuse a write by a laboratory with no current licence.
+ *
+ * `PAYMENT_REQUIRED` rather than `FORBIDDEN`: nothing is wrong with the caller
+ * or the record, and the distinction is what lets the UI offer the billing page
+ * instead of a 404.
+ */
+export function requireRecording(ctx: OrgContext): void {
+  if (!canRecord(ctx)) {
+    throw new AccessError(licenceRequiredMessage(ctx.entitlements), "PAYMENT_REQUIRED");
+  }
+}
+
+/** Non-throwing variant, for Server Actions that return `{ error }`. */
+export function checkRecording(
+  ctx: OrgContext,
+): { ok: true } | { ok: false; error: string; upgradeTo: string } {
+  if (canRecord(ctx)) return { ok: true };
+  return {
+    ok: false,
+    error: licenceRequiredMessage(ctx.entitlements),
+    upgradeTo: minimumTierFor(FEATURES.RECORDS),
+  };
+}
+
+/**
+ * `tryOrgAccess`, for a mutation: membership *and* a licence that permits
+ * writing.
+ */
+export async function tryWriteAccess(
+  orgSlug: string,
+): Promise<{ ok: true; ctx: OrgContext } | { ok: false; error: string }> {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return access;
+  const licensed = checkRecording(access.ctx);
+  if (!licensed.ok) return { ok: false, error: licensed.error };
+  return access;
+}
+
+/** `tryResourceAccess`, for a mutation. */
+export async function tryResourceWrite(
+  kind: ResourceKind,
+  resourceId: string,
+  orgSlug: string,
+): Promise<{ ok: true; ctx: OrgContext } | { ok: false; error: string }> {
+  const access = await tryResourceAccess(kind, resourceId, orgSlug);
+  if (!access.ok) return access;
+  const licensed = checkRecording(access.ctx);
+  if (!licensed.ok) return { ok: false, error: licensed.error };
+  return access;
+}
+
+/**
+ * `tryResearchAccess`, for a mutation.
+ *
+ * Does not imply `requireContribution` — whether this person may contribute to
+ * this study is a separate question from whether the laboratory is licensed,
+ * and actions that need both still ask for both.
+ */
+export async function tryResearchWrite(
+  orgSlug: string,
+  researchId: string,
+): Promise<{ ok: true; ctx: ResearchContext } | { ok: false; error: string }> {
+  const access = await tryResearchAccess(orgSlug, researchId);
+  if (!access.ok) return access;
+  const licensed = checkRecording(access.ctx);
+  if (!licensed.ok) return { ok: false, error: licensed.error };
+  return access;
+}
+
+/** `requireOrgAccess`, for a mutation. Throws rather than returning. */
+export async function requireWriteAccess(orgSlug: string): Promise<OrgContext> {
+  const ctx = await requireOrgAccess(orgSlug);
+  requireRecording(ctx);
+  return ctx;
+}
+
+/**
+ * The licence half of a write check, for a module that has already established
+ * membership by organization *id* rather than by slug.
+ *
+ * Membership is still that module's job — this adds nothing to it. It exists so
+ * an action that resolved its organization from a record it had just loaded
+ * does not have to reverse-engineer a slug to ask one question.
+ */
+export async function checkRecordingForOrg(
+  organizationId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const entitlements = await getEntitlements(organizationId);
+  if (canRecordWork(entitlements)) return { ok: true };
+  return { ok: false, error: licenceRequiredMessage(entitlements) };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -432,7 +566,16 @@ export type ResourceKind =
   | "storageUnit"
   | "monitorEnvironment"
   | "workflow"
-  | "specimenLocation";
+  | "specimenLocation"
+  // Dynamic LIMS configuration and the clinical records built on it.
+  | "labFieldDefinition"
+  | "labIdTemplate"
+  | "labSampleType"
+  | "labTestGroup"
+  | "labTest"
+  | "patient"
+  | "patientVisit"
+  | "sampleResult";
 
 /**
  * Where a resource sits: which laboratory owns it, and which research it is
@@ -634,6 +777,83 @@ export async function resolveResourceScope(
         .where(eq(workflow.id, id))
         .limit(1);
       return labWide(r);
+    }
+
+    // The LIMS configuration is the laboratory's own description of how it
+    // works — not any one study's — so it is lab-wide and closed to a
+    // collaborator, who should not be able to read the test catalogue of a
+    // laboratory they merely collaborate with on one study.
+    case "labFieldDefinition": {
+      const [r] = await db
+        .select({ orgId: labFieldDefinition.organizationId })
+        .from(labFieldDefinition)
+        .where(eq(labFieldDefinition.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "labIdTemplate": {
+      const [r] = await db
+        .select({ orgId: labIdTemplate.organizationId })
+        .from(labIdTemplate)
+        .where(eq(labIdTemplate.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "labSampleType": {
+      const [r] = await db
+        .select({ orgId: labSampleType.organizationId })
+        .from(labSampleType)
+        .where(eq(labSampleType.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "labTestGroup": {
+      const [r] = await db
+        .select({ orgId: labTestGroup.organizationId })
+        .from(labTestGroup)
+        .where(eq(labTestGroup.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "labTest": {
+      const [r] = await db
+        .select({ orgId: labTest.organizationId })
+        .from(labTest)
+        .where(eq(labTest.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+
+    // Patients are the laboratory's, not a study's. A clinical record is held
+    // by the institution and its confidentiality does not vary by project.
+    case "patient": {
+      const [r] = await db
+        .select({ orgId: patient.organizationId })
+        .from(patient)
+        .where(eq(patient.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "patientVisit": {
+      const [r] = await db
+        .select({ orgId: patientVisit.organizationId })
+        .from(patientVisit)
+        .where(eq(patientVisit.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+
+    // A result, by contrast, is resolved through its sample so that it inherits
+    // exactly the same research boundary the sample already has.
+    case "sampleResult": {
+      const [r] = await db
+        .select({ orgId: project.organizationId, researchId: project.id })
+        .from(sampleResult)
+        .innerJoin(sample, eq(sampleResult.sampleId, sample.id))
+        .innerJoin(project, eq(sample.projectId, project.id))
+        .where(eq(sampleResult.id, id))
+        .limit(1);
+      return filed(r);
     }
 
     default: {

@@ -586,6 +586,25 @@ export const sample = pgTable(
      * specimens' records.
      */
     folderId: text("folder_id").references(() => sampleFolder.id, { onDelete: "set null" }),
+    /**
+     * The patient attendance this specimen came from, for a clinical
+     * laboratory. Null for every research sample, which is most of them — a
+     * water sample or a cell line has no visit, and requiring one would have
+     * made the clinical feature a fork of the module rather than an addition
+     * to it.
+     */
+    visitId: text("visit_id").references(() => patientVisit.id, { onDelete: "set null" }),
+    /**
+     * Which lab-defined sample type it is — see `labSampleType`. This is what
+     * the test entry page is assembled from, so a sample carrying it gets a
+     * worksheet built from the admin's decision tree, and a sample without one
+     * behaves exactly as samples did before.
+     */
+    sampleTypeId: text("sample_type_id").references(() => labSampleType.id, {
+      onDelete: "set null",
+    }),
+    /** When the specimen was taken, as distinct from when it was received. */
+    collectedAt: timestamp("collected_at"),
     workflowId: text("workflow_id")
       .notNull()
       .references(() => workflow.id, { onDelete: "restrict" }),
@@ -601,6 +620,8 @@ export const sample = pgTable(
     index("sample_projectId_idx").on(table.projectId),
     index("sample_folderId_idx").on(table.folderId),
     index("sample_workflowId_idx").on(table.workflowId),
+    index("sample_visitId_idx").on(table.visitId),
+    index("sample_sampleTypeId_idx").on(table.sampleTypeId),
     uniqueIndex("sample_externalId_projectId_idx").on(
       table.externalId,
       table.projectId,
@@ -1965,6 +1986,16 @@ export const sampleRelations = relations(sample, ({ one, many }) => ({
     relationName: "sample_creator",
   }),
   stages: many(sampleStage),
+  /** Both null for a research sample — see the columns on `sample`. */
+  visit: one(patientVisit, {
+    fields: [sample.visitId],
+    references: [patientVisit.id],
+  }),
+  sampleType: one(labSampleType, {
+    fields: [sample.sampleTypeId],
+    references: [labSampleType.id],
+  }),
+  results: many(sampleResult),
 }));
 
 export const sampleStageRelations = relations(sampleStage, ({ one, many }) => ({
@@ -3763,3 +3794,640 @@ export type CalibrationRecord = typeof calibrationRecord.$inferSelect;
 export type InstrumentCheck = typeof instrumentCheck.$inferSelect;
 export type InstrumentCheckResult = typeof instrumentCheckResult.$inferSelect;
 export type EvidencePack = typeof evidencePack.$inferSelect;
+
+// =========================================
+// Dynamic LIMS configuration
+//
+// Everything in this section exists so that a laboratory can describe its own
+// practice without a developer. Three things are configurable:
+//
+//   1. the fields it collects           — `labFieldDefinition`
+//   2. the shape of its sample IDs      — `labIdTemplate` / `labIdCounter`
+//   3. its sample types and their tests — `labSampleType` → `labTestGroup`
+//                                         → `labTest` (→ sub-tests)
+//
+// A clinical sample's test entry page is *assembled* from (3) at request time.
+// Nothing about blood, urine or CSF is written down in code: add a test under
+// "Blood" in the admin tree and it appears on every blood worksheet
+// immediately, because the worksheet is a projection of the tree rather than a
+// page that happens to agree with it.
+// =========================================
+
+/**
+ * The data types a lab-defined field may take.
+ *
+ * Deliberately finer-grained than `StageFieldDefinition.type`: a lab that asks
+ * for "age in years" and a lab that asks for "haemoglobin to 1 d.p." both said
+ * "number", and treating them the same is how a cell count ends up with three
+ * decimal places on a printed report. INTEGER and DECIMAL are therefore
+ * separate types, and so are single-line and multi-line text, because the
+ * input a clinician needs for a name is not the one they need for a history.
+ */
+export const labFieldTypeEnum = pgEnum("lab_field_type", [
+  "TEXT",
+  "TEXTAREA",
+  "INTEGER",
+  "DECIMAL",
+  "SELECT",
+  "MULTISELECT",
+  "DATE",
+  "DATETIME",
+  "CHECKBOX",
+  /** Filled by the system from a rule — a lab number, today's date. */
+  "AUTO",
+]);
+
+/** Which form a lab-defined field belongs to. */
+export const labFieldScopeEnum = pgEnum("lab_field_scope", [
+  /** The person. Asked once, reused on every later visit. */
+  "PATIENT",
+  /** This attendance. Asked once per visit, however many samples it yields. */
+  "VISIT",
+  /** The specimen. Asked per sample, and may be narrowed to one sample type. */
+  "SAMPLE",
+]);
+
+/** How often an accession counter returns to 1. */
+export const accessionResetEnum = pgEnum("accession_reset", [
+  "DAILY",
+  "MONTHLY",
+  "YEARLY",
+  "NEVER",
+]);
+
+/**
+ * What a result was judged to be against its reference range.
+ *
+ * `NOT_EVALUATED` is not a failure state: it is the honest answer for a result
+ * with no applicable range (a qualitative culture with no abnormal options
+ * marked, a free-text comment) and is why the absence of a flag can be trusted
+ * to mean "nothing to say" rather than "nobody checked".
+ */
+export const resultFlagEnum = pgEnum("result_flag", [
+  "NORMAL",
+  "LOW",
+  "HIGH",
+  "CRITICAL_LOW",
+  "CRITICAL_HIGH",
+  /** Out of range for a qualitative result — an organism grew, a screen is positive. */
+  "ABNORMAL",
+  "NOT_EVALUATED",
+]);
+
+export const patientSexEnum = pgEnum("patient_sex", ["MALE", "FEMALE", "UNKNOWN"]);
+
+/**
+ * The validation and presentation rules for one lab-defined field. Which keys
+ * are meaningful depends on the field's type — see `LAB_FIELD_TYPES` in
+ * `src/lib/lab/field-types.ts`, which is the single description of that.
+ */
+export type LabFieldConfig = {
+  /** TEXT, TEXTAREA — maximum characters. */
+  maxLength?: number;
+  /** INTEGER, DECIMAL — inclusive bounds. */
+  min?: number;
+  max?: number;
+  /** DECIMAL — digits after the point, so a report never invents precision. */
+  precision?: number;
+  /** SELECT, MULTISELECT — the choices, in the order the admin arranged them. */
+  options?: string[];
+  /** DATE, DATETIME — refuse dates on the wrong side of today. */
+  dateRange?: "any" | "past" | "future";
+  /** AUTO — what the system fills in. */
+  autoRule?: "LAB_ID" | "TODAY" | "NOW" | "USER";
+  /** Shown under the input. The admin's note to whoever fills the form. */
+  helpText?: string;
+  placeholder?: string;
+};
+
+/**
+ * One reference range, and the population it applies to.
+ *
+ * Ranges are stratified rather than single because a haemoglobin of 11.5 g/dL
+ * is normal in a four-year-old and low in an adult man — one number per test
+ * would flag the child and miss the man. Age is held in days, not years,
+ * because the neonatal bands a clinical laboratory actually uses ("0–28 days")
+ * cannot be expressed in years at all.
+ *
+ * `critical*` are the panic values: outside them a result is not merely
+ * abnormal, somebody must be told now.
+ */
+export type TestReferenceRange = {
+  id: string;
+  /** Who it applies to. ANY is the fallback used when nothing narrower matches. */
+  sex: "ANY" | "MALE" | "FEMALE";
+  /** Inclusive age band in days. Omit either end for open-ended. */
+  ageMinDays?: number;
+  ageMaxDays?: number;
+  low?: number;
+  high?: number;
+  criticalLow?: number;
+  criticalHigh?: number;
+  /** Free text shown beside the range on screen and on the report. */
+  note?: string;
+};
+
+/**
+ * A field the laboratory decided to collect.
+ *
+ * This is the table that answers "Archon only supports text and numbers". A
+ * row here is a question on a form: its type decides the control that renders,
+ * its `config` decides what counts as a valid answer, and its `position`
+ * decides where it sits. The values land in a jsonb bag on the record the
+ * field's scope names (`patient.fields`, `patientVisit.fields`,
+ * `sample.metadata`), keyed by this row's id — so renaming a field's label
+ * never orphans the data already collected under it.
+ *
+ * Deactivation rather than deletion is the norm, and the reason is historical
+ * data: a field that was asked for two years ago is part of the record of what
+ * was asked. `active = false` removes it from new forms and keeps it readable
+ * on the records that carry it.
+ */
+export const labFieldDefinition = pgTable(
+  "lab_field_definition",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    scope: labFieldScopeEnum("scope").notNull(),
+    /**
+     * For SAMPLE-scoped fields: narrow this field to one sample type. Null
+     * means it is asked for every sample whatever its type — "collected by",
+     * "transport condition".
+     */
+    sampleTypeId: text("sample_type_id").references(() => labSampleType.id, {
+      onDelete: "cascade",
+    }),
+    label: text("label").notNull(),
+    fieldType: labFieldTypeEnum("field_type").notNull(),
+    config: jsonb("config").$type<LabFieldConfig>().default({}).notNull(),
+    required: boolean("required").default(false).notNull(),
+    position: integer("position").default(0).notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("labFieldDefinition_org_scope_idx").on(table.organizationId, table.scope),
+    index("labFieldDefinition_sampleTypeId_idx").on(table.sampleTypeId),
+  ],
+);
+
+/**
+ * The shape of this laboratory's sample IDs.
+ *
+ * Held as a token string (`{LabName}_{SampleType}_{Date}_{Accession}`) rather
+ * than as a set of booleans so that separators and order are the admin's to
+ * choose: `AUCL_BLD_20261014_00042`, `URN-20261014-00042` and
+ * `PATH2026/00042` are all the same feature.
+ *
+ * Several rows may exist; exactly one is `active`. Replacing the active
+ * template is therefore not an edit to history — every ID already issued keeps
+ * the template it was issued under, which is what makes an old lab number
+ * still mean what the day book says it means.
+ */
+export const labIdTemplate = pgTable(
+  "lab_id_template",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** The token string. See `LAB_ID_TOKENS` in `src/lib/lab/lab-id.ts`. */
+    pattern: text("pattern").notNull(),
+    /** Resolves `{LabName}` — the lab's short form, e.g. "AUCL". */
+    labShortName: text("lab_short_name"),
+    /** Resolves `{Custom}` — a fixed prefix the admin typed, e.g. "PATH". */
+    customText: text("custom_text"),
+    dateFormat: text("date_format").default("YYYYMMDD").notNull(),
+    accessionDigits: integer("accession_digits").default(5).notNull(),
+    accessionReset: accessionResetEnum("accession_reset").default("YEARLY").notNull(),
+    active: boolean("active").default(false).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("labIdTemplate_organizationId_idx").on(table.organizationId)],
+);
+
+/**
+ * The accession counters. One row per template per reset period.
+ *
+ * Uniqueness of a generated ID rests entirely on this table, so allocation is
+ * a single atomic `INSERT … ON CONFLICT DO UPDATE … RETURNING` — see
+ * `allocateAccession`. Reading a maximum and adding one, which is how the
+ * research-sample ID generator works, would hand the same number to two
+ * receptionists registering at the same moment; in a clinical laboratory that
+ * is two patients sharing a lab number.
+ */
+export const labIdCounter = pgTable(
+  "lab_id_counter",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** `<templateId>:<period>` — the period being "" when reset is NEVER. */
+    scopeKey: text("scope_key").notNull(),
+    value: integer("value").default(0).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("labIdCounter_org_scope_unique").on(table.organizationId, table.scopeKey),
+  ],
+);
+
+/**
+ * A kind of specimen the laboratory accepts — Blood, Urine, CSF.
+ *
+ * Level 1 of the admin's decision tree, and the hinge of the whole routing
+ * story: the sample type a receptionist picks decides which tests appear, which
+ * extra intake fields are asked, which abbreviation goes into the lab ID, and
+ * which stage workflow the specimen runs through.
+ */
+export const labSampleType = pgTable(
+  "lab_sample_type",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Resolves `{SampleType}` in a lab ID — BLD, URN, CSF. */
+    abbreviation: text("abbreviation").notNull(),
+    description: text("description"),
+    /**
+     * The stage workflow its samples run through. Null means "whatever this
+     * laboratory's default clinical workflow is" — resolved at registration so
+     * a lab that has not thought about stages yet is not blocked from
+     * registering specimens.
+     */
+    workflowId: text("workflow_id").references(() => workflow.id, { onDelete: "set null" }),
+    position: integer("position").default(0).notNull(),
+    /**
+     * Deactivation hides the type from new registrations and leaves every
+     * sample already taken under it fully workable — including unresulted ones,
+     * which must still be finishable or the laboratory would owe a result it
+     * could not enter.
+     */
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("labSampleType_organizationId_idx").on(table.organizationId),
+    unique("labSampleType_org_name_unique").on(table.organizationId, table.name),
+    unique("labSampleType_org_abbrev_unique").on(table.organizationId, table.abbreviation),
+  ],
+);
+
+/**
+ * Level 2 of the tree: a named group of tests under one sample type —
+ * Haematology, Chemistry, Culture — or a reportable panel such as Full Blood
+ * Count.
+ *
+ * A group is presentational on the worksheet (a heading with its tests under
+ * it) and meaningful on the request form when `isPanel` is set: ticking "FBC"
+ * selects every test inside it at once, which is how a request actually
+ * arrives from a ward.
+ */
+export const labTestGroup = pgTable(
+  "lab_test_group",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sampleTypeId: text("sample_type_id")
+      .notNull()
+      .references(() => labSampleType.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** True when this group may be requested as a unit. */
+    isPanel: boolean("is_panel").default(false).notNull(),
+    position: integer("position").default(0).notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("labTestGroup_sampleTypeId_idx").on(table.sampleTypeId),
+    index("labTestGroup_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+/**
+ * Level 3 of the tree: one thing that gets measured, and everything needed to
+ * measure, judge and print it.
+ *
+ * `parentTestId` gives the fourth level the spec left open: a sensitivity panel
+ * hangs under its culture, so "Ceftriaxone" is recorded as a child of
+ * "Culture" rather than as a sibling of it that happens to be named nearby.
+ * Children are only asked for once their parent has a result, because a
+ * sensitivity with no organism is a form nobody can fill in.
+ *
+ * `formula` makes a test calculated instead of entered — eGFR from creatinine,
+ * age and sex. See `src/lib/lab/calculated.ts` for what a formula may contain.
+ */
+export const labTest = pgTable(
+  "lab_test",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sampleTypeId: text("sample_type_id")
+      .notNull()
+      .references(() => labSampleType.id, { onDelete: "cascade" }),
+    groupId: text("group_id").references(() => labTestGroup.id, { onDelete: "set null" }),
+    /** Set when this test is a sub-test — a sensitivity under its culture. */
+    parentTestId: text("parent_test_id"),
+    name: text("name").notNull(),
+    /**
+     * A short stable handle used by formulas and by result lookups, e.g.
+     * `creatinine`. Generated from the name, editable, unique per sample type.
+     */
+    code: text("code").notNull(),
+    /** Which of the lab field types the result is entered as. */
+    resultType: labFieldTypeEnum("result_type").default("DECIMAL").notNull(),
+    /** g/dL, x10^9/L, mmol/L. Set by the admin only; never at data entry. */
+    unit: text("unit"),
+    /** DECIMAL results — digits after the point on screen and on the report. */
+    precision: integer("precision"),
+    /** SELECT / MULTISELECT results — the expected values, e.g. culture growth. */
+    options: jsonb("options").$type<string[]>().default([]).notNull(),
+    /**
+     * Which of those options are abnormal. Empty means a qualitative result is
+     * never flagged, which is the correct default: "Escherichia coli" is only
+     * abnormal because this laboratory says so, not because Archon guessed.
+     */
+    abnormalOptions: jsonb("abnormal_options").$type<string[]>().default([]).notNull(),
+    /** Stratified ranges — see `TestReferenceRange`. */
+    referenceRanges: jsonb("reference_ranges")
+      .$type<TestReferenceRange[]>()
+      .default([])
+      .notNull(),
+    /**
+     * Routine tests appear on every worksheet for the type. Selectable ones
+     * appear only when the request ticked them.
+     */
+    isRoutine: boolean("is_routine").default(true).notNull(),
+    /** An expression over sibling test codes. Non-null makes the test derived. */
+    formula: text("formula"),
+    position: integer("position").default(0).notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("labTest_sampleTypeId_idx").on(table.sampleTypeId),
+    index("labTest_groupId_idx").on(table.groupId),
+    index("labTest_parentTestId_idx").on(table.parentTestId),
+    index("labTest_organizationId_idx").on(table.organizationId),
+    unique("labTest_sampleType_code_unique").on(table.sampleTypeId, table.code),
+  ],
+);
+
+/**
+ * A person the laboratory has records for.
+ *
+ * Created once and found again — by hospital number or by name — rather than
+ * re-entered, because a patient entered twice is a patient whose two results
+ * cannot be compared. `sex` and `dateOfBirth` are first-class columns rather
+ * than lab-defined fields precisely because reference-range selection depends
+ * on them: a stratified range cannot be chosen from data the system is not
+ * sure it has.
+ */
+export const patient = pgTable(
+  "patient",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** The hospital's own identifier. Unique where given; walk-ins may have none. */
+    hospitalNumber: text("hospital_number"),
+    fullName: text("full_name").notNull(),
+    sex: patientSexEnum("sex").default("UNKNOWN").notNull(),
+    dateOfBirth: date("date_of_birth"),
+    phone: text("phone"),
+    email: text("email"),
+    address: text("address"),
+    /** Values for PATIENT-scoped `labFieldDefinition` rows, keyed by field id. */
+    fields: jsonb("fields").$type<Record<string, unknown>>().default({}).notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("patient_organizationId_idx").on(table.organizationId),
+    index("patient_name_idx").on(table.organizationId, table.fullName),
+    uniqueIndex("patient_org_hospitalNumber_idx").on(
+      table.organizationId,
+      table.hospitalNumber,
+    ),
+  ],
+);
+
+/**
+ * One attendance, and the thing that holds a set of samples together.
+ *
+ * A patient who presents with a UTI and suspected sepsis yields a urine and a
+ * blood sample from one registration: same clinician, same clinical notes, same
+ * moment, two specimens with two lab numbers and two entirely different
+ * worksheets. The visit is what records that they were one event.
+ */
+export const patientVisit = pgTable(
+  "patient_visit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id, { onDelete: "cascade" }),
+    visitDate: timestamp("visit_date").defaultNow().notNull(),
+    referringClinician: text("referring_clinician"),
+    ward: text("ward"),
+    clinicalNotes: text("clinical_notes"),
+    /** Values for VISIT-scoped `labFieldDefinition` rows, keyed by field id. */
+    fields: jsonb("fields").$type<Record<string, unknown>>().default({}).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("patientVisit_patientId_idx").on(table.patientId),
+    index("patientVisit_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+/**
+ * One test's result on one sample.
+ *
+ * The test's name, unit and the range actually applied are copied onto the row
+ * rather than read back through `testId`. This is the load-bearing decision in
+ * the table: a laboratory that retunes a reference range next year must not
+ * thereby change what last year's reports said, and a reissued report has to
+ * reproduce the original word for word. The live definition is for entering
+ * new results; the snapshot is what was reported.
+ */
+export const sampleResult = pgTable(
+  "sample_result",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sampleId: text("sample_id")
+      .notNull()
+      .references(() => sample.id, { onDelete: "cascade" }),
+    /** Null only if the definition was hard-deleted; the snapshot below stands. */
+    testId: text("test_id").references(() => labTest.id, { onDelete: "set null" }),
+
+    // Snapshot of the definition as it stood when the result was recorded.
+    testCode: text("test_code").notNull(),
+    testName: text("test_name").notNull(),
+    groupName: text("group_name"),
+    unit: text("unit"),
+    resultType: labFieldTypeEnum("result_type").notNull(),
+
+    valueNumeric: real("value_numeric"),
+    valueText: text("value_text"),
+    valueOptions: jsonb("value_options").$type<string[]>().default([]).notNull(),
+
+    flag: resultFlagEnum("flag").default("NOT_EVALUATED").notNull(),
+    /** The range that was applied, and how it was described on the report. */
+    rangeLow: real("range_low"),
+    rangeHigh: real("range_high"),
+    rangeCriticalLow: real("range_critical_low"),
+    rangeCriticalHigh: real("range_critical_high"),
+    rangeLabel: text("range_label"),
+
+    /** True when the value was computed from a formula rather than entered. */
+    calculated: boolean("calculated").default(false).notNull(),
+    comment: text("comment"),
+
+    enteredBy: text("entered_by").references(() => user.id),
+    enteredAt: timestamp("entered_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("sampleResult_sampleId_idx").on(table.sampleId),
+    index("sampleResult_testId_idx").on(table.testId),
+    index("sampleResult_org_flag_idx").on(table.organizationId, table.flag),
+    unique("sampleResult_sample_test_unique").on(table.sampleId, table.testCode),
+  ],
+);
+
+export const labFieldDefinitionRelations = relations(labFieldDefinition, ({ one }) => ({
+  organization: one(organization, {
+    fields: [labFieldDefinition.organizationId],
+    references: [organization.id],
+  }),
+  sampleType: one(labSampleType, {
+    fields: [labFieldDefinition.sampleTypeId],
+    references: [labSampleType.id],
+  }),
+}));
+
+export const labIdTemplateRelations = relations(labIdTemplate, ({ one }) => ({
+  organization: one(organization, {
+    fields: [labIdTemplate.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export const labSampleTypeRelations = relations(labSampleType, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [labSampleType.organizationId],
+    references: [organization.id],
+  }),
+  workflow: one(workflow, {
+    fields: [labSampleType.workflowId],
+    references: [workflow.id],
+  }),
+  groups: many(labTestGroup),
+  tests: many(labTest),
+  fields: many(labFieldDefinition),
+}));
+
+export const labTestGroupRelations = relations(labTestGroup, ({ one, many }) => ({
+  sampleType: one(labSampleType, {
+    fields: [labTestGroup.sampleTypeId],
+    references: [labSampleType.id],
+  }),
+  tests: many(labTest),
+}));
+
+export const labTestRelations = relations(labTest, ({ one, many }) => ({
+  sampleType: one(labSampleType, {
+    fields: [labTest.sampleTypeId],
+    references: [labSampleType.id],
+  }),
+  group: one(labTestGroup, {
+    fields: [labTest.groupId],
+    references: [labTestGroup.id],
+  }),
+  results: many(sampleResult),
+}));
+
+export const patientRelations = relations(patient, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [patient.organizationId],
+    references: [organization.id],
+  }),
+  creator: one(user, {
+    fields: [patient.createdBy],
+    references: [user.id],
+  }),
+  visits: many(patientVisit),
+}));
+
+export const patientVisitRelations = relations(patientVisit, ({ one, many }) => ({
+  patient: one(patient, {
+    fields: [patientVisit.patientId],
+    references: [patient.id],
+  }),
+  creator: one(user, {
+    fields: [patientVisit.createdBy],
+    references: [user.id],
+  }),
+  samples: many(sample),
+}));
+
+export const sampleResultRelations = relations(sampleResult, ({ one }) => ({
+  sample: one(sample, {
+    fields: [sampleResult.sampleId],
+    references: [sample.id],
+  }),
+  test: one(labTest, {
+    fields: [sampleResult.testId],
+    references: [labTest.id],
+  }),
+  enterer: one(user, {
+    fields: [sampleResult.enteredBy],
+    references: [user.id],
+  }),
+}));
+
+export type LabFieldDefinition = typeof labFieldDefinition.$inferSelect;
+export type LabIdTemplate = typeof labIdTemplate.$inferSelect;
+export type LabIdCounter = typeof labIdCounter.$inferSelect;
+export type LabSampleType = typeof labSampleType.$inferSelect;
+export type LabTestGroup = typeof labTestGroup.$inferSelect;
+export type LabTest = typeof labTest.$inferSelect;
+export type Patient = typeof patient.$inferSelect;
+export type PatientVisit = typeof patientVisit.$inferSelect;
+export type SampleResult = typeof sampleResult.$inferSelect;
+export type LabFieldType = (typeof labFieldTypeEnum.enumValues)[number];
+export type LabFieldScope = (typeof labFieldScopeEnum.enumValues)[number];
+export type ResultFlag = (typeof resultFlagEnum.enumValues)[number];
+export type AccessionReset = (typeof accessionResetEnum.enumValues)[number];
+export type PatientSex = (typeof patientSexEnum.enumValues)[number];

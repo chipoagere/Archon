@@ -25,6 +25,7 @@ import {
   IconClipboardCheck,
   IconLock,
   IconClock,
+  IconStethoscope,
 } from "@tabler/icons-react";
 import {
   SidebarGroup,
@@ -144,6 +145,27 @@ export function NavMain() {
             icon={IconArchive}
             label="Archives"
             isActive={!!pathname?.includes("/eln/archives")}
+          />
+        </SidebarMenu>
+      </SidebarGroup>
+
+      {/* Clinical — a laboratory's own patients and worklist, separate from a
+          named study's samples. Lab-wide, so it sits above Research rather
+          than inside it. */}
+      <SidebarGroup>
+        <SidebarGroupLabel>Clinical</SidebarGroupLabel>
+        <SidebarMenu>
+          <NavItem
+            href={`/${slug}/clinical`}
+            icon={IconStethoscope}
+            label="Worklist"
+            isActive={pathname === `/${slug}/clinical`}
+          />
+          <NavItem
+            href={`/${slug}/clinical/patients`}
+            icon={IconClipboardList}
+            label="Patients"
+            isActive={!!pathname?.includes("/clinical/patients")}
           />
         </SidebarMenu>
       </SidebarGroup>
