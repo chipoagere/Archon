@@ -48,6 +48,13 @@ export function normaliseTier(value: string | null | undefined): Tier | null {
  * without inventing a new tier.
  */
 export const FEATURES = {
+  /**
+   * Recording new work — as opposed to reading, exporting or demonstrating
+   * what has already been written. See `canRecordWork` below and the
+   * "Recording" section of `src/lib/auth/access.ts`, which is what this flag
+   * actually gates.
+   */
+  RECORDS: "records",
   /** Audit chain verification UI and chain-head export. */
   INTEGRITY: "integrity",
   /**
@@ -95,6 +102,7 @@ export type Feature = (typeof FEATURES)[keyof typeof FEATURES];
 export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
   free: [],
   pro: [
+    FEATURES.RECORDS,
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
     FEATURES.MONITORING,
@@ -103,6 +111,7 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
     FEATURES.API,
   ],
   max: [
+    FEATURES.RECORDS,
     FEATURES.INTEGRITY,
     FEATURES.ACCREDITATION,
     FEATURES.MONITORING,
@@ -171,6 +180,11 @@ export const TIER_ACTIVE_RESEARCH_LIMIT: Record<Tier, number | null> = {
 
 /** Human-readable description of what each capability unlocks, used by the paywall. */
 export const FEATURE_DESCRIPTIONS: Record<Feature, { title: string; blurb: string }> = {
+  [FEATURES.RECORDS]: {
+    title: "Recording new work",
+    blurb:
+      "Write new notebook entries, samples and other records. Everything already recorded stays readable and exportable without a licence.",
+  },
   [FEATURES.INTEGRITY]: {
     title: "Audit trail verification",
     blurb:
@@ -325,4 +339,25 @@ export const UNLOCKED_ENTITLEMENTS: Entitlements = {
 
 export function hasFeature(entitlements: Entitlements, feature: Feature): boolean {
   return entitlements.features.includes(feature);
+}
+
+/** Whether this laboratory may record new work, as opposed to reading old work. */
+export function canRecordWork(entitlements: Entitlements): boolean {
+  return entitlements.features.includes(FEATURES.RECORDS);
+}
+
+/**
+ * The one sentence a laboratory sees when a write is refused for want of a
+ * licence.
+ *
+ * Centralised because it is said by server actions, API routes and the UI, and
+ * a boundary explained three different ways reads as three different faults.
+ * `expired` distinguishes a lapsed licence from one that was never installed —
+ * `source`-specific phrasing (trial vs. pilot vs. paid) is intentionally not
+ * attempted here; it needs a richer entitlements shape than this tier carries.
+ */
+export function licenceRequiredMessage(entitlements: Entitlements): string {
+  return entitlements.expired
+    ? "This laboratory's licence has lapsed, so its records are read-only. Everything already recorded stays readable and exportable. Install a licence at Settings → Billing to record new work."
+    : "This laboratory has no licence, so its records are read-only. Everything already recorded stays readable and exportable. Install a licence at Settings → Billing to record new work.";
 }
