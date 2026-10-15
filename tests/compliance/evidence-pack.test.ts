@@ -5,11 +5,11 @@
  * reaching into internal render helpers that aren't exported.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomUUID, verify as edVerify, createPublicKey } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { organization, equipment } from "@/src/lib/db/schema";
+import { organization, equipment, project, notebook } from "@/src/lib/db/schema";
 import { appendAuditEntry } from "@/src/lib/audit/chain";
 import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
 import { assessReadiness, evidencedScore, noExternalTransmissionCheck } from "@/src/lib/compliance/readiness";
@@ -208,6 +208,60 @@ describe("generateEvidencePack", () => {
     expect(pack.summary.anchorFingerprint).toMatch(/^([0-9a-f]{4} ?){16}$/i);
   });
 
+  it("the anchor can be verified from the printed text alone, with no access to the database", async () => {
+    // Round 3: the pack must carry enough that someone holding only the
+    // printed/exported document — no Archon, no database — can independently
+    // check the signature. Everything below is extracted from `pack.html` by
+    // the same string content an assessor would read off the page (or a PDF
+    // made from it), exactly as the anchor box's own instructions describe,
+    // and checked with Node's own Ed25519 verifier rather than any internal
+    // helper the pack generator uses to produce the anchor.
+    await appendAuditEntry({
+      organizationId: org.orgId,
+      userId: org.userId,
+      action: "CREATE",
+      resourceType: "NOTEBOOK",
+      resourceId: randomUUID(),
+    });
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    const pemMatch = pack.html.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/);
+    expect(pemMatch, "PEM public key block not found in pack").not.toBeNull();
+    const pem = pemMatch![0];
+
+    const messageMatch = pack.html.match(/<strong>Exact bytes signed:<\/strong>\s*([^<]+)<\/p>/);
+    expect(messageMatch, "exact signed bytes not found in pack").not.toBeNull();
+    const message = messageMatch![1].trim();
+
+    const sigMatch = pack.html.match(/<strong>Signature \(Ed25519, base64\):<\/strong>\s*([^<]+)<\/p>/);
+    expect(sigMatch, "signature not found in pack").not.toBeNull();
+    const signatureB64 = sigMatch![1].trim();
+
+    const verified = edVerify(
+      null,
+      Buffer.from(message, "utf8"),
+      createPublicKey(pem),
+      Buffer.from(signatureB64, "base64"),
+    );
+    expect(verified).toBe(true);
+
+    // And a tampered message must NOT verify — otherwise the instructions
+    // would be checking nothing.
+    const tampered = edVerify(
+      null,
+      Buffer.from(message + "x", "utf8"),
+      createPublicKey(pem),
+      Buffer.from(signatureB64, "base64"),
+    );
+    expect(tampered).toBe(false);
+  });
+
   it("says there is nothing to anchor when the chain has no entries", async () => {
     const pack = await generateEvidencePack({
       organizationId: org.orgId,
@@ -359,6 +413,129 @@ describe("generateEvidencePack", () => {
         expect(snippet).toContain(reason);
       }
     }
+  });
+
+  it("sections 9-12 say N/A — nothing to evaluate — rather than a clean finding when the denominator is zero", async () => {
+    // A freshly created test org has no workflow gate, no signatures and no
+    // critical range configured at all — every one of these denominators is
+    // genuinely zero, which must read as N/A, not as a quiet "none found".
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    const n = (pack.html.match(/N\/A — nothing to evaluate\./g) ?? []).length;
+    expect(n).toBeGreaterThanOrEqual(4);
+  });
+
+  it("section 9 separates imported samples from samples the accept/reject gate actually checked", async () => {
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    expect(pack.html).toContain("were imported into the system");
+    expect(pack.html).toContain("were received and checked");
+    expect(pack.html).toContain("accept/reject quality gate");
+  });
+
+  it("the framework summary tally uses the exact label each card's badge shows, and states how it scores", async () => {
+    await adoptFramework(org, "ISO-15189");
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ISO-15189",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    // Every label named in the tally line must appear on at least one real
+    // badge somewhere in the document — the tally cannot invent a label the
+    // cards themselves never render.
+    const tallyMatch = pack.html.match(/<div class="score-label">\s*([^<]+)\s*<\/div>/);
+    expect(tallyMatch).not.toBeNull();
+    const tallyLine = tallyMatch![1];
+    const labels = [...tallyLine.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(pack.html).toContain(`<span class="badge`);
+      expect(pack.html).toContain(`>${label}</span>`);
+    }
+
+    expect(pack.html).toContain("full credit");
+  });
+
+  it("ALCOA+ Legible and Enduring are qualified 'Supported by system controls', not a bare Satisfied", async () => {
+    // Both probes only reach their SATISFIED branch once there is at least
+    // one record to assess (Legible) and encryption is enabled (Enduring,
+    // true in this test environment) — a bare fresh org hits an honest gap
+    // instead, which is a different, already-tested behaviour.
+    const projectId = randomUUID();
+    await db.insert(project).values({ id: projectId, name: "P", organizationId: org.orgId, createdBy: org.userId });
+    await db.insert(notebook).values({
+      id: randomUUID(),
+      title: "Entry",
+      type: "ENTRY",
+      projectId,
+      createdBy: org.userId,
+    });
+
+    await adoptFramework(org, "ALCOA-PLUS");
+    const readiness = await assessReadiness(org.orgId);
+    const fwAlcoa = readiness.frameworks.find((f) => f.code === "ALCOA-PLUS")!;
+
+    const legible = fwAlcoa.requirements.find((r) => r.key === "alcoa_l")!;
+    const enduring = fwAlcoa.requirements.find((r) => r.key === "alcoa_en")!;
+
+    expect(legible.state).toBe("SATISFIED");
+    expect(legible.badgeLabel).toBe("Supported by system controls");
+    expect(enduring.state).toBe("SATISFIED");
+    expect(enduring.badgeLabel).toBe("Supported by system controls");
+
+    // `project`/`organization` is ON DELETE NO ACTION, unlike most of this
+    // fixture's org-scoped tables — clean these up explicitly so the
+    // afterEach's organization delete does not fail on a dangling FK.
+    await db.delete(notebook).where(eq(notebook.projectId, projectId));
+    await db.delete(project).where(eq(project.id, projectId));
+  });
+
+  it("scores new ISO 15189 requirements for §7.6/§8.4, §7.2.6, §7.4.1.2, §7.3.7.2 and §7.3.7.3, with IQC and EQA honest gaps", async () => {
+    await adoptFramework(org, "ISO-15189");
+    const readiness = await assessReadiness(org.orgId);
+    const fw15189 = readiness.frameworks.find((f) => f.code === "ISO-15189")!;
+
+    const dataRecords = fw15189.requirements.find((r) => r.key === "iso15189_9")!;
+    const receipt = fw15189.requirements.find((r) => r.key === "iso15189_10")!;
+    const release = fw15189.requirements.find((r) => r.key === "iso15189_11")!;
+    const iqc = fw15189.requirements.find((r) => r.key === "iso15189_12")!;
+    const eqa = fw15189.requirements.find((r) => r.key === "iso15189_13")!;
+
+    expect(dataRecords.clause).toBe("§7.6, §8.4");
+    expect(receipt.clause).toBe("§7.2.6");
+    expect(release.clause).toBe("§7.4.1.2");
+    expect(iqc.clause).toBe("§7.3.7.2");
+    expect(eqa.clause).toBe("§7.3.7.3");
+
+    // IQC and EQA are an honest gap — no module exists, so neither can be
+    // anything but NOT_SATISFIED, never inferred SATISFIED from other data.
+    expect(iqc.state).toBe("NOT_SATISFIED");
+    expect(eqa.state).toBe("NOT_SATISFIED");
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ISO-15189",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+    expect(pack.html).toContain("§7.6, §8.4");
+    expect(pack.html).toContain("§7.2.6");
+    expect(pack.html).toContain("§7.4.1.2");
+    expect(pack.html).toContain("§7.3.7.2");
+    expect(pack.html).toContain("§7.3.7.3");
   });
 
   it("a satisfied equipment requirement still reads as an ordinary 'Satisfied', unaffected by the qualifier rule", async () => {

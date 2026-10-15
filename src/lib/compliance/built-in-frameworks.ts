@@ -660,6 +660,46 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
         description:
           "Results shall be reported accurately, clearly, and unambiguously, including any factors known to affect the validity of the result, and critical results communicated without delay.",
       },
+      {
+        key: "iso15189_9",
+        section: "Data and Records",
+        clause: "§7.6, §8.4",
+        title: "Control of Data and Information Management, and Control of Records",
+        description:
+          "Information systems used to acquire, process, record, report, store or retrieve examination data shall be validated, and records shall be controlled against unauthorised or unintended alteration, with retention matching the laboratory's regulatory obligations.",
+      },
+      {
+        key: "iso15189_10",
+        section: "Sample Receipt",
+        clause: "§7.2.6",
+        title: "Sample Receipt, Acceptance and Rejection",
+        description:
+          "Received samples shall be checked against defined acceptance criteria, with any that do not meet them handled under a documented rejection procedure rather than examined.",
+      },
+      {
+        key: "iso15189_11",
+        section: "Result Release",
+        clause: "§7.4.1.2",
+        title: "Review and Release of Results",
+        description:
+          "Results shall be reviewed and authorised for release by competent personnel before being reported, distinct from whoever performed the examination.",
+      },
+      {
+        key: "iso15189_12",
+        section: "Internal Quality Control",
+        clause: "§7.3.7.2",
+        title: "Internal Quality Control",
+        description:
+          "The laboratory shall design internal quality control procedures that verify the attainment of the intended quality of results, using control materials run alongside patient samples.",
+      },
+      {
+        key: "iso15189_13",
+        section: "External Quality Assessment",
+        clause: "§7.3.7.3",
+        title: "External Quality Assessment / Proficiency Testing",
+        description:
+          "The laboratory shall participate in an external quality assessment programme comparable to its examination procedures, and shall analyse its performance against the results obtained.",
+      },
     ],
   },
   {

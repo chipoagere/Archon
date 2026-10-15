@@ -207,7 +207,7 @@ export async function generateEvidencePackAction(input: {
         } else {
           const sent = await sendEmail({
             to: org.contactEmail,
-            subject: `${escapeHtml(org.name)} — audit chain anchor, ${new Date().toLocaleDateString()}`,
+            subject: `${org.name} — audit chain anchor, ${new Date().toLocaleDateString()}`,
             html: `<p>An evidence pack was just generated for ${escapeHtml(org.name)}. The audit chain's anchor at that moment is below — keep this somewhere this deployment cannot reach, so it can verify any copy of the pack independently later.</p>
 <p><strong>Anchored:</strong> ${escapeHtml(String(pack.summary.anchoredAt ?? ""))}</p>
 <p><strong>Chain head:</strong> ${escapeHtml(head.head ?? "")}</p>

@@ -113,6 +113,18 @@ export function formatFingerprint(fingerprint: string): string {
 }
 
 /**
+ * The public key as a standard PEM block (SubjectPublicKeyInfo), so a holder
+ * can verify a signature with ordinary tools (openssl, any Ed25519 library)
+ * without needing Archon or the raw-32-byte encoding this module uses
+ * internally — the fingerprint alone is for recognising the key, not for
+ * running a verification against it.
+ */
+export function publicKeyPem(publicKeyB64: string): string {
+  const raw = Buffer.from(publicKeyB64, "base64");
+  return publicKeyFromRaw(raw).export({ format: "pem", type: "spki" }).toString();
+}
+
+/**
  * This organization's anchor keypair, creating one on first use.
  *
  * Created lazily rather than at organization creation: most organizations will

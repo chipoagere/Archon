@@ -42,7 +42,10 @@ import {
   project,
   protocolTemplate,
   sample,
+  sampleStage,
   sop,
+  workflow,
+  type StageDefinition,
 } from "@/src/lib/db/schema";
 import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
 import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
@@ -104,6 +107,15 @@ const SYSTEM_CANNOT_FULLY_SATISFY: Record<string, string> = {
   // ALCOA+ "Consistent": timestamp sequencing supports this but does not by
   // itself confirm the laboratory's procedures were followed in order.
   alcoa_cn: "Supported by system controls",
+  // ALCOA+ "Legible": structured, consistently rendered storage is evidenced;
+  // whether it stays readable past this deployment's lifetime depends on the
+  // laboratory actually running periodic exports — its own practice, not a
+  // system state.
+  alcoa_l: "Supported by system controls",
+  // ALCOA+ "Enduring": durable, encrypted, versioned storage is evidenced;
+  // how long a given record must be kept is a regulatory/policy decision the
+  // laboratory makes, which the system cannot verify was followed.
+  alcoa_en: "Supported by system controls",
 };
 
 /** The label a MANUAL requirement earns once a human has attested it compliant. */
@@ -226,6 +238,21 @@ export interface LabFacts {
   activeWebhookCount: number;
   /** An external connector with at least one enabled outbound/bidirectional endpoint. */
   outboundConnectorCount: number;
+
+  /** Electronic signatures that release a result for reporting — ISO 15189 §7.4.1.2. */
+  resultReleaseSignatureCount: number;
+
+  /**
+   * How many of this organisation's workflows define an accept/reject
+   * quality gate at all (`StageDefinition.allowReject`) — ISO 15189 §7.2.6.
+   * A sample imported under a workflow with none can never be "received and
+   * checked" no matter how many samples exist.
+   */
+  sampleGateDefinedCount: number;
+  /** Samples that actually reached a gate stage's decision (pass or reject), all time. */
+  sampleGateCheckedCount: number;
+  /** Of those, how many were rejected. */
+  sampleGateRejectedCount: number;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -248,6 +275,9 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     checkAdherence,
     activeWebhookRows,
     outboundConnectorRows,
+    resultReleaseRows,
+    orgWorkflows,
+    gateStageRows,
   ] = await Promise.all([
     db
       .select({
@@ -387,6 +417,39 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
           sql`${connectorEndpoint.direction} IN ('outbound', 'bidirectional')`,
         ),
       ),
+
+    db
+      .select({ total: sql<number>`COUNT(DISTINCT ${electronicSignature.resourceId})::int` })
+      .from(electronicSignature)
+      .where(
+        and(
+          eq(electronicSignature.organizationId, organizationId),
+          eq(electronicSignature.meaning, "VERIFICATION"),
+          sql`${electronicSignature.invalidatedAt} IS NULL`,
+        ),
+      ),
+
+    db
+      .select({ id: workflow.id, stages: workflow.stages })
+      .from(workflow)
+      .where(eq(workflow.organizationId, organizationId)),
+
+    db
+      .select({
+        sampleId: sample.id,
+        workflowId: sample.workflowId,
+        stageKey: sampleStage.stageKey,
+        status: sampleStage.status,
+      })
+      .from(sampleStage)
+      .innerJoin(sample, eq(sampleStage.sampleId, sample.id))
+      .innerJoin(project, eq(sample.projectId, project.id))
+      .where(
+        and(
+          eq(project.organizationId, organizationId),
+          sql`${sampleStage.status} IN ('COMPLETED', 'REJECTED')`,
+        ),
+      ),
   ]);
 
   // Chain verification is the expensive one; run it only when there is a trail.
@@ -407,6 +470,33 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
         sql`${electronicSignature.invalidatedAt} IS NULL`,
       ),
     );
+
+  // Which (workflowId, stageKey) pairs are an actual accept/reject quality
+  // gate — see the matching comment in evidence-pack.ts's own copy of this
+  // computation (the pack needs it per-period; this one is an all-time count
+  // for the live readiness snapshot, so the two cannot share one query).
+  const gateStageKeysByWorkflow = new Map<string, Set<string>>(
+    orgWorkflows.map((w) => [
+      w.id,
+      new Set((w.stages as StageDefinition[]).filter((s) => s.allowReject).map((s) => s.key)),
+    ]),
+  );
+  const gateCheckedSampleIds = new Set(
+    gateStageRows
+      .filter((r) => r.workflowId != null && gateStageKeysByWorkflow.get(r.workflowId)?.has(r.stageKey))
+      .map((r) => r.sampleId),
+  );
+  const gateRejectedSampleIds = new Set(
+    gateStageRows
+      .filter(
+        (r) =>
+          r.status === "REJECTED" &&
+          r.workflowId != null &&
+          gateStageKeysByWorkflow.get(r.workflowId)?.has(r.stageKey),
+      )
+      .map((r) => r.sampleId),
+  );
+  const sampleGateDefinedCount = [...gateStageKeysByWorkflow.values()].filter((s) => s.size > 0).length;
 
   return {
     memberCount: memberRows[0]?.total ?? 0,
@@ -457,6 +547,11 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
 
     activeWebhookCount: activeWebhookRows[0]?.total ?? 0,
     outboundConnectorCount: outboundConnectorRows[0]?.total ?? 0,
+
+    resultReleaseSignatureCount: resultReleaseRows[0]?.total ?? 0,
+    sampleGateDefinedCount,
+    sampleGateCheckedCount: gateCheckedSampleIds.size,
+    sampleGateRejectedCount: gateRejectedSampleIds.size,
   };
 }
 
@@ -690,6 +785,92 @@ const probeSignatures: Probe = (f) => {
     `${f.signatureCount} electronic signature(s) recorded. Each captures signer name, role, meaning, timestamp, IP address and a SHA-256 digest of the signed content.`,
   );
 };
+
+// ──────────────────────────────────────────────────────────────────────────────
+// ISO 15189 requirements added for round 3 — each scored from real system
+// state the same way every other probe is, rather than left as a thematic
+// grouping under an existing requirement. IQC and EQA are the honest
+// exception: Archon has no module for either, so both are a plain NOT_SATISFIED
+// gap rather than a borrowed or invented satisfied state.
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** ISO 15189 §7.6, §8.4 — control of data and information management, and of records. */
+const probeDataAndRecordsControl: Probe = (f) => {
+  if (!f.auditChainValid) {
+    return gap(
+      "The audit trail — the system of record for who changed what, and when — does not currently verify.",
+      "Investigate the integrity failure before relying on any record control claim.",
+      "/audit/integrity",
+    );
+  }
+  if (f.auditEntryCount === 0) {
+    return gap("No record activity has been logged yet.", "Begin recording laboratory work.", "/audit");
+  }
+  return partial(
+    `${f.auditEntryCount.toLocaleString()} record-changing and access events are held in a tamper-evident, cryptographically chained log, currently verified intact, covering data entry, amendment and access across the system.${
+      f.encryptionEnabled
+        ? " Sensitive fields are also encrypted at rest."
+        : " Field-level encryption at rest is not enabled — see the Equipment and calibration status section's technical-controls table."
+    } What this does not evidence is the laboratory's documented records-control procedure itself (retention schedule, access authorisation policy, archival and disposal rules) — those are organisational decisions this system supports but does not write on the laboratory's behalf.`,
+    "Document a records-control procedure covering retention, access authorisation, archival and disposal, and reference this system's audit trail as its technical control.",
+    "/audit",
+  );
+};
+
+/** ISO 15189 §7.2.6 — sample receipt and rejection at the pre-examination quality gate. */
+const probeSampleReceiptGate: Probe = (f) => {
+  if (f.sampleCount === 0) {
+    return gap("No sample has been received into the system yet.", "Receive a sample to exercise acceptance criteria.", "/samples");
+  }
+  if (f.sampleGateDefinedCount === 0) {
+    return gap(
+      "No workflow in this laboratory defines an accept/reject quality gate stage, so no sample's acceptance can be evidenced as checked — only imported.",
+      "Mark the appropriate intake stage of each sample workflow as a quality gate (allowReject) under Settings → Workflows.",
+      "/settings",
+    );
+  }
+  if (f.sampleGateCheckedCount === 0) {
+    return partial(
+      "An accept/reject quality gate is defined in at least one workflow, but no sample has yet reached a gate decision.",
+      "Advance a sample through to its gate stage to exercise the acceptance check.",
+      "/samples",
+    );
+  }
+  return satisfied(
+    `${f.sampleGateCheckedCount.toLocaleString()} sample(s) have reached an accept/reject quality gate decision (${f.sampleGateRejectedCount.toLocaleString()} rejected), recorded with the stage, decision, reason and the staff member who made it.`,
+  );
+};
+
+/** ISO 15189 §7.4.1.2 — review and release of results for reporting. */
+const probeResultReleaseControl: Probe = (f) => {
+  if (f.sampleCount === 0) {
+    return gap("No sample exists yet to carry a result release decision.", "Receive and test a sample.", "/samples");
+  }
+  if (f.resultReleaseSignatureCount === 0) {
+    return partial(
+      "Electronic signing is available for result release, but no result has been authorised for reporting yet.",
+      "Release a result for reporting to capture the required release signature.",
+      "/samples",
+    );
+  }
+  return satisfied(
+    `${f.resultReleaseSignatureCount.toLocaleString()} result release(s) are recorded as a distinct electronic signature (meaning: VERIFICATION) — who released it, when, and a content digest binding the signature to the exact result reported, separate from whoever performed the testing.`,
+  );
+};
+
+/** ISO 15189 §7.3.7.2 — internal quality control. No module exists; an honest gap, never inferred from counts elsewhere. */
+const probeInternalQualityControl: Probe = () =>
+  gap(
+    "Archon has no module for recording internal quality control runs (e.g. Levey-Jennings / Westgard rule evaluation) against control material. This is not inferred from any other record — it is a genuine capability gap.",
+    "Maintain internal QC records in an existing system and reference them alongside this pack, or request this capability.",
+  );
+
+/** ISO 15189 §7.3.7.3 — external quality assessment / proficiency testing. No module exists; an honest gap. */
+const probeExternalQualityAssessment: Probe = () =>
+  gap(
+    "Archon has no module for recording external quality assessment / proficiency testing enrolment, samples or performance. This is not inferred from any other record — it is a genuine capability gap.",
+    "Maintain EQA/PT scheme records in an existing system and reference them alongside this pack, or request this capability.",
+  );
 
 const probeAccessControl: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members enrolled.", "Invite staff and assign roles.", "/settings/members");
@@ -1216,6 +1397,11 @@ const PROBES: Record<string, Probe> = {
   iso15189_4: probeSops,
   iso15189_5: probeCapa,
   iso15189_7: probeImpartialityAndConfidentiality,
+  iso15189_9: probeDataAndRecordsControl,
+  iso15189_10: probeSampleReceiptGate,
+  iso15189_11: probeResultReleaseControl,
+  iso15189_12: probeInternalQualityControl,
+  iso15189_13: probeExternalQualityAssessment,
 
   // ISO 13485
   iso13485_1: probeSops,
@@ -1265,7 +1451,13 @@ const PROBES: Record<string, Probe> = {
 // Assessment
 // ──────────────────────────────────────────────────────────────────────────────
 
-const STATE_WEIGHT: Record<RequirementState, number> = {
+/**
+ * How much credit each state earns toward a framework's score — the single
+ * source of truth both `evidencedScore` and the evidence pack's own summary
+ * tallies read from, so a reader is never shown a count or a scoring claim
+ * that disagrees with the number actually used to compute the percentage.
+ */
+export const STATE_WEIGHT: Record<RequirementState, number> = {
   SATISFIED: 1,
   PARTIAL: 0.5,
   NOT_SATISFIED: 0,

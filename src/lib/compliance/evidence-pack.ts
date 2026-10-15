@@ -28,6 +28,7 @@ import {
   instrumentCheck,
   instrumentCheckResult,
   labSampleType,
+  labTest,
   nonconformity,
   capaAction,
   organization,
@@ -37,15 +38,25 @@ import {
   sampleStage,
   sop,
   user as userTable,
+  workflow,
+  type StageDefinition,
+  type TestReferenceRange,
 } from "@/src/lib/db/schema";
 import { verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
-import { anchorChainHead, formatFingerprint, type ChainAnchorResult } from "@/src/lib/audit/anchor";
+import {
+  anchorChainHead,
+  formatFingerprint,
+  publicKeyPem,
+  type ChainAnchorResult,
+} from "@/src/lib/audit/anchor";
 import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
 import {
   assessReadiness,
   noExternalTransmissionCheck,
+  STATE_WEIGHT,
   type FrameworkReadiness,
   type OrgReadiness,
+  type RequirementState,
 } from "./readiness";
 
 export interface EvidencePackOptions {
@@ -108,15 +119,27 @@ function fmtDateTime(d: Date | null | undefined): string {
  * follows the underlying state, since a qualified "Satisfied" is still good
  * news; only the word changes.
  */
+const STATE_BADGE: Record<RequirementState, [string, string]> = {
+  SATISFIED: ["ok", "Satisfied"],
+  PARTIAL: ["warn", "Partial"],
+  NOT_SATISFIED: ["bad", "Not satisfied"],
+  MANUAL: ["neutral", "Laboratory attestation"],
+};
+
+/** The exact label and colour class a requirement's badge renders as — the single
+ * definition both the per-card badge and the framework's summary tally read, so
+ * the two can never show different words for the same card. */
+function badgeFor(req: Pick<FrameworkReadiness["requirements"][number], "state" | "badgeLabel">): {
+  cls: string;
+  label: string;
+} {
+  const [cls, defaultLabel] = STATE_BADGE[req.state];
+  return { cls, label: req.badgeLabel ?? defaultLabel };
+}
+
 function stateBadge(req: Pick<FrameworkReadiness["requirements"][number], "state" | "badgeLabel">): string {
-  const map: Record<string, [string, string]> = {
-    SATISFIED: ["ok", "Satisfied"],
-    PARTIAL: ["warn", "Partial"],
-    NOT_SATISFIED: ["bad", "Not satisfied"],
-    MANUAL: ["neutral", "Laboratory attestation"],
-  };
-  const [cls, defaultLabel] = map[req.state] ?? ["neutral", req.state];
-  return `<span class="badge ${cls}">${esc(req.badgeLabel ?? defaultLabel)}</span>`;
+  const { cls, label } = badgeFor(req);
+  return `<span class="badge ${cls}">${esc(label)}</span>`;
 }
 
 /**
@@ -129,6 +152,29 @@ function clauseTag(clause: string | undefined): string {
   return clause
     ? `<span class="clause-tag">${esc(clause)}</span>`
     : `<span class="badge neutral">Theme summary</span>`;
+}
+
+/**
+ * A table whose denominator can genuinely be zero — nothing was ever there
+ * to evaluate, as distinct from "evaluated, found none". The two read
+ * identically as an empty table ("no X in the period") and an assessor
+ * cannot tell them apart from that sentence alone; a laboratory that has
+ * never used e-signing and a laboratory with a flawless release record both
+ * produce an empty amendments table, but only one of them has actually
+ * demonstrated anything. Call out the former explicitly as N/A rather than
+ * let it read as a clean finding.
+ */
+function tableOrVacuous(
+  denominatorIsZero: boolean,
+  vacuousReason: string,
+  headers: string[],
+  rows: string[][],
+  emptyMessage: string,
+): string {
+  if (denominatorIsZero) {
+    return `<p class="empty"><strong>N/A — nothing to evaluate.</strong> ${esc(vacuousReason)}</p>`;
+  }
+  return table(headers, rows, emptyMessage);
 }
 
 function table(headers: string[], rows: string[][], emptyMessage: string): string {
@@ -369,20 +415,53 @@ function renderRequirement(
  * excusing it. `assessReadiness` computes this once, which is also what the
  * live accreditation dashboard reads — the two can never disagree.
  */
+/** How a scoring weight reads in one short, assessor-facing phrase. */
+function weightPhrase(weight: number): string {
+  if (weight === 1) return "full credit";
+  if (weight === 0) return "no credit";
+  return `${Math.round(weight * 100)}% credit`;
+}
+
 function renderFramework(
   fw: FrameworkReadiness,
   seenEvidence: Map<string, number>,
 ): string {
   const score = fw.evidencedScore;
+
+  // Tally by the exact label each card's badge actually shows — never by the
+  // underlying state alone. An attested MANUAL requirement renders a
+  // "Requires laboratory procedure" badge while scoring as SATISFIED
+  // underneath (see `badgeLabel` in readiness.ts); a summary that counted it
+  // under a bare "satisfied" bucket would use a word the cards themselves
+  // never print, which is exactly the mismatch this tally exists to avoid.
+  const tally = new Map<string, { count: number; weight: number }>();
+  for (const req of fw.requirements) {
+    const { label } = badgeFor(req);
+    const weight = STATE_WEIGHT[req.state];
+    const existing = tally.get(label);
+    if (existing) existing.count += 1;
+    else tally.set(label, { count: 1, weight });
+  }
+
+  const tallyLine = [...tally.entries()]
+    .map(([label, { count, weight }]) => `${count} “${esc(label)}” (${weightPhrase(weight)})`)
+    .join(" · ");
+
   return `<h2>${esc(fw.name)} — clause-by-clause evidence</h2>
 <div class="score-row">
   <div class="score">${score}%</div>
   <div class="score-label">
-    ${fw.satisfied} satisfied · ${fw.partial} partial · ${fw.notSatisfied} not satisfied · ${fw.manual} not yet evidenced (awaiting laboratory attestation)
+    ${tallyLine}
   </div>
 </div>
 <div class="meter"><i style="width:${score}%"></i></div>
-<p class="sub">Scored against all ${fw.total} requirements of this standard — an item awaiting attestation earns nothing until the laboratory records one.</p>
+<p class="sub">
+  Scored against all ${fw.total} requirements of this standard: "Satisfied" earns full credit, "Partial"
+  earns 50% credit, "Not satisfied" and an unattested "Laboratory attestation" earn no credit until the
+  laboratory records one. A qualifying label such as "Requires laboratory procedure" or "Supported by
+  system controls" scores exactly as its underlying state does — the tally above states each label's credit
+  so the two are never left to be taken on faith.
+</p>
 ${fw.requirements.map((req) => renderRequirement(req, fw.name, seenEvidence)).join("\n")}`;
 }
 
@@ -416,6 +495,7 @@ function renderAnchorBox(anchor: ChainAnchorResult | null): string {
     return `<div class="anchor-box"><p class="sub" style="margin:0">No audit entries exist yet, so there is nothing to anchor.</p></div>`;
   }
   const fingerprint = formatFingerprint(anchor.publicKeyFingerprint);
+  const pem = publicKeyPem(anchor.publicKeyB64);
   return `<div class="anchor-box">
   <h4>External anchor</h4>
   <p class="sub" style="margin-bottom:8px">
@@ -430,7 +510,19 @@ function renderAnchorBox(anchor: ChainAnchorResult | null): string {
   </p>
   <p class="hash" style="margin-bottom:4px"><strong>Anchored:</strong> ${esc(fmtDateTime(anchor.anchoredAt))}</p>
   <p class="hash" style="margin-bottom:4px"><strong>Public key fingerprint:</strong> ${esc(fingerprint)}</p>
-  <p class="hash" style="margin-bottom:0"><strong>Signature (Ed25519, base64):</strong> ${esc(anchor.signature)}</p>
+  <p class="hash" style="margin-bottom:8px"><strong>Signature (Ed25519, base64):</strong> ${esc(anchor.signature)}</p>
+  <p class="hash" style="margin-bottom:4px"><strong>Exact bytes signed:</strong> ${esc(anchor.message)}</p>
+  <p class="hash" style="margin-bottom:8px; white-space:pre-wrap"><strong>Public key (PEM):</strong><br>${esc(pem)}</p>
+  <p class="sub" style="margin-bottom:4px"><strong>How to verify independently</strong> (no Archon, no database access — only
+    the text of this page and a tool that can check an Ed25519 signature, e.g. OpenSSL 3.0+):</p>
+  <p class="hash" style="margin-bottom:0; white-space:pre-wrap">1. Save the public key PEM above, exactly as printed, to anchor_public_key.pem
+2. Save the exact bytes signed above to message.txt with NO trailing newline:
+   printf '%s' "&lt;paste the exact bytes signed&gt;" &gt; message.txt
+3. Base64-decode the signature above to signature.bin:
+   echo "&lt;paste the signature (base64)&gt;" | base64 -d &gt; signature.bin
+4. Verify:
+   openssl pkeyutl -verify -rawin -in message.txt -sigfile signature.bin -pubin -inkey anchor_public_key.pem
+   → "Signature Verified Successfully" confirms this exact message was signed by this exact key.</p>
 </div>`;
 }
 
@@ -472,6 +564,9 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
     sampleRejections,
     sampleReceiptTotals,
     criticalResults,
+    orgWorkflows,
+    gateStageRows,
+    orgLabTests,
   ] = await Promise.all([
       assessReadiness(organizationId),
       verifyAuditChain(organizationId),
@@ -727,6 +822,46 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
         )
         .orderBy(desc(sampleResult.enteredAt))
         .limit(200),
+
+      // Which stages are a quality gate (`allowReject`) is a property of the
+      // workflow, not the sample — fetched once per org and matched against
+      // actual stage rows in JS rather than attempted as a jsonb predicate.
+      db
+        .select({ id: workflow.id, stages: workflow.stages })
+        .from(workflow)
+        .where(eq(workflow.organizationId, organizationId)),
+
+      // A sample "received and checked" is one whose workflow actually ran it
+      // through a gate stage to a decision (COMPLETED = passed, REJECTED =
+      // stopped) — not merely imported or sitting pre-gate. Distinct from
+      // `sampleRejections`/`sampleReceiptTotals` above, which count every
+      // sample row regardless of whether a gate exists or was reached.
+      db
+        .select({
+          sampleId: sample.id,
+          workflowId: sample.workflowId,
+          stageKey: sampleStage.stageKey,
+          status: sampleStage.status,
+        })
+        .from(sampleStage)
+        .innerJoin(sample, eq(sampleStage.sampleId, sample.id))
+        .innerJoin(project, eq(sample.projectId, project.id))
+        .where(
+          and(
+            eq(project.organizationId, organizationId),
+            inArray(sampleStage.status, ["COMPLETED", "REJECTED"]),
+            gte(sample.createdAt, periodStart),
+            lte(sample.createdAt, periodEnd),
+          ),
+        ),
+
+      // Whether this laboratory has configured any critical range at all —
+      // section 11 is honestly N/A, not a clean "none found", for a lab that
+      // has never defined one.
+      db
+        .select({ referenceRanges: labTest.referenceRanges })
+        .from(labTest)
+        .where(and(eq(labTest.organizationId, organizationId), eq(labTest.active, true))),
     ]);
 
   // Which lab id a SAMPLE_REPORT signature's resourceId refers to — fetched
@@ -761,6 +896,40 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
         .where(inArray(userTable.id, invalidatorIds))
     : [];
   const invalidatorNameById = new Map(invalidators.map((u) => [u.id, u.name]));
+
+  // Which (workflowId, stageKey) pairs are an actual accept/reject quality
+  // gate — a property of the workflow's stage definitions, not of any one
+  // sample. See `gateStageRows`'s own comment for why this can't be a SQL
+  // predicate against the jsonb column directly.
+  const gateStageKeysByWorkflow = new Map<string, Set<string>>(
+    orgWorkflows.map((w) => [
+      w.id,
+      new Set((w.stages as StageDefinition[]).filter((s) => s.allowReject).map((s) => s.key)),
+    ]),
+  );
+  const gateCheckedSampleIds = new Set(
+    gateStageRows
+      .filter((r) => r.workflowId != null && gateStageKeysByWorkflow.get(r.workflowId)?.has(r.stageKey))
+      .map((r) => r.sampleId),
+  );
+  const gateRejectedSampleIds = new Set(
+    gateStageRows
+      .filter(
+        (r) =>
+          r.status === "REJECTED" &&
+          r.workflowId != null &&
+          gateStageKeysByWorkflow.get(r.workflowId)?.has(r.stageKey),
+      )
+      .map((r) => r.sampleId),
+  );
+  const gateCheckedCount = gateCheckedSampleIds.size;
+  const gateRejectedCount = gateRejectedSampleIds.size;
+
+  const anyCriticalRangeConfigured = orgLabTests.some((t) =>
+    (t.referenceRanges as TestReferenceRange[]).some(
+      (rr) => rr.criticalLow != null || rr.criticalHigh != null,
+    ),
+  );
 
   // The anchor is produced as part of generating the pack — it is the pack's
   // own timestamp on the chain, not a standing record checked on every page
@@ -1042,8 +1211,17 @@ ${table(
   // ── Sample receipt and rejection ────────────────────────────────────────────
   const receiptSection = `<h2>9. Sample receipt and rejection</h2>
 <p class="sub">${topicCitation(frameworkCodes, "receipt")} — pre-examination acceptance criteria; a specimen stopped here was never examined, so no result exists to misreport.</p>
-<p>${(sampleReceiptTotals[0]?.total ?? 0).toLocaleString()} sample(s) received in the reporting period, of which ${(sampleReceiptTotals[0]?.rejected ?? 0).toLocaleString()} were rejected at the accept/reject quality gate.</p>
-${table(
+<p>
+  ${(sampleReceiptTotals[0]?.total ?? 0).toLocaleString()} sample(s) were imported into the system in the
+  reporting period. Of those, <strong>${gateCheckedCount.toLocaleString()}</strong> were received and checked
+  against this laboratory's accept/reject quality gate (${gateRejectedCount.toLocaleString()} rejected). A
+  sample can be imported without yet reaching that gate, or belong to a workflow with no gate stage defined
+  at all — importing is not itself evidence of acceptance checking, so only the gate count is reported as
+  "received and checked".
+</p>
+${tableOrVacuous(
+  gateCheckedCount === 0,
+  "No sample reached an accept/reject quality gate in the reporting period — either none was imported, or none of the workflows used has a gate stage defined.",
   ["Lab ID", "Sample type", "Received", "Rejected at stage", "Rejected", "Rejected by", "Reason"],
   sampleRejections.map((r) => [
     `<span class="hash">${esc(r.externalId)}</span>`,
@@ -1054,13 +1232,15 @@ ${table(
     esc(r.rejectedByName ?? "—"),
     esc(r.reason ?? "—"),
   ]),
-  "No samples were rejected at intake in the reporting period.",
+  "No sample was rejected at the quality gate in the reporting period.",
 )}`;
 
   // ── Result authorisation ────────────────────────────────────────────────────
   const authorisationSection = `<h2>10. Result authorisation</h2>
 <p class="sub">${topicCitation(frameworkCodes, "resultRelease")} — who released each set of results for reporting, distinct from who performed the testing — the same separation of duties the signature register as a whole records, shown here filtered to release decisions specifically.</p>
-${table(
+${tableOrVacuous(
+  signatures.length === 0,
+  "No electronic signature of any kind has been captured for this laboratory yet, so there is nothing a release decision could apply to.",
   ["Authorised", "Authorised by", "Role", "Record", "Statement", "Content digest"],
   resultAuthorisations.map((s) => [
     esc(fmtDateTime(s.signedAt)),
@@ -1072,13 +1252,20 @@ ${table(
     esc(s.statement),
     `<span class="hash">${esc(s.contentHash.slice(0, 24))}…</span>`,
   ]),
-  "No result has been authorised for release in this laboratory's records yet — see the electronic signature register in section 7 for every signature captured regardless of meaning.",
+  "Electronic signatures exist in this laboratory's records, but none releases a result for reporting — see the electronic signature register in section 7 for every signature captured regardless of meaning.",
 )}`;
 
   // ── Critical results ────────────────────────────────────────────────────────
   const criticalResultsSection = `<h2>11. Critical results</h2>
 <p class="sub">${topicCitation(frameworkCodes, "criticalResults")} — values flagged against a critical range at entry. This is the system's flag record, not proof that a clinician was notified by telephone; notification itself is a laboratory procedure to be evidenced outside Archon.</p>
-${table(
+<p>${
+    anyCriticalRangeConfigured
+      ? `This laboratory has at least one test with a critical range configured, so a result can be flagged CRITICAL_LOW/CRITICAL_HIGH.`
+      : `<span class="badge bad">No test in this laboratory has a critical range configured.</span> Nothing can be flagged as critical until one is set under test configuration — an empty table below is not evidence that no critical value occurred.`
+  }</p>
+${tableOrVacuous(
+  !anyCriticalRangeConfigured,
+  "No critical range is configured for any test, so the system cannot flag a result as critical regardless of what was entered.",
   ["Lab ID", "Test", "Flag", "Value", "Entered"],
   criticalResults.map((r) => [
     `<span class="hash">${esc(r.externalId)}</span>`,
@@ -1087,13 +1274,15 @@ ${table(
     esc(r.valueNumeric != null ? `${r.valueNumeric}${r.unit ? ` ${r.unit}` : ""}` : (r.valueText ?? "—")),
     esc(fmtDateTime(r.enteredAt)),
   ]),
-  "No result fell within a critical range in the reporting period.",
+  "No result fell within a configured critical range in the reporting period.",
 )}`;
 
   // ── Report amendments ───────────────────────────────────────────────────────
   const amendmentSection = `<h2>12. Report amendments</h2>
 <p class="sub">${topicCitation(frameworkCodes, "amendments")} — a signature is never edited or deleted — amending a released result invalidates the existing signature with a recorded reason and requires a fresh one. This register is that trail: every invalidation, why, by whom, and when.</p>
-${table(
+${tableOrVacuous(
+  signatures.length === 0,
+  "No electronic signature exists for this laboratory, so no released record exists that could have been amended.",
   ["Record", "Originally signed", "Original signatory", "Invalidated", "Invalidated by", "Reason"],
   reportAmendments.map((s) => [
     s.resourceType === "SAMPLE_REPORT" && sampleExternalIdById.has(s.resourceId)
@@ -1115,42 +1304,44 @@ ${table(
   // that attestation is the real evidence and is shown; where none exists,
   // the gap is stated plainly, exactly as the rest of this pack treats any
   // other NOT_SATISFIED or MANUAL finding.
-  const findByKey = (key: string) =>
-    readiness.frameworks.flatMap((fw) => fw.requirements).find((r) => r.key === key);
+  // Shared with `clauseSections` below (declared once, passed down) rather
+  // than a map of its own: `iso15189_12`/`iso15189_13` are now real, scored
+  // requirements that also appear in the formal clause-by-clause section for
+  // ISO 15189, so both renderings must register the same evidence text in
+  // the same place — otherwise this callout's own (undeduped) copy and the
+  // formal section's copy are two byte-identical cards, which is exactly
+  // what the dedup guard exists to prevent.
+  const calloutSeen = new Map<string, number>();
+
+  const findByKey = (key: string) => {
+    for (const fw of readiness.frameworks) {
+      const req = fw.requirements.find((r) => r.key === key);
+      if (req) return { req, frameworkName: fw.name };
+    }
+    return undefined;
+  };
 
   function attestationCallout(keys: string[], notTrackedMessage: string): string {
-    const found = keys.map(findByKey).filter((r): r is NonNullable<typeof r> => !!r);
+    const found = keys.map(findByKey).filter((v): v is NonNullable<typeof v> => !!v);
     if (found.length === 0) {
       return `<p class="empty">${esc(notTrackedMessage)}</p>`;
     }
-    return found
-      .map(
-        (r) => `<div class="req">
-  <div class="req-head">
-    <div>
-      <div class="req-section">${clauseTag(r.clause)} ${esc(r.section)}</div>
-      <div class="req-title">${esc(r.title)}</div>
-    </div>
-    ${stateBadge(r)}
-  </div>
-  <div class="evidence"><strong>Evidence:</strong> ${esc(r.evidence)}${
-    r.attestationNote ? ` <em>(${esc(r.attestationNote)})</em>` : ""
-  }</div>
-</div>`,
-      )
-      .join("\n");
+    return found.map(({ req, frameworkName }) => renderRequirement(req, frameworkName, calloutSeen)).join("\n");
   }
 
   const eqaSection = `<h2>13. External quality assessment / proficiency testing</h2>
 <p class="sub">${topicCitation(frameworkCodes, "externalQc")} — participation and performance in an external PT or EQA scheme — a second laboratory's measurement of the same material is what an internal record cannot provide on its own.</p>
 ${attestationCallout(
-  ["clia_2"],
+  ["clia_2", "iso15189_13"],
   "Archon does not yet record EQA/proficiency testing enrolment or performance directly. Maintain PT scheme enrolment, sample results and performance reports outside the system (or as attached SOP/CAPA records) and reference them alongside this pack.",
 )}`;
 
   const internalQcSection = `<h2>14. Internal quality control</h2>
 <p class="sub">${topicCitation(frameworkCodes, "internalQc")} — control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
-<p class="empty">Archon does not yet have a module for recording internal QC runs (e.g. Levey-Jennings / Westgard rule evaluation). Maintain internal QC records in your existing system and reference them alongside this pack; this is a known gap, not a silently omitted one.</p>`;
+${attestationCallout(
+  ["iso15189_12"],
+  "Archon does not yet have a module for recording internal QC runs (e.g. Levey-Jennings / Westgard rule evaluation). Maintain internal QC records in your existing system and reference them alongside this pack; this is a known gap, not a silently omitted one.",
+)}`;
 
   const managementReviewSection = `<h2>15. Management review</h2>
 <p class="sub">Periodic review by leadership of the quality system's performance — quality indicators, audit findings, nonconformities, and opportunities for improvement — distinct from any one of those records taken alone.</p>
@@ -1159,9 +1350,11 @@ ${attestationCallout(
   "No management review requirement is tracked under the framework(s) in this pack. Where ISO 15189 is adopted, its management review clause (§8.9) has no corresponding tracked requirement in Archon yet — record minuted management reviews outside the system and reference them alongside this pack.",
 )}`;
 
-  const clauseSeen = new Map<string, number>();
+  // Shares `calloutSeen` (declared above, already populated by
+  // `attestationCallout`) rather than a map of its own — see that map's
+  // comment for why.
   const clauseSections = frameworks
-    .map((fw, i) => renderFramework(fw, clauseSeen).replace("<h2>", `<h2>${16 + i}. `))
+    .map((fw, i) => renderFramework(fw, calloutSeen).replace("<h2>", `<h2>${16 + i}. `))
     .join("\n");
 
   // ── Assembly ────────────────────────────────────────────────────────────────
