@@ -29,6 +29,7 @@
     "db:studio": "drizzle-kit studio",
     "db:backfill-audit": "npx tsx scripts/backfill-audit-chain.ts",
     "demo:seed": "npx tsx scripts/seed-demo-account.ts",
+    "demo:seed-capabilities": "npx tsx scripts/seed-four-capabilities-demo.ts",
     "demo:check": "npx tsx scripts/demo-check.ts",
     "admin:list": "npx tsx scripts/platform-admin.ts list",
     "admin:promote": "npx tsx scripts/platform-admin.ts promote",
