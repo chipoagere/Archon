@@ -40,7 +40,7 @@ import {
 import { verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
 import { anchorChainHead, formatFingerprint, type ChainAnchorResult } from "@/src/lib/audit/anchor";
 import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
-import { assessReadiness, evidencedScore, type FrameworkReadiness, type OrgReadiness } from "./readiness";
+import { assessReadiness, type FrameworkReadiness, type OrgReadiness } from "./readiness";
 
 export interface EvidencePackOptions {
   organizationId: string;
@@ -316,16 +316,18 @@ function renderRequirement(
 }
 
 /**
- * A framework's headline number in the pack is `evidencedScore`, not
- * `fw.score` — see that function's doc comment. An item still awaiting
- * laboratory attestation is, from an assessor's seat, simply not yet
- * evidenced, and the denominator here says so rather than quietly excusing it.
+ * A framework's headline number in the pack is `fw.evidencedScore`, not
+ * `fw.score` — see that field's doc comment on `FrameworkReadiness`. An item
+ * still awaiting laboratory attestation is, from an assessor's seat, simply
+ * not yet evidenced, and the denominator here says so rather than quietly
+ * excusing it. `assessReadiness` computes this once, which is also what the
+ * live accreditation dashboard reads — the two can never disagree.
  */
 function renderFramework(
   fw: FrameworkReadiness,
   seenEvidence: Map<string, number>,
 ): string {
-  const score = evidencedScore(fw);
+  const score = fw.evidencedScore;
   return `<h2>${esc(fw.name)} — clause-by-clause evidence</h2>
 <div class="score-row">
   <div class="score">${score}%</div>
@@ -687,27 +689,24 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
 
   const frameworkName = frameworkCode === "ALL" ? "All frameworks" : (frameworks[0]?.name ?? frameworkCode);
 
-  // Each framework's headline here is `evidencedScore`, not the dashboard's
-  // `.score` — an item still awaiting attestation counts as not yet
-  // evidenced rather than being excused from the denominator. See
-  // `evidencedScore`'s doc comment.
-  const packScore =
-    frameworks.length > 0
-      ? Math.round(frameworks.reduce((s, f) => s + evidencedScore(f), 0) / frameworks.length)
-      : 0;
-
-  // ISO 15189 is the primary standard this product is positioned against for
-  // a clinical laboratory, and it is also the strictest of the built-in
-  // frameworks about what counts as evidenced. Whatever this pack's own
-  // headline computes to, it must not read as more reassuring than the
-  // laboratory's ISO 15189 standing — a combined "ALL frameworks" pack that
-  // nets out higher than 15189 alone would be averaging away exactly the
-  // finding an assessor most needs to see. The guard applies whenever the
-  // organisation has adopted ISO 15189 at all, not only when this particular
-  // pack is scoped to it.
-  const iso15189 = readiness.frameworks.find((fw) => fw.code === "ISO-15189");
-  const iso15189Score = iso15189 ? evidencedScore(iso15189) : null;
-  const readinessScore = iso15189Score !== null ? Math.min(packScore, iso15189Score) : packScore;
+  // A pack scoped to every adopted framework shows exactly the dashboard's
+  // own `evidencedOverallScore` — same requirements, same formula, computed
+  // once in `assessReadiness`, so the two can never disagree. A pack scoped
+  // to a single framework reads that framework's own `evidencedScore`
+  // instead, under the same ISO 15189 ceiling (see the comment below) — the
+  // guard applies whenever the organisation has adopted ISO 15189 at all, not
+  // only when this particular pack is scoped to it.
+  let readinessScore: number;
+  if (frameworkCode === "ALL") {
+    readinessScore = readiness.evidencedOverallScore;
+  } else {
+    const packScore =
+      frameworks.length > 0
+        ? Math.round(frameworks.reduce((s, f) => s + f.evidencedScore, 0) / frameworks.length)
+        : 0;
+    const iso15189 = readiness.frameworks.find((fw) => fw.code === "ISO-15189");
+    readinessScore = iso15189 !== undefined ? Math.min(packScore, iso15189.evidencedScore) : packScore;
+  }
 
   const title = `${frameworkName} — Evidence Pack`;
   const generatedAt = new Date();

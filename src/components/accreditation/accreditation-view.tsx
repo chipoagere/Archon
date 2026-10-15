@@ -201,17 +201,25 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Overall readiness</CardTitle>
-            <CardDescription>Mean across {readiness.frameworks.length} frameworks</CardDescription>
+            <CardDescription>
+              Mean across {readiness.frameworks.length} framework{readiness.frameworks.length === 1 ? "" : "s"} —
+              an item still awaiting attestation counts as not yet evidenced, same as on an exported pack
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-baseline gap-3">
-              <span className={cn("text-6xl font-bold tracking-tighter", scoreTone(readiness.overallScore))}>
-                {readiness.overallScore}
+              <span
+                className={cn(
+                  "text-6xl font-bold tracking-tighter",
+                  scoreTone(readiness.evidencedOverallScore),
+                )}
+              >
+                {readiness.evidencedOverallScore}
               </span>
               <span className="text-2xl font-medium text-muted-foreground">%</span>
             </div>
-            <p className="text-sm font-medium mt-1">{scoreVerdict(readiness.overallScore)}</p>
-            <Progress value={readiness.overallScore} className="mt-4 h-2" />
+            <p className="text-sm font-medium mt-1">{scoreVerdict(readiness.evidencedOverallScore)}</p>
+            <Progress value={readiness.evidencedOverallScore} className="mt-4 h-2" />
 
             <dl className="mt-6 space-y-2.5 text-sm">
               <Stat label="Authorised users" value={readiness.facts.memberCount} />
@@ -335,13 +343,19 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
                     <CardTitle className="text-base">{framework.name}</CardTitle>
                     <CardDescription className="mt-0.5">
                       {framework.satisfied} satisfied · {framework.partial} partial ·{" "}
-                      {framework.notSatisfied} not satisfied · {framework.manual} awaiting attestation
+                      {framework.notSatisfied} not satisfied · {framework.manual} not yet evidenced
+                      (awaiting attestation)
                     </CardDescription>
                   </div>
                   <div className="flex items-center gap-4">
                     <div className="text-right">
-                      <div className={cn("text-2xl font-bold tracking-tight", scoreTone(framework.score))}>
-                        {framework.score}%
+                      <div
+                        className={cn(
+                          "text-2xl font-bold tracking-tight",
+                          scoreTone(framework.evidencedScore),
+                        )}
+                      >
+                        {framework.evidencedScore}%
                       </div>
                     </div>
                     {canGenerate && (
@@ -362,7 +376,7 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
                     )}
                   </div>
                 </div>
-                <Progress value={framework.score} className="h-1.5 mt-2" />
+                <Progress value={framework.evidencedScore} className="h-1.5 mt-2" />
               </CardHeader>
 
               <CardContent className="pt-0">

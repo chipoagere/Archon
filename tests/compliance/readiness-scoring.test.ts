@@ -21,12 +21,13 @@ import {
 } from "../helpers/compliance-fixture";
 
 function fw(requirements: Pick<FrameworkReadiness["requirements"][number], "state">[]): FrameworkReadiness {
-  return {
+  const built = {
     code: "TEST",
     name: "Test Framework",
     category: "custom",
     version: "1.0",
     score: 0,
+    evidencedScore: 0,
     satisfied: requirements.filter((r) => r.state === "SATISFIED").length,
     partial: requirements.filter((r) => r.state === "PARTIAL").length,
     notSatisfied: requirements.filter((r) => r.state === "NOT_SATISFIED").length,
@@ -41,6 +42,8 @@ function fw(requirements: Pick<FrameworkReadiness["requirements"][number], "stat
       ...r,
     })),
   };
+  built.evidencedScore = evidencedScore(built);
+  return built;
 }
 
 describe("evidencedScore", () => {
@@ -178,5 +181,20 @@ describe("badge labelling — real assessment (database)", () => {
     // No adoptFramework call at all — the org has chosen nothing.
     const readiness = await assessReadiness(org.orgId);
     expect(readiness.frameworks.find((f) => f.code === "ISO-15189")).toBeUndefined();
+  });
+
+  it("evidencedOverallScore never exceeds ISO 15189's own evidenced score, and never exceeds the dashboard's lenient overallScore", async () => {
+    await adoptFramework(org, "ISO-15189");
+    await adoptFramework(org, "FDA-21-CFR-11");
+
+    const readiness = await assessReadiness(org.orgId);
+    const iso15189 = readiness.frameworks.find((f) => f.code === "ISO-15189")!;
+
+    expect(readiness.evidencedOverallScore).toBeLessThanOrEqual(iso15189.evidencedScore);
+    // Not a formal guarantee for every possible mix of states, but true
+    // whenever any requirement is still unattested MANUAL — which an empty
+    // org's freshly-adopted frameworks always have — and that is precisely
+    // the case this regression test exists to cover.
+    expect(readiness.evidencedOverallScore).toBeLessThanOrEqual(readiness.overallScore);
   });
 });

@@ -116,6 +116,45 @@ describe("generateEvidencePack", () => {
     expect(pack.readinessScore).toBeLessThanOrEqual(ceiling);
   });
 
+  it("the pack's headline score is exactly the dashboard's evidencedOverallScore — not a different formula", async () => {
+    // Regression guard for a real incident: the live accreditation page read
+    // `.score` (MANUAL-excluded) while the exported pack read `evidencedScore`
+    // (MANUAL-included-as-zero), so the same organisation showed two very
+    // different numbers — 59% on screen, 13% in the pack a user downloaded
+    // moments later. Both must now come from the one number `assessReadiness`
+    // computes, whatever mix of attested and unattested requirements exists.
+    await adoptFramework(org, "ISO-15189");
+    await adoptFramework(org, "FDA-21-CFR-11");
+    await adoptFramework(org, "ALCOA-PLUS");
+
+    const readiness = await assessReadiness(org.orgId);
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    expect(pack.readinessScore).toBe(readiness.evidencedOverallScore);
+
+    // And per framework: whatever the pack prints as a clause-by-clause
+    // section's headline must be the exact number `readiness.frameworks[].
+    // evidencedScore` carries — the figure the accreditation page's framework
+    // cards read directly. Located by plain substring search rather than a
+    // regex over the framework name, which may contain characters ("+", "/")
+    // a regex would need escaping.
+    for (const framework of readiness.frameworks) {
+      const headingMarker = `${framework.name} — clause-by-clause evidence</h2>`;
+      const headingIndex = pack.html.indexOf(headingMarker);
+      expect(headingIndex, `heading for ${framework.name} not found in pack`).toBeGreaterThan(-1);
+
+      const sectionStart = headingIndex + headingMarker.length;
+      const scoreSnippet = pack.html.slice(sectionStart, sectionStart + 300);
+      expect(scoreSnippet).toContain(`<div class="score">${framework.evidencedScore}%</div>`);
+    }
+  });
+
   it("falls back to an honest 'not configured' contact line rather than any personal email", async () => {
     const pack = await generateEvidencePack({
       organizationId: org.orgId,

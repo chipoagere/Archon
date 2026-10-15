@@ -106,8 +106,20 @@ export interface FrameworkReadiness {
   name: string;
   category: string;
   version: string;
-  /** 0–100. MANUAL items are excluded from the denominator until attested. */
+  /**
+   * 0–100. MANUAL items are excluded from the denominator until attested —
+   * the running-health-check number: "of what the software can assess, how
+   * much is in order". Shown on the live accreditation dashboard.
+   */
   score: number;
+  /**
+   * 0–100. An item still awaiting laboratory attestation counts as zero,
+   * included in the denominator — never excused from scoring. This is the
+   * harder number an assessor's own reading of the evidence pack would
+   * produce, so it is what the pack shows; the dashboard shows it too (see
+   * `evidencedScore`'s doc comment), so the two never disagree.
+   */
+  evidencedScore: number;
   satisfied: number;
   partial: number;
   notSatisfied: number;
@@ -119,8 +131,16 @@ export interface FrameworkReadiness {
 export interface OrgReadiness {
   organizationId: string;
   generatedAt: Date;
-  /** Weighted mean across frameworks. */
+  /** Weighted mean across frameworks, MANUAL-excluded. See `FrameworkReadiness.score`. */
   overallScore: number;
+  /**
+   * The same mean computed from `evidencedScore`, then clamped to never
+   * exceed ISO 15189's own evidenced score when that framework is adopted —
+   * identical rule to the evidence pack's headline (see
+   * `generateEvidencePack`), so the number on this dashboard and the number
+   * on the exported pack are always the same figure.
+   */
+  evidencedOverallScore: number;
   frameworks: FrameworkReadiness[];
   /** Cross-cutting facts collected once and reused by every probe. */
   facts: LabFacts;
@@ -1144,12 +1164,13 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
     const earned = requirements.reduce((sum, r) => sum + STATE_WEIGHT[r.state], 0);
     const score = scorable > 0 ? Math.round((earned / scorable) * 100) : 0;
 
-    return {
+    const framework_: FrameworkReadiness = {
       code: framework.code,
       name: framework.name,
       category: framework.category,
       version: framework.version,
       score,
+      evidencedScore: 0, // set below, once the object exists for `evidencedScore()` to read
       satisfied: satisfiedCount,
       partial: partialCount,
       notSatisfied: notSatisfiedCount,
@@ -1157,16 +1178,33 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
       total: requirements.length,
       requirements,
     };
+    framework_.evidencedScore = evidencedScore(framework_);
+    return framework_;
   });
 
   const scored = frameworks.filter((f) => f.total - f.manual > 0);
   const overallScore =
     scored.length > 0 ? Math.round(scored.reduce((s, f) => s + f.score, 0) / scored.length) : 0;
 
+  // Same rule as the evidence pack's headline (see `generateEvidencePack`):
+  // the mean of every adopted framework's evidenced score, clamped to never
+  // read as more reassuring than ISO 15189's own standing when that standard
+  // is adopted. Computed here, once, so the live dashboard and every exported
+  // pack are reading the same number rather than two independent formulas
+  // that happen to agree today and drift apart the next time either changes.
+  const evidencedMean =
+    scored.length > 0
+      ? Math.round(scored.reduce((s, f) => s + f.evidencedScore, 0) / scored.length)
+      : 0;
+  const iso15189 = frameworks.find((fw) => fw.code === "ISO-15189");
+  const evidencedOverallScore =
+    iso15189 !== undefined ? Math.min(evidencedMean, iso15189.evidencedScore) : evidencedMean;
+
   return {
     organizationId,
     generatedAt: new Date(),
     overallScore,
+    evidencedOverallScore,
     frameworks,
     facts,
     estate: {
