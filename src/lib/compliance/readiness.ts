@@ -121,6 +121,46 @@ const SYSTEM_CANNOT_FULLY_SATISFY: Record<string, string> = {
 /** The label a MANUAL requirement earns once a human has attested it compliant. */
 const ATTESTED_MANUAL_LABEL = "Requires laboratory procedure";
 
+/** The default label a bare state renders as, before any `badgeLabel` override. */
+export const STATE_LABEL: Record<RequirementState, string> = {
+  SATISFIED: "Satisfied",
+  PARTIAL: "Partial",
+  NOT_SATISFIED: "Not satisfied",
+  MANUAL: "Laboratory attestation",
+};
+
+/**
+ * Credit the label a requirement's badge actually renders earns toward a
+ * framework's evidenced score — not the credit its bare underlying state
+ * would earn. The whole point of a qualifying label like "Supported by
+ * system controls" is that part of the requirement's claim is not
+ * system-evidenced; scoring straight off the underlying SATISFIED state let
+ * a card that visibly tells the reader "this isn't fully proven" earn full
+ * credit anyway, which is the exact mismatch between the printed tally and
+ * the printed percentage this table exists to close. A label not named here
+ * (a probe's own bespoke override text not yet added below) falls back to
+ * its state's `STATE_WEIGHT`, so a new override can never silently score 0.
+ */
+const LABEL_CREDIT: Record<string, number> = {
+  Satisfied: 1,
+  Partial: 0.5,
+  "Not satisfied": 0,
+  "Laboratory attestation": 0,
+  "Supported by system controls": 0.5,
+  [ATTESTED_MANUAL_LABEL]: 1,
+};
+
+/** The label a requirement's badge actually renders: `badgeLabel` when set, else the state's default word. */
+export function requirementLabel(req: Pick<RequirementAssessment, "state" | "badgeLabel">): string {
+  return req.badgeLabel ?? STATE_LABEL[req.state];
+}
+
+/** Credit that rendered label earns — see `LABEL_CREDIT`'s doc comment. */
+export function requirementCredit(req: Pick<RequirementAssessment, "state" | "badgeLabel">): number {
+  const label = requirementLabel(req);
+  return label in LABEL_CREDIT ? LABEL_CREDIT[label] : STATE_WEIGHT[req.state];
+}
+
 export interface FrameworkReadiness {
   code: string;
   name: string;
@@ -1481,7 +1521,11 @@ export const STATE_WEIGHT: Record<RequirementState, number> = {
 export function evidencedScore(fw: Pick<FrameworkReadiness, "requirements">): number {
   const total = fw.requirements.length;
   if (total === 0) return 0;
-  const earned = fw.requirements.reduce((sum, r) => sum + STATE_WEIGHT[r.state], 0);
+  // Credit by the label actually shown, not the bare state — see
+  // `requirementCredit`'s doc comment. This is also exactly what the
+  // evidence pack's own summary tally reads per requirement, so the printed
+  // percentage and the printed tally can never disagree.
+  const earned = fw.requirements.reduce((sum, r) => sum + requirementCredit(r), 0);
   return Math.round((earned / total) * 100);
 }
 

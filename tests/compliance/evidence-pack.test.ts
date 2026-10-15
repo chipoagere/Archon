@@ -12,7 +12,13 @@ import { db } from "@/src/lib/db";
 import { organization, equipment, project, notebook } from "@/src/lib/db/schema";
 import { appendAuditEntry } from "@/src/lib/audit/chain";
 import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
-import { assessReadiness, evidencedScore, noExternalTransmissionCheck } from "@/src/lib/compliance/readiness";
+import {
+  assessReadiness,
+  evidencedScore,
+  noExternalTransmissionCheck,
+  requirementCredit,
+  requirementLabel,
+} from "@/src/lib/compliance/readiness";
 import {
   adoptFramework,
   cleanupAllComplianceTestData,
@@ -467,6 +473,40 @@ describe("generateEvidencePack", () => {
     }
 
     expect(pack.html).toContain("full credit");
+  });
+
+  it("the printed tally and the printed percentage always reconcile, for every adopted framework", async () => {
+    // Regression guard for a real finding: a requirement rendering a
+    // qualifying badge like "Supported by system controls" used to score
+    // full credit anyway (the underlying state), while the tally line
+    // claimed it only earned half — the tally and the percentage disagreed.
+    // `evidencedScore` and the tally must both be computed from
+    // `requirementCredit`, so recomputing the score from exactly what the
+    // tally shows must land on the same number the header printed, for
+    // every framework, every time — not just for ALCOA+.
+    await adoptFramework(org, "ISO-15189");
+    await adoptFramework(org, "ISO-17025");
+    await adoptFramework(org, "ALCOA-PLUS");
+    await adoptFramework(org, "FDA-21-CFR-11");
+
+    const readiness = await assessReadiness(org.orgId);
+
+    for (const fw of readiness.frameworks) {
+      const recomputed = Math.round(
+        (fw.requirements.reduce((sum, r) => sum + requirementCredit(r), 0) / fw.requirements.length) * 100,
+      );
+      expect(recomputed, `${fw.name} tally does not reconcile with its printed score`).toBe(fw.evidencedScore);
+      expect(fw.evidencedScore).toBe(evidencedScore(fw));
+    }
+
+    // And specifically: a requirement whose badge is qualified never scores
+    // full credit regardless of the state underneath it.
+    const alcoa = readiness.frameworks.find((f) => f.code === "ALCOA-PLUS")!;
+    for (const req of alcoa.requirements) {
+      if (requirementLabel(req) === "Supported by system controls") {
+        expect(requirementCredit(req)).toBe(0.5);
+      }
+    }
   });
 
   it("ALCOA+ Legible and Enduring are qualified 'Supported by system controls', not a bare Satisfied", async () => {

@@ -53,7 +53,8 @@ import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
 import {
   assessReadiness,
   noExternalTransmissionCheck,
-  STATE_WEIGHT,
+  requirementCredit,
+  requirementLabel,
   type FrameworkReadiness,
   type OrgReadiness,
   type RequirementState,
@@ -119,22 +120,26 @@ function fmtDateTime(d: Date | null | undefined): string {
  * follows the underlying state, since a qualified "Satisfied" is still good
  * news; only the word changes.
  */
-const STATE_BADGE: Record<RequirementState, [string, string]> = {
-  SATISFIED: ["ok", "Satisfied"],
-  PARTIAL: ["warn", "Partial"],
-  NOT_SATISFIED: ["bad", "Not satisfied"],
-  MANUAL: ["neutral", "Laboratory attestation"],
+const STATE_BADGE_CLASS: Record<RequirementState, string> = {
+  SATISFIED: "ok",
+  PARTIAL: "warn",
+  NOT_SATISFIED: "bad",
+  MANUAL: "neutral",
 };
 
-/** The exact label and colour class a requirement's badge renders as — the single
- * definition both the per-card badge and the framework's summary tally read, so
- * the two can never show different words for the same card. */
+/**
+ * The exact label and colour class a requirement's badge renders as — the
+ * single definition the per-card badge, the framework's summary tally, and
+ * `requirementCredit`'s scoring all read, so a card's word, its place in the
+ * tally, and the percentage it contributed to can never disagree. The label
+ * itself comes from `requirementLabel` in readiness.ts — the same function
+ * `evidencedScore` uses to decide what credit that label earns.
+ */
 function badgeFor(req: Pick<FrameworkReadiness["requirements"][number], "state" | "badgeLabel">): {
   cls: string;
   label: string;
 } {
-  const [cls, defaultLabel] = STATE_BADGE[req.state];
-  return { cls, label: req.badgeLabel ?? defaultLabel };
+  return { cls: STATE_BADGE_CLASS[req.state], label: requirementLabel(req) };
 }
 
 function stateBadge(req: Pick<FrameworkReadiness["requirements"][number], "state" | "badgeLabel">): string {
@@ -429,15 +434,16 @@ function renderFramework(
   const score = fw.evidencedScore;
 
   // Tally by the exact label each card's badge actually shows — never by the
-  // underlying state alone. An attested MANUAL requirement renders a
-  // "Requires laboratory procedure" badge while scoring as SATISFIED
-  // underneath (see `badgeLabel` in readiness.ts); a summary that counted it
-  // under a bare "satisfied" bucket would use a word the cards themselves
-  // never print, which is exactly the mismatch this tally exists to avoid.
+  // underlying state alone — and credit it exactly as `requirementCredit`
+  // (readiness.ts) scores it. A qualifying label like "Supported by system
+  // controls" must cost the same credit here as it costs the percentage
+  // above; crediting by the underlying SATISFIED state instead is exactly
+  // how a tally and a score used to disagree. `reconciles` is asserted, not
+  // assumed: see the test of the same name.
   const tally = new Map<string, { count: number; weight: number }>();
   for (const req of fw.requirements) {
-    const { label } = badgeFor(req);
-    const weight = STATE_WEIGHT[req.state];
+    const label = requirementLabel(req);
+    const weight = requirementCredit(req);
     const existing = tally.get(label);
     if (existing) existing.count += 1;
     else tally.set(label, { count: 1, weight });
@@ -456,11 +462,12 @@ function renderFramework(
 </div>
 <div class="meter"><i style="width:${score}%"></i></div>
 <p class="sub">
-  Scored against all ${fw.total} requirements of this standard: "Satisfied" earns full credit, "Partial"
-  earns 50% credit, "Not satisfied" and an unattested "Laboratory attestation" earn no credit until the
-  laboratory records one. A qualifying label such as "Requires laboratory procedure" or "Supported by
-  system controls" scores exactly as its underlying state does — the tally above states each label's credit
-  so the two are never left to be taken on faith.
+  Scored against all ${fw.total} requirements of this standard, credited by the exact label shown on each
+  card below — not by a state hidden underneath it: "Satisfied" earns full credit, "Partial" and "Supported
+  by system controls" each earn 50% credit (part of the claim is not system-evidenced, so it cannot earn
+  full credit just for carrying an otherwise-passing state), "Not satisfied" and an unattested "Laboratory
+  attestation" earn no credit until the laboratory records one. The tally above states each label's credit
+  so the percentage and the tally can never disagree.
 </p>
 ${fw.requirements.map((req) => renderRequirement(req, fw.name, seenEvidence)).join("\n")}`;
 }
@@ -521,7 +528,10 @@ function renderAnchorBox(anchor: ChainAnchorResult | null): string {
 3. Base64-decode the signature above to signature.bin:
    echo "&lt;paste the signature (base64)&gt;" | base64 -d &gt; signature.bin
 4. Verify:
-   openssl pkeyutl -verify -rawin -in message.txt -sigfile signature.bin -pubin -inkey anchor_public_key.pem
+   openssl pkeyutl -verify -rawin \
+     -in message.txt \
+     -sigfile signature.bin \
+     -pubin -inkey anchor_public_key.pem
    → "Signature Verified Successfully" confirms this exact message was signed by this exact key.</p>
 </div>`;
 }
