@@ -1341,6 +1341,12 @@ ${tableOrVacuous(
 
   const eqaSection = `<h2>13. External quality assessment / proficiency testing</h2>
 <p class="sub">${topicCitation(frameworkCodes, "externalQc")} — participation and performance in an external PT or EQA scheme — a second laboratory's measurement of the same material is what an internal record cannot provide on its own.</p>
+<div class="stat-grid">
+  <div class="stat"><b>${f.eqaEnrolledCount}</b><span>Active scheme(s)</span></div>
+  <div class="stat"><b>${f.eqaTotalRoundCount}</b><span>Round(s) recorded</span></div>
+  <div class="stat"><b>${f.eqaOverdueRoundCount}</b><span>Round(s) overdue</span></div>
+  <div class="stat"><b>${f.eqaUnacceptableCount}</b><span>Unacceptable result(s) (${f.eqaUnacceptableWithoutActionCount} without a recorded action)</span></div>
+</div>
 ${attestationCallout(
   ["clia_2", "iso15189_13"],
   "Archon does not yet record EQA/proficiency testing enrolment or performance directly. Maintain PT scheme enrolment, sample results and performance reports outside the system (or as attached SOP/CAPA records) and reference them alongside this pack.",

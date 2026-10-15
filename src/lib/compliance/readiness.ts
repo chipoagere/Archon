@@ -52,6 +52,9 @@ import {
   iqcRun,
   capaAction,
   organization,
+  eqaScheme,
+  eqaRound,
+  eqaResult,
   type StageDefinition,
 } from "@/src/lib/db/schema";
 import { getCheckAdherence, FREQUENCY_WINDOW_DAYS, type CheckFrequency } from "@/src/lib/db/queries/instrument-checks";
@@ -339,6 +342,16 @@ export interface LabFacts {
   iqcSopLinked: boolean;
   /** Rejections tallied by the Westgard rule that fired, e.g. {"1-3s": 2}. */
   iqcRejectionsByRule: Record<string, number>;
+
+  /** External quality assessment / proficiency testing — ISO 15189 §7.3.7.3. */
+  eqaEnrolledCount: number;
+  eqaTotalRoundCount: number;
+  eqaDueRoundCount: number;
+  eqaOverdueRoundCount: number;
+  eqaRoundsWithReportCount: number;
+  eqaUnacceptableCount: number;
+  eqaUnacceptableWithoutActionCount: number;
+  eqaSopLinked: boolean;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -655,6 +668,59 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     instrumentAttributedResultCount: instrumentAttributionRows[0]?.attributed ?? 0,
 
     ...(await collectIqcFacts(organizationId)),
+    ...(await collectEqaFacts(organizationId)),
+  };
+}
+
+async function collectEqaFacts(organizationId: string): Promise<
+  Pick<
+    LabFacts,
+    | "eqaEnrolledCount"
+    | "eqaTotalRoundCount"
+    | "eqaDueRoundCount"
+    | "eqaOverdueRoundCount"
+    | "eqaRoundsWithReportCount"
+    | "eqaUnacceptableCount"
+    | "eqaUnacceptableWithoutActionCount"
+    | "eqaSopLinked"
+  >
+> {
+  const now = new Date();
+  const [schemeRows, roundRows, resultRows, orgRow] = await Promise.all([
+    db.select({ total: count() }).from(eqaScheme).where(and(eq(eqaScheme.organizationId, organizationId), eq(eqaScheme.active, true))),
+
+    db
+      .select({
+        total: count(),
+        due: sql<number>`COUNT(*) FILTER (WHERE ${eqaRound.resultDueDate} IS NOT NULL AND ${eqaRound.resultDueDate} <= ${now})::int`,
+        overdue: sql<number>`COUNT(*) FILTER (WHERE ${eqaRound.resultDueDate} IS NOT NULL AND ${eqaRound.resultDueDate} <= ${now} AND ${eqaRound.submittedDate} IS NULL)::int`,
+        withReport: sql<number>`COUNT(*) FILTER (WHERE ${eqaRound.reportStoragePath} IS NOT NULL)::int`,
+      })
+      .from(eqaRound)
+      .where(eq(eqaRound.organizationId, organizationId)),
+
+    db
+      .select({
+        nonconformityId: eqaResult.nonconformityId,
+        actionCount: sql<number>`COUNT(${capaAction.id})::int`,
+      })
+      .from(eqaResult)
+      .leftJoin(capaAction, eq(capaAction.nonconformityId, eqaResult.nonconformityId))
+      .where(and(eq(eqaResult.organizationId, organizationId), eq(eqaResult.acceptable, false)))
+      .groupBy(eqaResult.nonconformityId),
+
+    db.select({ eqaSopId: organization.eqaSopId }).from(organization).where(eq(organization.id, organizationId)).limit(1),
+  ]);
+
+  return {
+    eqaEnrolledCount: schemeRows[0]?.total ?? 0,
+    eqaTotalRoundCount: roundRows[0]?.total ?? 0,
+    eqaDueRoundCount: roundRows[0]?.due ?? 0,
+    eqaOverdueRoundCount: roundRows[0]?.overdue ?? 0,
+    eqaRoundsWithReportCount: roundRows[0]?.withReport ?? 0,
+    eqaUnacceptableCount: resultRows.length,
+    eqaUnacceptableWithoutActionCount: resultRows.filter((r) => r.actionCount === 0).length,
+    eqaSopLinked: !!orgRow[0]?.eqaSopId,
   };
 }
 
@@ -1172,11 +1238,65 @@ const probeInternalQualityControl: Probe = (f) => {
 };
 
 /** ISO 15189 §7.3.7.3 — external quality assessment / proficiency testing. No module exists; an honest gap. */
-const probeExternalQualityAssessment: Probe = () =>
-  gap(
-    "Archon has no module for recording external quality assessment / proficiency testing enrolment, samples or performance. This is not inferred from any other record — it is a genuine capability gap.",
-    "Maintain EQA/PT scheme records in an existing system and reference them alongside this pack, or request this capability.",
+/**
+ * ISO 15189 §7.3.7.3 — external quality assessment / proficiency testing.
+ * Same ladder shape as internal QC: not enrolled is a real gap; enrolled
+ * with nothing due yet is N/A; an overdue round or an unactioned
+ * unacceptable result is PARTIAL; every due round submitted and evaluated
+ * with every unacceptable result actioned caps at "Supported by system
+ * controls" until the provider's report is attached for every round and an
+ * EQA procedure SOP is linked — only then SATISFIED.
+ */
+const probeExternalQualityAssessment: Probe = (f) => {
+  if (f.eqaEnrolledCount === 0) {
+    return gap(
+      "This laboratory is not enrolled in any external quality assessment / proficiency testing scheme.",
+      "Enrol in a scheme comparable to your examination procedures under Quality → EQA.",
+      "/quality/eqa",
+    );
+  }
+  if (f.eqaDueRoundCount === 0) {
+    return {
+      ...gap(
+        `Enrolled in ${f.eqaEnrolledCount} scheme(s), but no round has a result due yet.`,
+        "Create a round once the provider distributes one.",
+        "/quality/eqa",
+      ),
+      badgeLabel: "N/A — nothing to evaluate",
+    };
+  }
+
+  const allSubmitted = f.eqaOverdueRoundCount === 0;
+  const allActioned = f.eqaUnacceptableWithoutActionCount === 0;
+
+  if (!allSubmitted || !allActioned) {
+    return partial(
+      `${f.eqaDueRoundCount - f.eqaOverdueRoundCount} of ${f.eqaDueRoundCount} due round(s) submitted (${f.eqaOverdueRoundCount} overdue). ${f.eqaUnacceptableCount} unacceptable result(s) recorded, of which ${f.eqaUnacceptableWithoutActionCount} have no recorded corrective action.`,
+      "Submit every overdue round and record a corrective action for every unacceptable result.",
+      "/quality/eqa",
+    );
+  }
+
+  const evidence = `${f.eqaDueRoundCount} of ${f.eqaDueRoundCount} due round(s) submitted, none overdue. ${f.eqaUnacceptableCount} unacceptable result(s) recorded; every one has a recorded corrective action.`;
+  const reportsComplete = f.eqaRoundsWithReportCount === f.eqaTotalRoundCount && f.eqaTotalRoundCount > 0;
+
+  if (!reportsComplete || !f.eqaSopLinked) {
+    const missing = [
+      !reportsComplete ? `the provider's report is attached for only ${f.eqaRoundsWithReportCount} of ${f.eqaTotalRoundCount} round(s)` : null,
+      !f.eqaSopLinked ? "no EQA procedure SOP is linked from the controlled document register" : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
+    return {
+      ...satisfied(`${evidence} However, ${missing}.`),
+      badgeLabel: "Supported by system controls",
+    };
+  }
+
+  return satisfied(
+    `${evidence} The provider's report is attached for every round, and an EQA procedure SOP is linked from the controlled document register.`,
   );
+};
 
 const probeAccessControl: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members enrolled.", "Invite staff and assign roles.", "/settings/members");

@@ -4730,3 +4730,105 @@ export const iqcRun = pgTable(
 export type ControlMaterial = typeof controlMaterial.$inferSelect;
 export type IqcAnalyteLimit = typeof iqcAnalyteLimit.$inferSelect;
 export type IqcRun = typeof iqcRun.$inferSelect;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// External quality assessment / proficiency testing — ISO 15189 §7.3.7.3.
+//
+// A scheme is the enrolment (one provider's programme); a round is one
+// distribution/cycle under it, with one `eqaResult` row per analyte the
+// round covers, each independently acceptable or not against the
+// provider's own judgement (never recomputed by Archon).
+// ──────────────────────────────────────────────────────────────────────────────
+
+export const eqaScheme = pgTable(
+  "eqa_scheme",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    programme: text("programme").notNull(),
+    /** Which analytes (labTest) this scheme covers. */
+    testIds: jsonb("test_ids").$type<string[]>().default([]).notNull(),
+    enrolmentStart: timestamp("enrolment_start"),
+    enrolmentEnd: timestamp("enrolment_end"),
+    cycleFrequency: instrumentCheckFrequencyEnum("cycle_frequency"),
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("eqaScheme_organizationId_idx").on(table.organizationId)],
+);
+
+export const eqaRound = pgTable(
+  "eqa_round",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    schemeId: text("scheme_id")
+      .notNull()
+      .references(() => eqaScheme.id, { onDelete: "cascade" }),
+    /** The provider's own round label, e.g. "2026-C2". */
+    roundIdentifier: text("round_identifier").notNull(),
+    sampleReceivedDate: timestamp("sample_received_date"),
+    resultDueDate: timestamp("result_due_date"),
+    submittedDate: timestamp("submitted_date"),
+    evaluationReceivedDate: timestamp("evaluation_received_date"),
+
+    // Provider's performance report — src/lib/storage, same as any other attachment.
+    reportStoragePath: text("report_storage_path"),
+    reportFilename: text("report_filename"),
+    reportOriginalName: text("report_original_name"),
+    reportMimeType: text("report_mime_type"),
+    reportSize: integer("report_size"),
+    reportUploadedBy: text("report_uploaded_by").references(() => user.id),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("eqaRound_organizationId_idx").on(table.organizationId),
+    index("eqaRound_schemeId_idx").on(table.schemeId),
+    unique("eqaRound_scheme_identifier_unique").on(table.schemeId, table.roundIdentifier),
+  ],
+);
+
+export const eqaResult = pgTable(
+  "eqa_result",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    roundId: text("round_id")
+      .notNull()
+      .references(() => eqaRound.id, { onDelete: "cascade" }),
+    testId: text("test_id")
+      .notNull()
+      .references(() => labTest.id, { onDelete: "cascade" }),
+
+    /** Exact decimal string — the laboratory's submitted value. */
+    value: numeric("value", { precision: 18, scale: 6 }),
+    /** The provider's own reported performance — a z-score or equivalent score, as they state it. */
+    score: numeric("score", { precision: 18, scale: 6 }),
+    /** Null until the provider's evaluation is entered; never inferred by Archon. */
+    acceptable: boolean("acceptable"),
+
+    nonconformityId: text("nonconformity_id").references(() => nonconformity.id, { onDelete: "set null" }),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("eqaResult_organizationId_idx").on(table.organizationId),
+    index("eqaResult_roundId_idx").on(table.roundId),
+    index("eqaResult_testId_idx").on(table.testId),
+    unique("eqaResult_round_test_unique").on(table.roundId, table.testId),
+  ],
+);
+
+export type EqaScheme = typeof eqaScheme.$inferSelect;
+export type EqaRound = typeof eqaRound.$inferSelect;
+export type EqaResult = typeof eqaResult.$inferSelect;
