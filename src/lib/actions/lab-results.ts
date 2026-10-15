@@ -39,6 +39,7 @@ import { getSampleResults } from "@/src/lib/db/queries/lab-results";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import { snapshotInstrument, type InstrumentSnapshot } from "@/src/lib/lab/instrument-attribution";
+import { checkIqcGateForResult } from "./iqc";
 
 function guardClinical(ctx: OrgContext): string | null {
   return isResearchScoped(ctx)
@@ -200,6 +201,19 @@ export async function saveResultsAction(input: {
           };
         }
         instrumentWarning = `${instrument.instrumentName}'s ${issue} at the time this result was recorded.`;
+      }
+
+      // The IQC release gate only applies where a result names both an
+      // analyte (this test) and an instrument — a result with no instrument
+      // has nothing for the gate to look up, so it is silently skipped
+      // rather than blocking/warning on an analyte+instrument combination
+      // that was never named. See docs/WHAT_ARCHON_COVERS.md.
+      const gateCheck = await checkIqcGateForResult(ctx.organizationId, test.id, entry.instrumentId);
+      if (!gateCheck.ok) {
+        return { error: `${test.name}: ${gateCheck.message}` };
+      }
+      if (gateCheck.message) {
+        instrumentWarning = instrumentWarning ? `${instrumentWarning} ${gateCheck.message}` : gateCheck.message;
       }
     }
 

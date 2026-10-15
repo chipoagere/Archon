@@ -13,7 +13,9 @@ import {
   unique,
   bigserial,
   real,
+  numeric,
   customType,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -178,6 +180,17 @@ export const organization = pgTable("organization", {
    * service through the equipment/instrument-check modules.
    */
   blockOnInstrumentIssue: boolean("block_on_instrument_issue").default(false).notNull(),
+  /**
+   * What happens at result release when the latest IQC run for that
+   * analyte+instrument is rejected or missing. Only consulted where the
+   * result being released has both an analyte (labTest) and an instrument
+   * — see `saveResultsAction`.
+   */
+  iqcReleaseGate: text("iqc_release_gate").default("warn").notNull(),
+  /** The controlled document register's procedure for internal QC, if linked. */
+  iqcSopId: text("iqc_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
+  /** The controlled document register's procedure for EQA/PT, if linked. */
+  eqaSopId: text("eqa_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
 });
 
 export const member = pgTable(
@@ -2844,6 +2857,10 @@ export const nonconformitySourceEnum = pgEnum("nonconformity_source", [
   "MANAGEMENT_REVIEW",
   "DEVIATION",
   "OTHER",
+  /** A Westgard reject on an internal QC run — see `iqcRun`. */
+  "IQC_REJECTION",
+  /** An unacceptable performance result on an EQA/PT round — see `eqaRound`. */
+  "EQA_UNACCEPTABLE",
 ]);
 
 export const nonconformity = pgTable(
@@ -4574,3 +4591,142 @@ export type LabFieldScope = (typeof labFieldScopeEnum.enumValues)[number];
 export type ResultFlag = (typeof resultFlagEnum.enumValues)[number];
 export type AccessionReset = (typeof accessionResetEnum.enumValues)[number];
 export type PatientSex = (typeof patientSexEnum.enumValues)[number];
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Internal quality control — ISO 15189 §7.3.7.2.
+//
+// Control material run alongside patient samples, evaluated by Westgard
+// multirule (src/lib/lab/westgard.ts) against limits set for one analyte
+// (a `labTest`), instrument and lot. Limits are versioned rather than
+// edited — a laboratory that retunes its mean/SD must not change what an
+// already-evaluated run was judged against.
+// ──────────────────────────────────────────────────────────────────────────────
+
+export const controlMaterial = pgTable(
+  "control_material",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    manufacturer: text("manufacturer"),
+    lot: text("lot").notNull(),
+    expiry: timestamp("expiry"),
+    /** Free text — "Level 1 (low)", "Normal", whatever the insert calls it. */
+    level: text("level").notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("controlMaterial_organizationId_idx").on(table.organizationId),
+    index("controlMaterial_lot_idx").on(table.organizationId, table.lot),
+  ],
+);
+
+export const iqcLimitSourceEnum = pgEnum("iqc_limit_source", ["MANUFACTURER_INSERT", "IN_LAB"]);
+
+/**
+ * One version of the target mean/SD for one analyte, instrument, level and
+ * lot. Never updated in place: changing a limit inserts a new row with
+ * `version` incremented and the previous row's `supersededAt` set, so a run
+ * evaluated last month is still evaluated against the limit that was in
+ * force then if it is ever re-examined.
+ */
+export const iqcAnalyteLimit = pgTable(
+  "iqc_analyte_limit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    testId: text("test_id")
+      .notNull()
+      .references(() => labTest.id, { onDelete: "cascade" }),
+    instrumentId: text("instrument_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    controlMaterialId: text("control_material_id")
+      .notNull()
+      .references(() => controlMaterial.id, { onDelete: "cascade" }),
+    level: text("level").notNull(),
+    lot: text("lot").notNull(),
+
+    /** Exact decimal strings — see src/lib/lab/decimal.ts. Never `real`/`float`. */
+    mean: numeric("mean", { precision: 18, scale: 6 }).notNull(),
+    sd: numeric("sd", { precision: 18, scale: 6 }).notNull(),
+
+    source: iqcLimitSourceEnum("source").notNull(),
+    effectiveDate: timestamp("effective_date").notNull(),
+    version: integer("version").default(1).notNull(),
+    supersededAt: timestamp("superseded_at"),
+
+    /** How often a run against this analyte/level is expected. Null = not scheduled. */
+    expectedFrequency: instrumentCheckFrequencyEnum("expected_frequency"),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("iqcAnalyteLimit_organizationId_idx").on(table.organizationId),
+    index("iqcAnalyteLimit_test_instrument_idx").on(table.testId, table.instrumentId),
+    index("iqcAnalyteLimit_current_idx").on(table.testId, table.instrumentId, table.level, table.lot, table.supersededAt),
+  ],
+);
+
+export const iqcRun = pgTable(
+  "iqc_run",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    testId: text("test_id")
+      .notNull()
+      .references(() => labTest.id, { onDelete: "cascade" }),
+    instrumentId: text("instrument_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    controlMaterialId: text("control_material_id")
+      .notNull()
+      .references(() => controlMaterial.id, { onDelete: "cascade" }),
+    limitId: text("limit_id")
+      .notNull()
+      .references(() => iqcAnalyteLimit.id, { onDelete: "restrict" }),
+    level: text("level").notNull(),
+    lot: text("lot").notNull(),
+    /** Groups points measured together — the same run of controls. */
+    runGroupId: text("run_group_id").notNull(),
+
+    /** Exact decimal string — the control's measured value. */
+    value: numeric("value", { precision: 18, scale: 6 }).notNull(),
+    performedAt: timestamp("performed_at").defaultNow().notNull(),
+    operatorId: text("operator_id").references(() => user.id),
+
+    /** Set once Westgard evaluation runs — never recomputed retroactively. */
+    severity: text("severity"), // "none" | "warning" | "reject"
+    violations: jsonb("violations").$type<{ rule: string; severity: string; pointIds: string[] }[]>().default([]),
+
+    nonconformityId: text("nonconformity_id").references(() => nonconformity.id, { onDelete: "set null" }),
+
+    // Exclusion — the amend pattern, same shape as a signature invalidation.
+    // The original value is never removed; excluding only records that this
+    // point should not count toward trend/adherence, and why.
+    excludedAt: timestamp("excluded_at"),
+    excludedBy: text("excluded_by").references(() => user.id),
+    exclusionReason: text("exclusion_reason"),
+
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("iqcRun_organizationId_idx").on(table.organizationId),
+    index("iqcRun_test_instrument_idx").on(table.testId, table.instrumentId),
+    index("iqcRun_runGroupId_idx").on(table.runGroupId),
+    index("iqcRun_performedAt_idx").on(table.performedAt),
+  ],
+);
+
+export type ControlMaterial = typeof controlMaterial.$inferSelect;
+export type IqcAnalyteLimit = typeof iqcAnalyteLimit.$inferSelect;
+export type IqcRun = typeof iqcRun.$inferSelect;

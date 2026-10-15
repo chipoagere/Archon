@@ -47,9 +47,14 @@ import {
   sop,
   labTest,
   workflow,
+  controlMaterial,
+  iqcAnalyteLimit,
+  iqcRun,
+  capaAction,
+  organization,
   type StageDefinition,
 } from "@/src/lib/db/schema";
-import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
+import { getCheckAdherence, FREQUENCY_WINDOW_DAYS, type CheckFrequency } from "@/src/lib/db/queries/instrument-checks";
 import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
 import { verifyAuditChain } from "@/src/lib/audit/chain";
 import { applyEstateFindings, loadEstateFindings } from "./estate";
@@ -153,6 +158,12 @@ const LABEL_CREDIT: Record<string, number> = {
   "Laboratory attestation": 0,
   "Supported by system controls": 0.5,
   [ATTESTED_MANUAL_LABEL]: 1,
+  // Nothing has fallen due yet to evaluate — distinct from "Not satisfied"
+  // (which the label itself still is, underneath: NOT_SATISFIED), but kept
+  // at the same zero credit as every other state in this engine that
+  // cannot yet point to a real pass. "Never a clean result" applies to N/A
+  // exactly as it does to an unattested MANUAL item.
+  "N/A — nothing to evaluate": 0,
 };
 
 /** The label a requirement's badge actually renders: `badgeLabel` when set, else the state's default word. */
@@ -309,6 +320,25 @@ export interface LabFacts {
    */
   instrumentRequiredResultCount: number;
   instrumentAttributedResultCount: number;
+
+  /**
+   * Internal quality control — ISO 15189 §7.3.7.2. `scheduledCount` is
+   * analyte/instrument/level/lot combinations with an expected frequency
+   * configured and already in effect — "nothing has fallen due yet" when
+   * this is 0 even though control material exists. `dueNowCount`/
+   * `doneNowCount` are of those, how many currently have a non-excluded run
+   * inside their frequency window — the same due-vs-done shape the daily
+   * instrument checks board already uses.
+   */
+  iqcControlMaterialCount: number;
+  iqcScheduledCount: number;
+  iqcDueNowCount: number;
+  iqcDoneNowCount: number;
+  iqcRejectedRunCount: number;
+  iqcRejectedRunsWithoutActionCount: number;
+  iqcSopLinked: boolean;
+  /** Rejections tallied by the Westgard rule that fired, e.g. {"1-3s": 2}. */
+  iqcRejectionsByRule: Record<string, number>;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -623,6 +653,134 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
 
     instrumentRequiredResultCount: instrumentAttributionRows[0]?.required ?? 0,
     instrumentAttributedResultCount: instrumentAttributionRows[0]?.attributed ?? 0,
+
+    ...(await collectIqcFacts(organizationId)),
+  };
+}
+
+/**
+ * Internal quality control facts — kept as its own pass rather than folded
+ * into the big `Promise.all` above: the "due vs done" computation needs the
+ * scheduled rows back before it can ask whether each one currently has a
+ * run, so it is inherently two round trips, not one query.
+ */
+async function collectIqcFacts(organizationId: string): Promise<
+  Pick<
+    LabFacts,
+    | "iqcControlMaterialCount"
+    | "iqcScheduledCount"
+    | "iqcDueNowCount"
+    | "iqcDoneNowCount"
+    | "iqcRejectedRunCount"
+    | "iqcRejectedRunsWithoutActionCount"
+    | "iqcSopLinked"
+    | "iqcRejectionsByRule"
+  >
+> {
+  const [materialRows, scheduled, rejectedRunGroups, rejectedRows, orgRow, rejectedViolationRows] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(controlMaterial)
+      .where(eq(controlMaterial.organizationId, organizationId)),
+
+    db
+      .select({
+        testId: iqcAnalyteLimit.testId,
+        instrumentId: iqcAnalyteLimit.instrumentId,
+        level: iqcAnalyteLimit.level,
+        lot: iqcAnalyteLimit.lot,
+        frequency: iqcAnalyteLimit.expectedFrequency,
+      })
+      .from(iqcAnalyteLimit)
+      .where(
+        and(
+          eq(iqcAnalyteLimit.organizationId, organizationId),
+          sql`${iqcAnalyteLimit.supersededAt} IS NULL`,
+          sql`${iqcAnalyteLimit.expectedFrequency} IS NOT NULL`,
+          sql`${iqcAnalyteLimit.effectiveDate} <= NOW()`,
+        ),
+      ),
+
+    db
+      .select({ total: sql<number>`COUNT(DISTINCT ${iqcRun.runGroupId})::int` })
+      .from(iqcRun)
+      .where(and(eq(iqcRun.organizationId, organizationId), eq(iqcRun.severity, "reject"))),
+
+    db
+      .select({
+        nonconformityId: iqcRun.nonconformityId,
+        actionCount: sql<number>`COUNT(${capaAction.id})::int`,
+      })
+      .from(iqcRun)
+      .leftJoin(capaAction, eq(capaAction.nonconformityId, iqcRun.nonconformityId))
+      .where(
+        and(
+          eq(iqcRun.organizationId, organizationId),
+          eq(iqcRun.severity, "reject"),
+          sql`${iqcRun.nonconformityId} IS NOT NULL`,
+        ),
+      )
+      .groupBy(iqcRun.nonconformityId),
+
+    db
+      .select({ iqcSopId: organization.iqcSopId })
+      .from(organization)
+      .where(eq(organization.id, organizationId))
+      .limit(1),
+
+    db
+      .select({ violations: iqcRun.violations })
+      .from(iqcRun)
+      .where(and(eq(iqcRun.organizationId, organizationId), eq(iqcRun.severity, "reject"))),
+  ]);
+
+  const iqcRejectionsByRule: Record<string, number> = {};
+  for (const row of rejectedViolationRows) {
+    for (const v of row.violations ?? []) {
+      if (v.severity !== "reject") continue;
+      iqcRejectionsByRule[v.rule] = (iqcRejectionsByRule[v.rule] ?? 0) + 1;
+    }
+  }
+
+  const dueNow = scheduled; // every scheduled combination is, by definition, due at its own cadence right now.
+  let doneNowCount = 0;
+  if (dueNow.length > 0) {
+    const now = new Date();
+    const runs = await db
+      .select({
+        testId: iqcRun.testId,
+        instrumentId: iqcRun.instrumentId,
+        level: iqcRun.level,
+        lot: iqcRun.lot,
+        performedAt: iqcRun.performedAt,
+      })
+      .from(iqcRun)
+      .where(and(eq(iqcRun.organizationId, organizationId), sql`${iqcRun.excludedAt} IS NULL`));
+
+    for (const s of dueNow) {
+      const windowDays = FREQUENCY_WINDOW_DAYS[(s.frequency ?? "DAILY") as CheckFrequency];
+      const floor = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const hasRecentRun = runs.some(
+        (r) =>
+          r.testId === s.testId &&
+          r.instrumentId === s.instrumentId &&
+          r.level === s.level &&
+          r.lot === s.lot &&
+          r.performedAt >= floor,
+      );
+      if (hasRecentRun) doneNowCount += 1;
+    }
+  }
+
+  return {
+    iqcControlMaterialCount: materialRows[0]?.total ?? 0,
+    iqcScheduledCount: scheduled.length,
+    iqcDueNowCount: dueNow.length,
+    iqcDoneNowCount: doneNowCount,
+    iqcRejectedRunCount: rejectedRunGroups[0]?.total ?? 0,
+    iqcRejectedRunsWithoutActionCount: rejectedRows.filter((r) => r.actionCount === 0).length,
+    iqcSopLinked: !!orgRow[0]?.iqcSopId,
+    iqcRejectionsByRule,
   };
 }
 
@@ -954,12 +1112,64 @@ const probeResultReleaseControl: Probe = (f) => {
   );
 };
 
-/** ISO 15189 §7.3.7.2 — internal quality control. No module exists; an honest gap, never inferred from counts elsewhere. */
-const probeInternalQualityControl: Probe = () =>
-  gap(
-    "Archon has no module for recording internal quality control runs (e.g. Levey-Jennings / Westgard rule evaluation) against control material. This is not inferred from any other record — it is a genuine capability gap.",
-    "Maintain internal QC records in an existing system and reference them alongside this pack, or request this capability.",
-  );
+/**
+ * ISO 15189 §7.3.7.2 — internal quality control, via Westgard multirule
+ * (src/lib/lab/westgard.ts) against control material.
+ *
+ * The ladder: no control material configured is a real NOT_SATISFIED gap —
+ * the capability exists and nobody has set it up. Configured but nothing
+ * scheduled/due yet is N/A, not a clean pass. Once runs exist, below-100%
+ * adherence or an un-actioned rejection is PARTIAL. 100% adherence with
+ * every rejection actioned caps at "Supported by system controls" until an
+ * IQC procedure SOP is linked from the controlled document register — only
+ * then is it SATISFIED. The SOP link is a laboratory-authored procedure
+ * this system cannot write on the laboratory's behalf, which is exactly
+ * the kind of claim `badgeLabel` exists to avoid overstating.
+ */
+const probeInternalQualityControl: Probe = (f) => {
+  if (f.iqcControlMaterialCount === 0) {
+    return gap(
+      "No internal quality control material is configured. Internal QC is built and ready to use — this is a real gap, not a capability Archon lacks.",
+      "Register a control material and set Westgard limits for each analyte/instrument/level/lot under Quality → Internal QC.",
+      "/quality/iqc",
+    );
+  }
+  if (f.iqcScheduledCount === 0) {
+    return {
+      ...gap(
+        `${f.iqcControlMaterialCount} control material(s) configured, but no analyte has an expected frequency set yet, so nothing has fallen due — distinct from no control material being configured at all.`,
+        "Set an expected frequency on each analyte's internal QC limits.",
+        "/quality/iqc",
+      ),
+      badgeLabel: "N/A — nothing to evaluate",
+    };
+  }
+
+  const adherencePct = f.iqcDueNowCount > 0 ? Math.round((f.iqcDoneNowCount / f.iqcDueNowCount) * 100) : 100;
+  const fullAdherence = f.iqcDoneNowCount === f.iqcDueNowCount;
+  const allRejectionsActioned = f.iqcRejectedRunsWithoutActionCount === 0;
+
+  if (!fullAdherence || !allRejectionsActioned) {
+    return partial(
+      `${f.iqcDoneNowCount} of ${f.iqcDueNowCount} due analyte/level/lot combination(s) (${adherencePct}%) have a current internal QC run. ${f.iqcRejectedRunCount} run(s) have been rejected by Westgard rule, of which ${f.iqcRejectedRunsWithoutActionCount} have no recorded corrective action.`,
+      "Bring adherence to 100% and record a corrective action for every rejected run before it can be marked resolved.",
+      "/quality/iqc",
+    );
+  }
+
+  const evidence = `${f.iqcDoneNowCount} of ${f.iqcDueNowCount} due analyte/level/lot combination(s) (100%) have a current internal QC run. ${f.iqcRejectedRunCount} run(s) have been rejected by Westgard rule; every one has a recorded corrective action.`;
+
+  if (!f.iqcSopLinked) {
+    return {
+      ...satisfied(
+        `${evidence} No internal QC procedure SOP is linked from the controlled document register, so the documented procedure behind these numbers is not itself evidenced.`,
+      ),
+      badgeLabel: "Supported by system controls",
+    };
+  }
+
+  return satisfied(`${evidence} An internal QC procedure SOP is linked from the controlled document register.`);
+};
 
 /** ISO 15189 §7.3.7.3 — external quality assessment / proficiency testing. No module exists; an honest gap. */
 const probeExternalQualityAssessment: Probe = () =>

@@ -1348,6 +1348,23 @@ ${attestationCallout(
 
   const internalQcSection = `<h2>14. Internal quality control</h2>
 <p class="sub">${topicCitation(frameworkCodes, "internalQc")} — control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
+<div class="stat-grid">
+  <div class="stat"><b>${f.iqcControlMaterialCount}</b><span>Control material(s) configured</span></div>
+  <div class="stat"><b>${f.iqcDueNowCount > 0 ? Math.round((f.iqcDoneNowCount / f.iqcDueNowCount) * 100) : 0}%</b><span>Adherence (${f.iqcDoneNowCount} of ${f.iqcDueNowCount} due)</span></div>
+  <div class="stat"><b>${f.iqcRejectedRunCount}</b><span>Run(s) rejected by Westgard rule</span></div>
+  <div class="stat"><b>${f.iqcRejectedRunsWithoutActionCount}</b><span>Rejection(s) without a recorded action</span></div>
+</div>
+${
+  f.iqcControlMaterialCount === 0
+    ? `<p class="empty"><strong>N/A — nothing to evaluate.</strong> No internal quality control material is configured, so no Westgard rule can have fired.</p>`
+    : table(
+        ["Rule", "Rejections"],
+        Object.entries(f.iqcRejectionsByRule)
+          .sort((a, b) => b[1] - a[1])
+          .map(([rule, n]) => [esc(rule), String(n)]),
+        "No internal QC run has been rejected by a Westgard rule.",
+      )
+}
 ${attestationCallout(
   ["iso15189_12"],
   "Archon does not yet have a module for recording internal QC runs (e.g. Levey-Jennings / Westgard rule evaluation). Maintain internal QC records in your existing system and reference them alongside this pack; this is a known gap, not a silently omitted one.",

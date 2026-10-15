@@ -39,7 +39,9 @@ export type NonconformitySource =
   | "PROFICIENCY_TESTING"
   | "MANAGEMENT_REVIEW"
   | "DEVIATION"
-  | "OTHER";
+  | "OTHER"
+  | "IQC_REJECTION"
+  | "EQA_UNACCEPTABLE";
 
 /** Default days-to-close by severity, following common accreditation practice. */
 const DUE_DAYS: Record<NonconformitySeverity, number> = {

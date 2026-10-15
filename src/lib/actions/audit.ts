@@ -65,7 +65,15 @@ export type AuditAction =
   | "UPDATE_REFERENCE_RANGES" | "REORDER_LAB_TESTS"
   // Clinical registration and results
   | "REGISTER_PATIENT" | "UPDATE_PATIENT" | "CREATE_VISIT" | "UPDATE_VISIT"
-  | "REGISTER_SAMPLES" | "ENTER_RESULTS" | "CRITICAL_RESULT";
+  | "REGISTER_SAMPLES" | "ENTER_RESULTS" | "CRITICAL_RESULT"
+  // Internal quality control (ISO 15189 §7.3.7.2)
+  | "CREATE_CONTROL_MATERIAL" | "UPDATE_CONTROL_MATERIAL"
+  | "SET_IQC_LIMITS" | "RECORD_IQC_RUN" | "EXCLUDE_IQC_RUN"
+  // External quality assessment / proficiency testing (§7.3.7.3)
+  | "CREATE_EQA_SCHEME" | "UPDATE_EQA_SCHEME"
+  | "CREATE_EQA_ROUND" | "UPDATE_EQA_ROUND" | "ATTACH_EQA_REPORT"
+  // Management review (§8.9)
+  | "CREATE_MANAGEMENT_REVIEW" | "SIGN_MANAGEMENT_REVIEW" | "UPDATE_MANAGEMENT_REVIEW_ACTION";
 
 export type AuditResourceType =
   | "PROJECT" | "NOTEBOOK" | "ORGANIZATION" | "USER" | "SAMPLE"
@@ -87,7 +95,10 @@ export type AuditResourceType =
   | "INSTRUMENT_CHECK"
   | "LAB_FIELD" | "LAB_ID_TEMPLATE" | "SAMPLE_TYPE" | "TEST_GROUP" | "LAB_TEST"
   | "PATIENT" | "PATIENT_VISIT" | "SAMPLE_RESULT"
-  | "AUDIT_ANCHOR";
+  | "AUDIT_ANCHOR"
+  | "CONTROL_MATERIAL" | "IQC_ANALYTE_LIMIT" | "IQC_RUN"
+  | "EQA_SCHEME" | "EQA_ROUND"
+  | "MANAGEMENT_REVIEW";
 
 /**
  * Maps an audit resource type to the ownership chain used to resolve which
