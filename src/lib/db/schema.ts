@@ -191,6 +191,8 @@ export const organization = pgTable("organization", {
   iqcSopId: text("iqc_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
   /** The controlled document register's procedure for EQA/PT, if linked. */
   eqaSopId: text("eqa_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
+  /** Months between management reviews — ISO 15189 §8.9. Default matches common accreditation practice. */
+  managementReviewIntervalMonths: integer("management_review_interval_months").default(12).notNull(),
 });
 
 export const member = pgTable(
@@ -4832,3 +4834,92 @@ export const eqaResult = pgTable(
 export type EqaScheme = typeof eqaScheme.$inferSelect;
 export type EqaRound = typeof eqaRound.$inferSelect;
 export type EqaResult = typeof eqaResult.$inferSelect;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Management review — ISO 15189 §8.9.
+//
+// A snapshot of Archon's own data is taken at creation and never
+// recomputed: the record is of what the laboratory's situation was on the
+// day of the review, not a live query that would quietly change what a
+// signed set of minutes was actually reviewing. Minutes are finalised with
+// the same content-bound electronic signature every other signed record in
+// this system uses; once signed, they are never edited — an amendment
+// invalidates the signature and needs a fresh one.
+// ──────────────────────────────────────────────────────────────────────────────
+
+export type ManagementReviewAgendaInput = {
+  item: string;
+  checked: boolean;
+  notes?: string;
+};
+
+/** Captured once, at creation, from Archon's own live data. Never recomputed. */
+export type ManagementReviewSnapshot = {
+  nonconformityOpenCount: number;
+  nonconformityOverdueCount: number;
+  iqcRejectedRunCount: number;
+  iqcRejectedRunsWithoutActionCount: number;
+  eqaUnacceptableCount: number;
+  eqaOverdueRoundCount: number;
+  competencyExpiredCount: number;
+  equipmentOverdueCount: number;
+  auditChainValid: boolean;
+  evidencedOverallScore: number;
+  /** Carried from the previous review, if one exists, for the "prior actions closed" check. */
+  previousReviewId?: string;
+};
+
+export const managementReview = pgTable(
+  "management_review",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    reviewDate: timestamp("review_date").notNull(),
+    chairUserId: text("chair_user_id")
+      .notNull()
+      .references(() => user.id),
+    /** Users who attended, plus anyone not in the system, by name. */
+    attendeeUserIds: jsonb("attendee_user_ids").$type<string[]>().default([]).notNull(),
+    attendeeFreeText: text("attendee_free_text"),
+    agendaInputs: jsonb("agenda_inputs").$type<ManagementReviewAgendaInput[]>().default([]).notNull(),
+    decisions: text("decisions"),
+    minutes: text("minutes"),
+    snapshot: jsonb("snapshot").$type<ManagementReviewSnapshot>(),
+
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("managementReview_organizationId_idx").on(table.organizationId)],
+);
+
+export const managementReviewActionStatusEnum = pgEnum("management_review_action_status", [
+  "PLANNED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+export const managementReviewAction = pgTable(
+  "management_review_action",
+  {
+    id: text("id").primaryKey(),
+    reviewId: text("review_id")
+      .notNull()
+      .references(() => managementReview.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id),
+    dueDate: timestamp("due_date").notNull(),
+    status: managementReviewActionStatusEnum("status").default("PLANNED").notNull(),
+    closedAt: timestamp("closed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("managementReviewAction_reviewId_idx").on(table.reviewId)],
+);
+
+export type ManagementReview = typeof managementReview.$inferSelect;
+export type ManagementReviewAction = typeof managementReviewAction.$inferSelect;

@@ -176,6 +176,20 @@
       "when": 1792064556954,
       "tag": "0024_careful_inertia",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1792065077583,
+      "tag": "0025_solid_maverick",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1792077513000,
+      "tag": "0026_freezing_roland_deschain",
+      "breakpoints": true
     }
   ]
 }

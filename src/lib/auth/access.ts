@@ -48,6 +48,7 @@ import {
   patient,
   patientVisit,
   sampleResult,
+  managementReview,
   type MemberPermissionSet,
 } from "@/src/lib/db/schema";
 import { hasPermission } from "@/src/lib/permissions/check";
@@ -575,7 +576,8 @@ export type ResourceKind =
   | "labTest"
   | "patient"
   | "patientVisit"
-  | "sampleResult";
+  | "sampleResult"
+  | "managementReview";
 
 /**
  * Where a resource sits: which laboratory owns it, and which research it is
@@ -735,6 +737,14 @@ export async function resolveResourceScope(
         .select({ orgId: equipment.organizationId })
         .from(equipment)
         .where(eq(equipment.id, id))
+        .limit(1);
+      return labWide(r);
+    }
+    case "managementReview": {
+      const [r] = await db
+        .select({ orgId: managementReview.organizationId })
+        .from(managementReview)
+        .where(eq(managementReview.id, id))
         .limit(1);
       return labWide(r);
     }

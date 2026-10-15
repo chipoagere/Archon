@@ -1,0 +1,1 @@
+ALTER TABLE "organization" ADD COLUMN "management_review_interval_months" integer DEFAULT 12 NOT NULL;

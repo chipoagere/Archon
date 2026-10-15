@@ -1377,10 +1377,20 @@ ${attestationCallout(
 )}`;
 
   const managementReviewSection = `<h2>15. Management review</h2>
-<p class="sub">Periodic review by leadership of the quality system's performance — quality indicators, audit findings, nonconformities, and opportunities for improvement — distinct from any one of those records taken alone.</p>
+<p class="sub">${
+    frameworkCodes.includes("ISO-15189")
+      ? `<span class="clause-tag">ISO 15189:2022 §8.9</span>`
+      : `<span class="badge neutral">Theme summary</span> — not a numbered clause of the framework(s) covered by this pack.`
+  } — periodic review by leadership of the quality system's performance — quality indicators, audit findings, nonconformities, and opportunities for improvement — distinct from any one of those records taken alone.</p>
+<div class="stat-grid">
+  <div class="stat"><b>${f.managementReviewCount}</b><span>Review(s) recorded</span></div>
+  <div class="stat"><b>${f.latestManagementReviewSigned ? "Yes" : "No"}</b><span>Most recent review signed</span></div>
+  <div class="stat"><b>${f.latestManagementReviewOverdue === null ? "—" : f.latestManagementReviewOverdue ? "Yes" : "No"}</b><span>Next review overdue</span></div>
+  <div class="stat"><b>${f.latestManagementReviewOverdueActionCount}</b><span>Overdue action(s) from the most recent review</span></div>
+</div>
 ${attestationCallout(
   ["iso9001_8", "ichq10_6"],
-  "No management review requirement is tracked under the framework(s) in this pack. Where ISO 15189 is adopted, its management review clause (§8.9) has no corresponding tracked requirement in Archon yet — record minuted management reviews outside the system and reference them alongside this pack.",
+  "No ISO 9001 or ICH Q10 management-review requirement is tracked under the framework(s) in this pack — the figures above are this organisation's actual management review record regardless.",
 )}`;
 
   // Shares `calloutSeen` (declared above, already populated by

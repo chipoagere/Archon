@@ -129,6 +129,7 @@ const RESOURCE_KIND: Partial<Record<AuditResourceType, ResourceKind>> = {
   PATIENT: "patient",
   PATIENT_VISIT: "patientVisit",
   SAMPLE_RESULT: "sampleResult",
+  MANAGEMENT_REVIEW: "managementReview",
 };
 
 interface LogEventParams {

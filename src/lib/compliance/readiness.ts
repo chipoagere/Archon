@@ -19,7 +19,7 @@
  * for a human to attest, and the attestation is itself recorded and signed.
  */
 
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import {
   apiWebhook,
@@ -55,6 +55,8 @@ import {
   eqaScheme,
   eqaRound,
   eqaResult,
+  managementReview,
+  managementReviewAction,
   type StageDefinition,
 } from "@/src/lib/db/schema";
 import { getCheckAdherence, FREQUENCY_WINDOW_DAYS, type CheckFrequency } from "@/src/lib/db/queries/instrument-checks";
@@ -352,6 +354,15 @@ export interface LabFacts {
   eqaUnacceptableCount: number;
   eqaUnacceptableWithoutActionCount: number;
   eqaSopLinked: boolean;
+
+  /** Management review — ISO 15189 §8.9. */
+  managementReviewCount: number;
+  /** Null when no review has ever been held. */
+  latestManagementReviewOverdue: boolean | null;
+  latestManagementReviewSigned: boolean;
+  latestManagementReviewOverdueActionCount: number;
+  /** True when there is no previous review (nothing to have left open), or its actions are all closed. */
+  previousManagementReviewActionsClosed: boolean;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -669,6 +680,95 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
 
     ...(await collectIqcFacts(organizationId)),
     ...(await collectEqaFacts(organizationId)),
+    ...(await collectManagementReviewFacts(organizationId)),
+  };
+}
+
+async function collectManagementReviewFacts(organizationId: string): Promise<
+  Pick<
+    LabFacts,
+    | "managementReviewCount"
+    | "latestManagementReviewOverdue"
+    | "latestManagementReviewSigned"
+    | "latestManagementReviewOverdueActionCount"
+    | "previousManagementReviewActionsClosed"
+  >
+> {
+  const [orgRow, countRow, latest] = await Promise.all([
+    db
+      .select({ intervalMonths: organization.managementReviewIntervalMonths })
+      .from(organization)
+      .where(eq(organization.id, organizationId))
+      .limit(1),
+    db.select({ total: count() }).from(managementReview).where(eq(managementReview.organizationId, organizationId)),
+    db
+      .select()
+      .from(managementReview)
+      .where(eq(managementReview.organizationId, organizationId))
+      .orderBy(desc(managementReview.reviewDate))
+      .limit(2),
+  ]);
+
+  if (!latest.length) {
+    return {
+      managementReviewCount: 0,
+      latestManagementReviewOverdue: null,
+      latestManagementReviewSigned: false,
+      latestManagementReviewOverdueActionCount: 0,
+      previousManagementReviewActionsClosed: true,
+    };
+  }
+
+  const [mostRecent, previous] = latest;
+  const intervalMonths = orgRow[0]?.intervalMonths ?? 12;
+  const dueBy = new Date(mostRecent.reviewDate);
+  dueBy.setMonth(dueBy.getMonth() + intervalMonths);
+
+  const [signatureRows, overdueActionRows] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(electronicSignature)
+      .where(
+        and(
+          eq(electronicSignature.organizationId, organizationId),
+          eq(electronicSignature.resourceType, "MANAGEMENT_REVIEW"),
+          eq(electronicSignature.resourceId, mostRecent.id),
+          sql`${electronicSignature.invalidatedAt} IS NULL`,
+        ),
+      ),
+
+    db
+      .select({ total: count() })
+      .from(managementReviewAction)
+      .where(
+        and(
+          eq(managementReviewAction.reviewId, mostRecent.id),
+          sql`${managementReviewAction.status} NOT IN ('COMPLETED', 'CANCELLED')`,
+          sql`${managementReviewAction.dueDate} < NOW()`,
+        ),
+      ),
+  ]);
+
+  let previousActionsClosed = true;
+  if (previous) {
+    const [openFromPrevious] = await db
+      .select({ total: count() })
+      .from(managementReviewAction)
+      .where(
+        and(
+          eq(managementReviewAction.reviewId, previous.id),
+          sql`${managementReviewAction.status} NOT IN ('COMPLETED', 'CANCELLED')`,
+        ),
+      );
+    previousActionsClosed = (openFromPrevious?.total ?? 0) === 0;
+  }
+
+  return {
+    managementReviewCount: countRow[0]?.total ?? 0,
+    latestManagementReviewOverdue: dueBy < new Date(),
+    latestManagementReviewSigned: (signatureRows[0]?.total ?? 0) > 0,
+    latestManagementReviewOverdueActionCount: overdueActionRows[0]?.total ?? 0,
+    previousManagementReviewActionsClosed: previousActionsClosed,
   };
 }
 
@@ -1298,6 +1398,51 @@ const probeExternalQualityAssessment: Probe = (f) => {
   );
 };
 
+/**
+ * Management review — ISO 15189 §8.9 (and the equivalent ISO 9001 §9.3 /
+ * ICH Q10 clause, which share this probe since both ask the same
+ * organisational question). No review held is a real gap. A review held
+ * but unsigned, overdue for the next one, or carrying an overdue action is
+ * PARTIAL. A current, signed review with every action owned and dated
+ * caps at "Supported by system controls" until the previous review's own
+ * actions are also closed or tracked — only then SATISFIED.
+ */
+const probeManagementReview: Probe = (f) => {
+  if (f.managementReviewCount === 0) {
+    return gap(
+      "No management review has been recorded.",
+      "Convene a management review covering the standard agenda inputs under Quality → Management Review.",
+      "/quality/management-review",
+    );
+  }
+
+  const issues: string[] = [];
+  if (!f.latestManagementReviewSigned) issues.push("the most recent review's minutes are not yet signed");
+  if (f.latestManagementReviewOverdue) issues.push("the next review is overdue");
+  if (f.latestManagementReviewOverdueActionCount > 0) {
+    issues.push(`${f.latestManagementReviewOverdueActionCount} action(s) from the most recent review are overdue`);
+  }
+
+  if (issues.length > 0) {
+    return partial(
+      `${f.managementReviewCount} management review(s) recorded. ${issues.join("; ")}.`,
+      "Sign the minutes, hold the next review within the configured interval, and close or reschedule overdue actions.",
+      "/quality/management-review",
+    );
+  }
+
+  const evidence = `${f.managementReviewCount} management review(s) recorded. The most recent review is current, its minutes are signed, and no action from it is overdue.`;
+
+  if (!f.previousManagementReviewActionsClosed) {
+    return {
+      ...satisfied(`${evidence} However, the previous review's own actions are not all closed or tracked.`),
+      badgeLabel: "Supported by system controls",
+    };
+  }
+
+  return satisfied(`${evidence} The previous review's actions are closed or tracked.`);
+};
+
 const probeAccessControl: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members enrolled.", "Invite staff and assign roles.", "/settings/members");
   if (f.adminCount === 0) {
@@ -1686,7 +1831,7 @@ const MANUAL_PROBES: Record<string, { evidence: string; remediation: string }> =
   ichq10_2: { evidence: "Risk management is a documented process.", remediation: "Perform and record quality risk assessments for your processes." },
   ichq10_3: { evidence: "Knowledge management is organisational.", remediation: "Document how process and product knowledge is captured and transferred." },
   ichq10_5: { evidence: "Change control is a documented process.", remediation: "Document your change management procedure and record changes against it." },
-  ichq10_6: { evidence: "Management review is a scheduled organisational activity.", remediation: "Hold and minute periodic management reviews covering quality metrics." },
+  // ichq10_6 moved to PROBES — see probeManagementReview.
   gcp_1: { evidence: "Clinical protocols are authored per trial.", remediation: "Hold the approved protocol and all amendments under version control." },
   gcp_2: { evidence: "Ethics approval is obtained externally.", remediation: "Record IRB/IEC approval, approval dates and continuing review." },
   gcp_3: { evidence: "Informed consent is obtained from participants.", remediation: "Record the consent process and retain signed consent forms." },
@@ -1700,7 +1845,7 @@ const MANUAL_PROBES: Record<string, { evidence: string; remediation: string }> =
   iso9001_1: { evidence: "Organisational context and interested parties are determined by management.", remediation: "Document the internal and external issues, and the interested parties, relevant to your quality management system." },
   iso9001_2: { evidence: "Leadership commitment is an organisational responsibility.", remediation: "Document top management's commitment, the quality policy, and how QMS responsibilities are assigned." },
   iso9001_7: { evidence: "The internal audit programme is an organisational function.", remediation: "Plan and conduct internal audits against the QMS and retain the audit records." },
-  iso9001_8: { evidence: "Management review is a scheduled organisational activity.", remediation: "Hold and minute periodic management reviews covering QMS performance and improvement opportunities." },
+  // iso9001_8 moved to PROBES — see probeManagementReview.
 
   // ISO 15189
   iso15189_6: { evidence: "Quality indicators and the internal audit programme are organisational functions.", remediation: "Define quality indicators, monitor them, and conduct internal audits at planned intervals." },
@@ -1798,6 +1943,7 @@ const PROBES: Record<string, Probe> = {
 
   // ICH Q10
   ichq10_4: probeCapa,
+  ichq10_6: probeManagementReview,
 
   // GCP
   gcp_5: probeRawData,
@@ -1815,6 +1961,7 @@ const PROBES: Record<string, Probe> = {
   iso9001_4: probeTraining,
   iso9001_5: probeStudyPlans,
   iso9001_6: probeCapa,
+  iso9001_8: probeManagementReview,
 
   // ISO 15189
   iso15189_1: probeTraining,
