@@ -17,6 +17,7 @@ import {
   IconServer,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -92,6 +93,7 @@ function scoreVerdict(score: number): string {
 
 export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGenerate }: Props) {
   const [generating, setGenerating] = React.useState<string | null>(null);
+  const [emailChainHead, setEmailChainHead] = React.useState(false);
 
   const chainValid = readiness.facts.auditChainValid;
 
@@ -103,11 +105,19 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
   const handleGenerate = async (frameworkCode: string, frameworkName: string) => {
     setGenerating(frameworkCode);
     try {
-      const result = await generateEvidencePackAction({ orgSlug, frameworkCode });
+      const result = await generateEvidencePackAction({ orgSlug, frameworkCode, emailChainHead });
 
       if ("error" in result) {
         toast.error(result.error);
         return;
+      }
+
+      if (emailChainHead) {
+        if (result.chainHeadEmailed) {
+          toast.success("Chain anchor emailed to the laboratory contact");
+        } else if (result.chainHeadEmailError) {
+          toast.warning(result.chainHeadEmailError);
+        }
       }
 
       const blob = new Blob([result.html], { type: "text/html;charset=utf-8" });
@@ -144,19 +154,28 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
           </p>
         </div>
         {canGenerate && (
-          <Button
-            onClick={() => handleGenerate("ALL", "Combined")}
-            disabled={generating !== null}
-            size="lg"
-            className="gap-2"
-          >
-            {generating === "ALL" ? (
-              <IconLoader2 className="size-4 animate-spin" />
-            ) : (
-              <IconDownload className="size-4" />
-            )}
-            Generate assessor evidence pack
-          </Button>
+          <div className="flex flex-col items-end gap-2">
+            <Button
+              onClick={() => handleGenerate("ALL", "Combined")}
+              disabled={generating !== null}
+              size="lg"
+              className="gap-2"
+            >
+              {generating === "ALL" ? (
+                <IconLoader2 className="size-4 animate-spin" />
+              ) : (
+                <IconDownload className="size-4" />
+              )}
+              Generate assessor evidence pack
+            </Button>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+              <Checkbox
+                checked={emailChainHead}
+                onCheckedChange={(checked) => setEmailChainHead(checked === true)}
+              />
+              Also email the signed chain anchor to the laboratory contact
+            </label>
+          </div>
         )}
       </div>
 
@@ -202,8 +221,10 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Overall readiness</CardTitle>
             <CardDescription>
-              Mean across {readiness.frameworks.length} framework{readiness.frameworks.length === 1 ? "" : "s"} —
-              an item still awaiting attestation counts as not yet evidenced, same as on an exported pack
+              The lowest of {readiness.frameworks.length} framework{readiness.frameworks.length === 1 ? "" : "s"}
+              {readiness.lowestFramework ? ` — currently ${readiness.lowestFramework.name}` : ""} — never a mean,
+              so one weak framework is never hidden behind a stronger one. An item still awaiting attestation
+              counts as not yet evidenced, same as on an exported pack.
             </CardDescription>
           </CardHeader>
           <CardContent>

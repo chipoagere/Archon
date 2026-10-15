@@ -595,7 +595,13 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_2",
         section: "Equipment",
-        clause: "§6.4.5",
+        // TODO: §6.4 covers equipment generally (acceptance, use instructions,
+        // maintenance, records); §6.5 is specifically calibration and
+        // metrological traceability. This citation names both because the
+        // requirement's own description bundles "calibrated and verified" with
+        // "maintenance records" — verify the exact sub-clause split against a
+        // licensed copy of ISO 15189:2022 before relying on it in an audit.
+        clause: "§6.4, §6.5",
         title: "Equipment Management",
         description:
           "Equipment used for examinations shall be calibrated and verified as fit for purpose before use and at appropriate intervals thereafter, with calibration and maintenance records retained.",
@@ -603,7 +609,10 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
       {
         key: "iso15189_3",
         section: "Traceability",
-        clause: "§6.4.4",
+        // Corrected from §6.4.4 — metrological traceability and calibration
+        // are §6.5, not a sub-clause of §6.4. See the TODO on iso15189_2 above:
+        // still worth checking against the licensed standard directly.
+        clause: "§6.5",
         title: "Metrological Traceability of Results",
         description:
           "Results reported in patient-relevant units shall be traceable to SI units or a stated reference material or reference procedure, through an unbroken chain of comparisons.",

@@ -33,6 +33,7 @@ import {
   organization,
   project,
   sample,
+  sampleResult,
   sampleStage,
   sop,
   user as userTable,
@@ -40,7 +41,12 @@ import {
 import { verifyAuditChain, type ChainVerification } from "@/src/lib/audit/chain";
 import { anchorChainHead, formatFingerprint, type ChainAnchorResult } from "@/src/lib/audit/anchor";
 import { getCheckAdherence } from "@/src/lib/db/queries/instrument-checks";
-import { assessReadiness, type FrameworkReadiness, type OrgReadiness } from "./readiness";
+import {
+  assessReadiness,
+  noExternalTransmissionCheck,
+  type FrameworkReadiness,
+  type OrgReadiness,
+} from "./readiness";
 
 export interface EvidencePackOptions {
   organizationId: string;
@@ -149,19 +155,35 @@ function table(headers: string[], rows: string[][], emptyMessage: string): strin
 // naming a standard that is not part of this pack.
 // ──────────────────────────────────────────────────────────────────────────────
 
-type CitationTopic = "personnel" | "equipment" | "dailyChecks" | "capa" | "signatures" | "receipt";
+type CitationTopic =
+  | "personnel"
+  | "equipment"
+  | "dailyChecks"
+  | "capa"
+  | "signatures"
+  | "receipt"
+  | "resultRelease"
+  | "criticalResults"
+  | "amendments"
+  | "internalQc"
+  | "externalQc"
+  | "dataIntegrity";
 
+// TODO: every §6.4.x citation below (equipment generally, as distinct from
+// §6.5's calibration/traceability) is reconstructed from the standard's known
+// structure, not read off a licensed copy of ISO 15189:2022. Verify the exact
+// sub-clause split before an assessor is handed a pack that cites it.
 const TOPIC_CLAUSES: Record<CitationTopic, Partial<Record<string, string>>> = {
   personnel: {
     "ISO-15189": "ISO 15189:2022 §6.2.2",
     "ISO-17025": "ISO/IEC 17025:2017 §6.2",
   },
   equipment: {
-    "ISO-15189": "ISO 15189:2022 §6.4, §6.4.5",
+    "ISO-15189": "ISO 15189:2022 §6.4, §6.5",
     "ISO-17025": "ISO/IEC 17025:2017 §6.4",
   },
   dailyChecks: {
-    "ISO-15189": "ISO 15189:2022 §6.4.4",
+    "ISO-15189": "ISO 15189:2022 §6.5",
     "ISO-17025": "ISO/IEC 17025:2017 §6.4.10",
   },
   capa: {
@@ -173,8 +195,26 @@ const TOPIC_CLAUSES: Record<CitationTopic, Partial<Record<string, string>>> = {
     "ISO-15189": "ISO 15189:2022 §7.4",
   },
   receipt: {
-    "ISO-15189": "ISO 15189:2022 §7.2",
+    "ISO-15189": "ISO 15189:2022 §7.2.6",
     "ISO-17025": "ISO/IEC 17025:2017 §7.4",
+  },
+  resultRelease: {
+    "ISO-15189": "ISO 15189:2022 §7.4.1.2",
+  },
+  criticalResults: {
+    "ISO-15189": "ISO 15189:2022 §7.4.1.3",
+  },
+  amendments: {
+    "ISO-15189": "ISO 15189:2022 §7.4.1.8",
+  },
+  internalQc: {
+    "ISO-15189": "ISO 15189:2022 §7.3.7.2",
+  },
+  externalQc: {
+    "ISO-15189": "ISO 15189:2022 §7.3.7.3",
+  },
+  dataIntegrity: {
+    "ISO-15189": "ISO 15189:2022 §7.6, §8.4",
   },
 };
 
@@ -267,7 +307,13 @@ tbody tr:last-child td { border-bottom: none; }
 @media print {
   .page { max-width: none; padding: 0 12mm; }
   h2 { break-after: avoid; }
-  .req, .integrity, table { break-inside: avoid; }
+  /* Deliberately NOT "table { break-inside: avoid }": forcing a table that
+     is taller than one page to move in its entirety onto the next page
+     leaves most of the preceding page blank. Rows are kept intact instead,
+     so a long table (calibration history, audit extract) flows across pages
+     the way text does. */
+  .req, .integrity { break-inside: avoid; }
+  tr { break-inside: avoid; }
   a { text-decoration: none; color: inherit; }
 }
 `;
@@ -293,12 +339,12 @@ function renderRequirement(
   const evidenceText =
     priorUses === 0
       ? req.evidence
-      : `Assessed here against ${frameworkName} ${req.clause ?? req.section} (${req.key}). ${req.evidence}`;
+      : `Assessed here against ${frameworkName} ${req.clause ?? req.section}. ${req.evidence}`;
 
   return `<div class="req">
   <div class="req-head">
     <div>
-      <div class="req-section">${clauseTag(req.clause)} ${esc(req.section)} · ${esc(req.key)}</div>
+      <div class="req-section">${clauseTag(req.clause)} ${esc(req.section)}</div>
       <div class="req-title">${esc(req.title)}</div>
     </div>
     ${stateBadge(req)}
@@ -374,9 +420,13 @@ function renderAnchorBox(anchor: ChainAnchorResult | null): string {
   <h4>External anchor</h4>
   <p class="sub" style="margin-bottom:8px">
     The chain head above is signed with this laboratory's own anchor key, generated and held by this
-    deployment. Keep the public key fingerprint below somewhere this system cannot reach — your quality
-    file, a printed record, or lodged with your accreditation body — so that this attestation can be
-    verified independently of Archon's database even if that database were later compromised.
+    deployment. The chain head and the signature below are, together, the actual evidence that this trail
+    was not altered after this pack was produced — so the thing to keep outside this system is <strong>this
+    pack itself</strong> (a copy of this document, as downloaded, including the chain head and signature
+    on this page), not a single field copied out of it. Store that copy somewhere this deployment's
+    database cannot reach it — your quality file, a printed record, an auditor's own storage, or lodged
+    with your accreditation body — so that this attestation can be verified independently even if this
+    database were later compromised.
   </p>
   <p class="hash" style="margin-bottom:4px"><strong>Anchored:</strong> ${esc(fmtDateTime(anchor.anchoredAt))}</p>
   <p class="hash" style="margin-bottom:4px"><strong>Public key fingerprint:</strong> ${esc(fingerprint)}</p>
@@ -421,6 +471,7 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
     auditTotals,
     sampleRejections,
     sampleReceiptTotals,
+    criticalResults,
   ] = await Promise.all([
       assessReadiness(organizationId),
       verifyAuditChain(organizationId),
@@ -577,6 +628,11 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
             eq(auditLog.organizationId, organizationId),
             gte(auditLog.timestamp, periodStart),
             lte(auditLog.timestamp, periodEnd),
+            // Record-changing events only — a VIEW generates no durable
+            // change for an assessor to inspect, and at real usage volumes
+            // VIEW rows otherwise crowd every mutation out of the 100-row
+            // extract. Views are summarised as a count below instead.
+            sql`${auditLog.action} <> 'VIEW'`,
           ),
         )
         .orderBy(desc(auditLog.timestamp))
@@ -642,6 +698,35 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
             lte(sample.createdAt, periodEnd),
           ),
         ),
+
+      // Critical results — ISO 15189 §7.4.1.3. Archon flags a value as
+      // CRITICAL_LOW/CRITICAL_HIGH against the range applied at entry, but
+      // has no separate module for recording that a clinician was actually
+      // telephoned; the table below is the honest record of what the system
+      // can attest (the flag and when the value was entered), not proof of
+      // notification.
+      db
+        .select({
+          externalId: sample.externalId,
+          testName: sampleResult.testName,
+          flag: sampleResult.flag,
+          valueNumeric: sampleResult.valueNumeric,
+          valueText: sampleResult.valueText,
+          unit: sampleResult.unit,
+          enteredAt: sampleResult.enteredAt,
+        })
+        .from(sampleResult)
+        .innerJoin(sample, eq(sampleResult.sampleId, sample.id))
+        .where(
+          and(
+            eq(sampleResult.organizationId, organizationId),
+            inArray(sampleResult.flag, ["CRITICAL_LOW", "CRITICAL_HIGH"]),
+            gte(sampleResult.enteredAt, periodStart),
+            lte(sampleResult.enteredAt, periodEnd),
+          ),
+        )
+        .orderBy(desc(sampleResult.enteredAt))
+        .limit(200),
     ]);
 
   // Which lab id a SAMPLE_REPORT signature's resourceId refers to — fetched
@@ -687,26 +772,26 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
       ? readiness.frameworks
       : readiness.frameworks.filter((f) => f.code === frameworkCode);
 
+  const frameworkCodes = frameworks.map((fw) => fw.code);
   const frameworkName = frameworkCode === "ALL" ? "All frameworks" : (frameworks[0]?.name ?? frameworkCode);
 
-  // A pack scoped to every adopted framework shows exactly the dashboard's
-  // own `evidencedOverallScore` — same requirements, same formula, computed
-  // once in `assessReadiness`, so the two can never disagree. A pack scoped
-  // to a single framework reads that framework's own `evidencedScore`
-  // instead, under the same ISO 15189 ceiling (see the comment below) — the
-  // guard applies whenever the organisation has adopted ISO 15189 at all, not
-  // only when this particular pack is scoped to it.
-  let readinessScore: number;
-  if (frameworkCode === "ALL") {
-    readinessScore = readiness.evidencedOverallScore;
-  } else {
-    const packScore =
-      frameworks.length > 0
-        ? Math.round(frameworks.reduce((s, f) => s + f.evidencedScore, 0) / frameworks.length)
-        : 0;
-    const iso15189 = readiness.frameworks.find((fw) => fw.code === "ISO-15189");
-    readinessScore = iso15189 !== undefined ? Math.min(packScore, iso15189.evidencedScore) : packScore;
+  // The headline is the weakest of the frameworks this pack actually covers —
+  // never a mean, and never a number any single included framework exceeds.
+  // Averaging would let a laboratory that is strong on one adopted standard
+  // and weak on another present a blended figure that overstates the weak
+  // one, which is precisely what an assessor reading "the" readiness number
+  // should not be shown. For an "ALL frameworks" pack this is exactly
+  // `readiness.lowestFramework` — the same figure, the same label, that the
+  // live dashboard shows, computed once in `assessReadiness` so the two can
+  // never disagree. A pack scoped to one framework is trivially its own
+  // lowest, which is also its only, framework.
+  let lowestInPack: { code: string; name: string; score: number } | null = null;
+  for (const fw of frameworks) {
+    if (lowestInPack === null || fw.evidencedScore < lowestInPack.score) {
+      lowestInPack = { code: fw.code, name: fw.name, score: fw.evidencedScore };
+    }
   }
+  const readinessScore = lowestInPack?.score ?? 0;
 
   const title = `${frameworkName} — Evidence Pack`;
   const generatedAt = new Date();
@@ -715,6 +800,7 @@ export async function generateEvidencePack(opts: EvidencePackOptions): Promise<G
   // ── Sections ────────────────────────────────────────────────────────────────
 
   const integritySection = `<h2>1. Record integrity statement</h2>
+<p class="sub">${topicCitation(frameworkCodes, "dataIntegrity")} — control of data and information management, and control of records.</p>
 <div class="integrity ${chain.valid ? "valid" : "invalid"}">
   <h3>${chain.valid ? "The audit trail is intact." : "The audit trail integrity check FAILED."}</h3>
   <p>${
@@ -752,6 +838,12 @@ ${
 </p>
 ${renderAnchorBox(anchor)}`;
 
+  // Computed once, from the facts already collected, and read by name below —
+  // see `noExternalTransmissionCheck`'s doc comment for exactly what it
+  // checks. The claim is only ever printed as a positive statement when this
+  // passes; when it does not, the row names what is actually transmitting.
+  const noExitTransmission = noExternalTransmissionCheck(f);
+
   const overviewSection = `<h2>2. Scope and system overview</h2>
 <div class="stat-grid">
   <div class="stat"><b>${f.memberCount}</b><span>Authorised users</span></div>
@@ -775,13 +867,16 @@ ${table(
     ["Role-based access control", `<span class="badge ok">Enforced (${f.adminCount} administrator(s))</span>`],
     ["Tenant isolation on every query", `<span class="badge ok">Enforced</span>`],
     ["Field-level encryption at rest (AES-256-GCM)", f.encryptionEnabled ? `<span class="badge ok">Enabled</span>` : `<span class="badge warn">Not enabled</span>`],
-    ["Data sovereignty — no external data transmission", f.aiSovereign ? `<span class="badge ok">Enforced</span>` : `<span class="badge warn">AI assistant is in cloud mode</span>`],
+    [
+      "No patient data leaves this deployment",
+      noExitTransmission.passes
+        ? `<span class="badge ok">Verified — AI assistant local/off, no active webhook, no outbound connector</span>`
+        : `<span class="badge bad">NOT CURRENT — ${esc(noExitTransmission.reasons.join("; "))}</span>`,
+    ],
     ["Electronic signatures with content binding", f.signatureCount > 0 ? `<span class="badge ok">In use (${f.signatureCount})</span>` : `<span class="badge neutral">Available, not yet used</span>`],
   ],
   "",
 )}`;
-
-  const frameworkCodes = frameworks.map((fw) => fw.code);
 
   const personnelSection = `<h2>3. Personnel competency register</h2>
 <p class="sub">${topicCitation(frameworkCodes, "personnel")} — the laboratory must demonstrate that personnel performing an activity are authorised and competent to do so.</p>
@@ -917,12 +1012,19 @@ ${table(
   "No electronic signatures have been captured.",
 )}`;
 
+  const auditViewCount = Math.max(
+    0,
+    (auditTotals[0]?.total ?? 0) - (auditTotals[0]?.mutations ?? 0),
+  );
   const auditSection = `<h2>8. Audit trail extract</h2>
+<p class="sub">${topicCitation(frameworkCodes, "dataIntegrity")} — control of data and information management, and control of records.</p>
 <p class="sub">
-  Most recent 100 entries within the reporting period. The complete trail
-  (${(auditTotals[0]?.total ?? 0).toLocaleString()} entries in period,
-  ${(auditTotals[0]?.mutations ?? 0).toLocaleString()} of which changed a record)
-  is exportable in full as CSV including every hash.
+  Every record-changing event in the reporting period, most recent first
+  (${(auditTotals[0]?.mutations ?? 0).toLocaleString()} total; up to 100 shown below). A view of a record
+  changes nothing and is not itself evidence of record integrity, so views are summarised as a count rather
+  than listed individually: <strong>${auditViewCount.toLocaleString()}</strong> view event(s) occurred in the
+  same period. The complete trail, mutations and views alike, is exportable in full as CSV including every
+  hash.
 </p>
 ${table(
   ["#", "Timestamp", "User", "Action", "Record type", "Entry hash"],
@@ -934,7 +1036,7 @@ ${table(
     esc(a.resourceType),
     `<span class="hash">${esc(a.entryHash?.slice(0, 16) ?? "—")}…</span>`,
   ]),
-  "No audit entries fall within the reporting period.",
+  "No record-changing event fell within the reporting period.",
 )}`;
 
   // ── Sample receipt and rejection ────────────────────────────────────────────
@@ -957,7 +1059,7 @@ ${table(
 
   // ── Result authorisation ────────────────────────────────────────────────────
   const authorisationSection = `<h2>10. Result authorisation</h2>
-<p class="sub">Who released each set of results for reporting, distinct from who performed the testing — the same separation of duties the signature register as a whole records, shown here filtered to release decisions specifically.</p>
+<p class="sub">${topicCitation(frameworkCodes, "resultRelease")} — who released each set of results for reporting, distinct from who performed the testing — the same separation of duties the signature register as a whole records, shown here filtered to release decisions specifically.</p>
 ${table(
   ["Authorised", "Authorised by", "Role", "Record", "Statement", "Content digest"],
   resultAuthorisations.map((s) => [
@@ -973,9 +1075,24 @@ ${table(
   "No result has been authorised for release in this laboratory's records yet — see the electronic signature register in section 7 for every signature captured regardless of meaning.",
 )}`;
 
+  // ── Critical results ────────────────────────────────────────────────────────
+  const criticalResultsSection = `<h2>11. Critical results</h2>
+<p class="sub">${topicCitation(frameworkCodes, "criticalResults")} — values flagged against a critical range at entry. This is the system's flag record, not proof that a clinician was notified by telephone; notification itself is a laboratory procedure to be evidenced outside Archon.</p>
+${table(
+  ["Lab ID", "Test", "Flag", "Value", "Entered"],
+  criticalResults.map((r) => [
+    `<span class="hash">${esc(r.externalId)}</span>`,
+    esc(r.testName),
+    `<span class="badge bad">${esc(r.flag.replace(/_/g, " ").toLowerCase())}</span>`,
+    esc(r.valueNumeric != null ? `${r.valueNumeric}${r.unit ? ` ${r.unit}` : ""}` : (r.valueText ?? "—")),
+    esc(fmtDateTime(r.enteredAt)),
+  ]),
+  "No result fell within a critical range in the reporting period.",
+)}`;
+
   // ── Report amendments ───────────────────────────────────────────────────────
-  const amendmentSection = `<h2>11. Report amendments</h2>
-<p class="sub">A signature is never edited or deleted — amending a released result invalidates the existing signature with a recorded reason and requires a fresh one. This register is that trail: every invalidation, why, by whom, and when.</p>
+  const amendmentSection = `<h2>12. Report amendments</h2>
+<p class="sub">${topicCitation(frameworkCodes, "amendments")} — a signature is never edited or deleted — amending a released result invalidates the existing signature with a recorded reason and requires a fresh one. This register is that trail: every invalidation, why, by whom, and when.</p>
 ${table(
   ["Record", "Originally signed", "Original signatory", "Invalidated", "Invalidated by", "Reason"],
   reportAmendments.map((s) => [
@@ -1011,7 +1128,7 @@ ${table(
         (r) => `<div class="req">
   <div class="req-head">
     <div>
-      <div class="req-section">${clauseTag(r.clause)} ${esc(r.section)} · ${esc(r.key)}</div>
+      <div class="req-section">${clauseTag(r.clause)} ${esc(r.section)}</div>
       <div class="req-title">${esc(r.title)}</div>
     </div>
     ${stateBadge(r)}
@@ -1024,18 +1141,18 @@ ${table(
       .join("\n");
   }
 
-  const eqaSection = `<h2>12. External quality assessment / proficiency testing</h2>
-<p class="sub">Participation and performance in an external PT or EQA scheme — a second laboratory's measurement of the same material is what an internal record cannot provide on its own.</p>
+  const eqaSection = `<h2>13. External quality assessment / proficiency testing</h2>
+<p class="sub">${topicCitation(frameworkCodes, "externalQc")} — participation and performance in an external PT or EQA scheme — a second laboratory's measurement of the same material is what an internal record cannot provide on its own.</p>
 ${attestationCallout(
   ["clia_2"],
   "Archon does not yet record EQA/proficiency testing enrolment or performance directly. Maintain PT scheme enrolment, sample results and performance reports outside the system (or as attached SOP/CAPA records) and reference them alongside this pack.",
 )}`;
 
-  const internalQcSection = `<h2>13. Internal quality control</h2>
-<p class="sub">Control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
+  const internalQcSection = `<h2>14. Internal quality control</h2>
+<p class="sub">${topicCitation(frameworkCodes, "internalQc")} — control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
 <p class="empty">Archon does not yet have a module for recording internal QC runs (e.g. Levey-Jennings / Westgard rule evaluation). Maintain internal QC records in your existing system and reference them alongside this pack; this is a known gap, not a silently omitted one.</p>`;
 
-  const managementReviewSection = `<h2>14. Management review</h2>
+  const managementReviewSection = `<h2>15. Management review</h2>
 <p class="sub">Periodic review by leadership of the quality system's performance — quality indicators, audit findings, nonconformities, and opportunities for improvement — distinct from any one of those records taken alone.</p>
 ${attestationCallout(
   ["iso9001_8", "ichq10_6"],
@@ -1044,7 +1161,7 @@ ${attestationCallout(
 
   const clauseSeen = new Map<string, number>();
   const clauseSections = frameworks
-    .map((fw, i) => renderFramework(fw, clauseSeen).replace("<h2>", `<h2>${15 + i}. `))
+    .map((fw, i) => renderFramework(fw, clauseSeen).replace("<h2>", `<h2>${16 + i}. `))
     .join("\n");
 
   // ── Assembly ────────────────────────────────────────────────────────────────
@@ -1057,11 +1174,31 @@ ${attestationCallout(
     <div class="score-row">
       <div class="score">${readinessScore}%</div>
       <div class="score-label">
-        readiness against ${esc(frameworkName)}<br>
-        <span class="sub">Derived from live system data, not a self-assessment questionnaire.</span>
+        ${
+          frameworks.length > 1
+            ? `headline readiness — the <strong>lowest</strong> of the ${frameworks.length} frameworks below, ${esc(lowestInPack?.name ?? frameworkName)}<br>`
+            : `readiness against ${esc(frameworkName)}<br>`
+        }
+        <span class="sub">Derived from live system data, not a self-assessment questionnaire. A blend or
+        average is never shown: one weak framework is never hidden behind a stronger one.</span>
       </div>
     </div>
     <div class="meter"><i style="width:${readinessScore}%"></i></div>
+
+    ${
+      frameworks.length > 1
+        ? `<dl class="cover-grid" style="margin-top:14px">
+      ${frameworks
+        .map(
+          (fw) =>
+            `<dt>${esc(fw.name)}</dt><dd>${fw.evidencedScore}%${
+              fw.code === lowestInPack?.code ? ` <span class="badge bad">lowest — headline</span>` : ""
+            }</dd>`,
+        )
+        .join("\n      ")}
+    </dl>`
+        : ""
+    }
 
     <dl class="cover-grid">
       <dt>Laboratory</dt><dd>${esc(org?.name ?? "—")}</dd>
@@ -1087,6 +1224,7 @@ ${attestationCallout(
     <li>Audit trail extract</li>
     <li>Sample receipt and rejection</li>
     <li>Result authorisation</li>
+    <li>Critical results</li>
     <li>Report amendments</li>
     <li>External quality assessment / proficiency testing</li>
     <li>Internal quality control</li>
@@ -1104,6 +1242,7 @@ ${attestationCallout(
   ${auditSection}
   ${receiptSection}
   ${authorisationSection}
+  ${criticalResultsSection}
   ${amendmentSection}
   ${eqaSection}
   ${internalQcSection}

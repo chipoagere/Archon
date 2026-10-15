@@ -12,7 +12,7 @@ import { db } from "@/src/lib/db";
 import { organization, equipment } from "@/src/lib/db/schema";
 import { appendAuditEntry } from "@/src/lib/audit/chain";
 import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
-import { assessReadiness, evidencedScore } from "@/src/lib/compliance/readiness";
+import { assessReadiness, evidencedScore, noExternalTransmissionCheck } from "@/src/lib/compliance/readiness";
 import {
   adoptFramework,
   cleanupAllComplianceTestData,
@@ -269,6 +269,96 @@ describe("generateEvidencePack", () => {
     const blocks = evidenceBlocks(pack.html);
     expect(blocks.length).toBeGreaterThan(0);
     expect(new Set(blocks).size).toBe(blocks.length);
+  });
+
+  it("never prints a requirement's internal key in the rendered document", async () => {
+    // Round 2: assessors read "Satisfied · alcoa_o" as an internal debugging
+    // leftover, not evidence. The clause/section line and the dedup preface
+    // must name the clause or theme, never the PROBES map key.
+    await adoptFramework(org, "ALCOA-PLUS");
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALCOA-PLUS",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    expect(pack.html).not.toMatch(/alcoa_[a-z]+/);
+  });
+
+  it("the cover page lists every framework's score and labels the headline by the weakest one", async () => {
+    await adoptFramework(org, "ISO-15189");
+    await adoptFramework(org, "FDA-21-CFR-11");
+
+    const readiness = await assessReadiness(org.orgId);
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    for (const fw of readiness.frameworks) {
+      expect(pack.html).toContain(`<dt>${fw.name}</dt>`);
+    }
+    expect(pack.html).toContain(readiness.lowestFramework!.name);
+    expect(pack.html).toContain("lowest — headline");
+  });
+
+  it("the audit extract lists record-changing events, not views, and summarises views as a count", async () => {
+    await appendAuditEntry({
+      organizationId: org.orgId,
+      userId: org.userId,
+      action: "VIEW",
+      resourceType: "NOTEBOOK",
+      resourceId: randomUUID(),
+    });
+    await appendAuditEntry({
+      organizationId: org.orgId,
+      userId: org.userId,
+      action: "CREATE",
+      resourceType: "NOTEBOOK",
+      resourceId: randomUUID(),
+    });
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    expect(pack.html).toContain("view event(s) occurred");
+    expect(pack.html).not.toContain("<td>view</td>");
+  });
+
+  it("only claims no patient data leaves the deployment when the check actually passes", async () => {
+    const readiness = await assessReadiness(org.orgId);
+    const check = noExternalTransmissionCheck(readiness.facts);
+
+    const pack = await generateEvidencePack({
+      organizationId: org.orgId,
+      frameworkCode: "ALL",
+      generatedByName: "Test Runner",
+      generatedByUserId: org.userId,
+    });
+
+    const idx = pack.html.indexOf("No patient data leaves this deployment");
+    expect(idx).toBeGreaterThan(-1);
+    const snippet = pack.html.slice(idx, idx + 400);
+
+    if (check.passes) {
+      expect(snippet).toContain("Verified — AI assistant local/off");
+      expect(snippet).not.toContain("NOT CURRENT");
+    } else {
+      // Whatever is actually transmitting must be named — never a bare
+      // positive claim papering over it.
+      expect(snippet).toContain("NOT CURRENT");
+      for (const reason of check.reasons) {
+        expect(snippet).toContain(reason);
+      }
+    }
   });
 
   it("a satisfied equipment requirement still reads as an ordinary 'Satisfied', unaffected by the qualifier rule", async () => {

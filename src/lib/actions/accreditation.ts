@@ -2,7 +2,7 @@
 
 import { desc, eq, and } from "drizzle-orm";
 import { db } from "@/src/lib/db";
-import { evidencePack, complianceFramework } from "@/src/lib/db/schema";
+import { evidencePack, complianceFramework, organization } from "@/src/lib/db/schema";
 import { checkEntitlement, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { assessReadiness, topGaps, type OrgReadiness } from "@/src/lib/compliance/readiness";
@@ -10,6 +10,7 @@ import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
 import { getChainHead, verifyAuditChain } from "@/src/lib/audit/chain";
 import { getDeploymentReadiness } from "@/src/lib/env";
 import { checkRateLimit } from "@/src/lib/security/rate-limit";
+import { sendEmail, escapeHtml } from "@/src/lib/email/mailer";
 import { logAuditEvent } from "./audit";
 
 /**
@@ -78,6 +79,14 @@ export async function generateEvidencePackAction(input: {
   periodEnd?: string;
   assessorName?: string;
   scopeStatement?: string;
+  /**
+   * Also email the signed chain head (not the pack itself — the anchor's
+   * point is that it can leave this system) to the laboratory's own declared
+   * contact, immediately. Silently skipped, with a reason returned, when
+   * there is nothing to anchor or no contact is configured — never an error
+   * that blocks the pack the caller actually asked for.
+   */
+  emailChainHead?: boolean;
 }) {
   const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
@@ -180,6 +189,48 @@ export async function generateEvidencePackAction(input: {
       });
     }
 
+    let chainHeadEmailed = false;
+    let chainHeadEmailError: string | undefined;
+
+    if (input.emailChainHead) {
+      if (!pack.summary.anchored) {
+        chainHeadEmailError = "Nothing to anchor yet — no audit entries exist to sign.";
+      } else {
+        const [org] = await db
+          .select({ name: organization.name, contactEmail: organization.contactEmail })
+          .from(organization)
+          .where(eq(organization.id, ctx.organizationId))
+          .limit(1);
+
+        if (!org?.contactEmail) {
+          chainHeadEmailError = "No laboratory contact email is configured under Settings → General.";
+        } else {
+          const sent = await sendEmail({
+            to: org.contactEmail,
+            subject: `${escapeHtml(org.name)} — audit chain anchor, ${new Date().toLocaleDateString()}`,
+            html: `<p>An evidence pack was just generated for ${escapeHtml(org.name)}. The audit chain's anchor at that moment is below — keep this somewhere this deployment cannot reach, so it can verify any copy of the pack independently later.</p>
+<p><strong>Anchored:</strong> ${escapeHtml(String(pack.summary.anchoredAt ?? ""))}</p>
+<p><strong>Chain head:</strong> ${escapeHtml(head.head ?? "")}</p>
+<p><strong>Public key fingerprint:</strong> ${escapeHtml(String(pack.summary.anchorFingerprint ?? ""))}</p>`,
+            text: `Audit chain anchor for ${org.name}. Chain head: ${head.head ?? ""}. Fingerprint: ${String(pack.summary.anchorFingerprint ?? "")}.`,
+          });
+
+          if (sent.ok) {
+            chainHeadEmailed = true;
+            await logAuditEvent({
+              action: "EMAIL_CHAIN_ANCHOR",
+              resourceType: "AUDIT_ANCHOR",
+              resourceId: ctx.organizationId,
+              organizationId: ctx.organizationId,
+              metadata: { to: org.contactEmail, chainHead: head.head, chainIndex: head.index },
+            });
+          } else {
+            chainHeadEmailError = sent.error ?? "Failed to send the anchor email.";
+          }
+        }
+      }
+    }
+
     return {
       success: true as const,
       packId: record.id,
@@ -187,6 +238,8 @@ export async function generateEvidencePackAction(input: {
       contentHash: pack.contentHash,
       readinessScore: pack.readinessScore,
       chainValid: pack.chain.valid,
+      chainHeadEmailed,
+      chainHeadEmailError,
     };
   } catch (error) {
     console.error("generateEvidencePackAction failed:", error);

@@ -22,6 +22,7 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import {
+  apiWebhook,
   auditLog,
   calibrationRecord,
   instrumentCheck,
@@ -29,9 +30,11 @@ import {
   competencyRecord,
   complianceCheck,
   complianceItemStatus,
+  connectorEndpoint,
   dataSet,
   electronicSignature,
   equipment,
+  externalConnector,
   member,
   nonconformity,
   notebook,
@@ -89,6 +92,11 @@ const SYSTEM_CANNOT_FULLY_SATISFY: Record<string, string> = {
   // The system evidences confidentiality; it cannot evidence impartiality —
   // conflicts of interest and undue pressure are facts about people, not data.
   iso15189_7: "Supported by system controls",
+  // ALCOA+ "Attributable" names person AND instrument; only person is evidenced.
+  alcoa_a: "Supported by system controls",
+  // ALCOA+ "Original": immutability preserves the first recording; it cannot
+  // confirm a value was transcribed correctly from its source.
+  alcoa_o: "Supported by system controls",
   // ALCOA+ "Accurate": the system can show a value was never altered after
   // the fact, which is not the same claim as "the value was factually
   // correct when recorded" — that is an analytical judgement, not a log entry.
@@ -134,13 +142,16 @@ export interface OrgReadiness {
   /** Weighted mean across frameworks, MANUAL-excluded. See `FrameworkReadiness.score`. */
   overallScore: number;
   /**
-   * The same mean computed from `evidencedScore`, then clamped to never
-   * exceed ISO 15189's own evidenced score when that framework is adopted —
-   * identical rule to the evidence pack's headline (see
+   * The evidenced score of the single weakest adopted framework — not a
+   * mean. Identical rule to the evidence pack's headline (see
    * `generateEvidencePack`), so the number on this dashboard and the number
-   * on the exported pack are always the same figure.
+   * on the exported pack are always the same figure. See `lowestFramework`
+   * for which framework that is, to label the headline honestly rather than
+   * leaving a bare percentage to imply it is a blend of everything adopted.
    */
   evidencedOverallScore: number;
+  /** Which framework `evidencedOverallScore` belongs to. Null when nothing is scorable yet. */
+  lowestFramework: { code: string; name: string; score: number } | null;
   frameworks: FrameworkReadiness[];
   /** Cross-cutting facts collected once and reused by every probe. */
   facts: LabFacts;
@@ -206,6 +217,15 @@ export interface LabFacts {
 
   encryptionEnabled: boolean;
   aiSovereign: boolean;
+
+  /**
+   * Whether anything is actually configured to send data out of this
+   * deployment automatically — the facts `probeNoExternalTransmission`
+   * checks, rather than inferring "sovereign" from the AI mode alone.
+   */
+  activeWebhookCount: number;
+  /** An external connector with at least one enabled outbound/bidirectional endpoint. */
+  outboundConnectorCount: number;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -226,6 +246,8 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     auditRows,
     instrumentCheckRows,
     checkAdherence,
+    activeWebhookRows,
+    outboundConnectorRows,
   ] = await Promise.all([
     db
       .select({
@@ -344,6 +366,27 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
       ),
 
     getCheckAdherence(organizationId, 30),
+
+    db
+      .select({ total: count() })
+      .from(apiWebhook)
+      .where(and(eq(apiWebhook.organizationId, organizationId), eq(apiWebhook.status, "active"))),
+
+    // A connector only transmits laboratory data outward if it is both active
+    // itself and has at least one enabled endpoint actually pointed outward —
+    // an inbound-only connector (pulling a worklist in) sends nothing out.
+    db
+      .select({ total: sql<number>`COUNT(DISTINCT ${externalConnector.id})::int` })
+      .from(externalConnector)
+      .innerJoin(connectorEndpoint, eq(connectorEndpoint.connectorId, externalConnector.id))
+      .where(
+        and(
+          eq(externalConnector.organizationId, organizationId),
+          eq(externalConnector.status, "active"),
+          eq(connectorEndpoint.enabled, true),
+          sql`${connectorEndpoint.direction} IN ('outbound', 'bidirectional')`,
+        ),
+      ),
   ]);
 
   // Chain verification is the expensive one; run it only when there is a trail.
@@ -411,6 +454,9 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
 
     encryptionEnabled: !!env.ENCRYPTION_KEY,
     aiSovereign: env.AI_MODE !== "cloud",
+
+    activeWebhookCount: activeWebhookRows[0]?.total ?? 0,
+    outboundConnectorCount: outboundConnectorRows[0]?.total ?? 0,
   };
 }
 
@@ -465,19 +511,165 @@ const probeAuditTrail: Probe = (f) => {
   );
 };
 
-/** Records are attributable to a uniquely identified person. */
+/**
+ * ALCOA+ "Attributable" — the only PROBES consumer of this key — names two
+ * things, not one: "attributable to the person who generated it, **and to
+ * the instrument that generated it**". The system genuinely evidences the
+ * first half (named accounts, every action logged with timestamp and IP).
+ * It does not evidence the second: equipment in Archon is assigned to a
+ * *research project* (see `projectEquipmentUsage`), a coarse, period-long
+ * assignment — not to the specific record or result a reading produced. A
+ * laboratory that needs per-result instrument attribution has to add it as
+ * a field on the stage or test that captures the reading; nothing here does
+ * that automatically. This can therefore never be SATISFIED from counts
+ * alone, however many accounts or logged actions there are.
+ */
 const probeAttributable: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members are enrolled.", "Invite laboratory staff.", "/settings/members");
   if (f.auditEntryCount === 0) {
     return partial(
-      `${f.memberCount} member(s) hold individual accounts, but no activity has been recorded yet.`,
-      "Attribution is proven by recorded activity — begin using the system.",
+      `Person: ${f.memberCount} member(s) hold individual accounts, but no activity has been recorded yet, so attribution-by-activity is unproven. Instrument: equipment is assigned per research project, not per record — see below.`,
+      "Begin recording activity so person-level attribution has something to point to. Instrument-level attribution still needs a field added to the relevant stage or test.",
+      "/settings/members",
     );
   }
+  return {
+    ...partial(
+      `Person: every record is bound to one of ${f.memberCount} individually authenticated accounts; ${f.auditEntryCount.toLocaleString()} action(s) are attributed to a named user with timestamp and IP address — fully evidenced. Instrument: equipment is assigned to a research project as a whole (Inventory → Equipment), not linked to the specific record or result a reading produced, so this half is not evidenced by the system at all.`,
+      "Add a field capturing the instrument used to the stage or test where a measurement is taken, if per-result instrument attribution is required.",
+      "/inventory/equipment",
+    ),
+    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.alcoa_a,
+  };
+};
+
+// ──────────────────────────────────────────────────────────────────────────────
+// ALCOA+ — one dedicated probe per letter.
+//
+// These used to share four generic probes (`probeRawData`, `probeAuditTrail`,
+// `probeEnduring`, `probeAvailable`) between six different letters, so e.g.
+// "Legible", "Original" and "Complete" all rendered the exact same sentence
+// about notebook/sample counts — true of each, but not what any of those
+// three letters actually asks, and visibly copy-pasted to anyone reading two
+// of the cards side by side. Each probe below answers its own letter's own
+// definition, states plainly which half is system-evidenced and which half
+// is not, and never treats "the count is above zero" as the full answer.
+// ──────────────────────────────────────────────────────────────────────────────
+
+const probeAlcoaLegible: Probe = (f) => {
+  if (f.notebookCount === 0 && f.sampleCount === 0) {
+    return gap("No records exist yet to assess legibility.", "Begin recording work in the notebook and sample modules.", "/eln");
+  }
   return satisfied(
-    `Every record is bound to one of ${f.memberCount} individually authenticated accounts. ${f.auditEntryCount.toLocaleString()} actions are attributed to a named user with timestamp and IP address.`,
+    `All ${f.notebookCount} notebook record(s) and ${f.sampleCount} sample record(s) are stored as structured, typed electronic fields and rendered through one consistent interface — there is no handwriting to misread and no scanned image standing in for the data itself. Long-term readability past this deployment's own lifetime depends on exporting to a documented format periodically; that export step is the laboratory's own responsibility, not something this check can see.`,
   );
 };
+
+const probeAlcoaContemporaneous: Probe = (f) => {
+  if (f.auditEntryCount === 0) {
+    return gap("No audit entries have been recorded.", "Record some laboratory activity, then re-run this assessment.", "/audit");
+  }
+  return satisfied(
+    `Every one of ${f.auditEntryCount.toLocaleString()} recorded actions carries a server-assigned timestamp set at the moment of the write — the application has no field through which a user can type or backdate a creation time, so contemporaneous recording holds by construction rather than by diligence.${
+      f.auditOldestEntry ? ` Oldest entry: ${f.auditOldestEntry.toISOString().slice(0, 10)}.` : ""
+    }`,
+  );
+};
+
+/**
+ * ALCOA+ "Original": "the first recording of data is the original... raw
+ * data must be preserved; transcription errors must be avoided." Immutability
+ * and version history genuinely preserve whatever was first written — the
+ * system can prove that. It cannot prove the first writing itself was
+ * transcribed correctly from an instrument readout or observation; that is a
+ * human diligence question no log can answer. Never SATISFIED on its own.
+ */
+const probeAlcoaOriginal: Probe = (f) => {
+  if (f.notebookCount === 0 && f.sampleCount === 0) {
+    return gap("No records exist yet to assess.", "Begin recording work in the notebook and sample modules.", "/eln");
+  }
+  if (!f.auditChainValid) {
+    return gap(
+      "The first recording cannot be shown to be preserved — the audit chain does not verify.",
+      "Investigate the integrity failure before relying on any record as original.",
+      "/audit/integrity",
+    );
+  }
+  return {
+    ...partial(
+      `Finalized notebook entries are immutable and every sample stage keeps its full edit history, so once written, the first recording of a result is preserved and any later change is visible rather than silently overwriting it — that half is evidenced. What the system cannot verify is whether the value entered matches what the instrument or observation actually produced; that depends on the analyst transcribing correctly, which is a laboratory practice, not a system state.`,
+      "Have a second person verify transcribed values against the source reading for results that matter, and record that check — e.g. as a stage note or a competency-backed countersignature.",
+      "/eln",
+    ),
+    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.alcoa_o,
+  };
+};
+
+/**
+ * ALCOA+ "Accurate": the audit trail proves a value was not altered after
+ * the fact. It is structurally unable to prove the value was correct when it
+ * was first written — that a result reflects what was actually measured is
+ * an analytical judgement, not a property a hash chain can certify. Always
+ * PARTIAL; no volume of verified entries changes what the chain can attest to.
+ */
+const probeAlcoaAccurate: Probe = (f) => {
+  if (f.auditEntryCount === 0) {
+    return gap("No audit entries have been recorded.", "Record some laboratory activity, then re-run this assessment.", "/audit");
+  }
+  if (!f.auditChainValid) {
+    return gap(
+      "Accuracy cannot be assessed — the audit chain does not verify, so even non-alteration cannot be shown.",
+      "Investigate the integrity failure before relying on any record.",
+      "/audit/integrity",
+    );
+  }
+  return {
+    ...partial(
+      `The tamper-evident chain proves ${f.auditEntryCount.toLocaleString()} recorded value(s) have not been altered since they were written. It cannot prove any one of them was correct when written — whether a result reflects what was actually measured is a question for the analyst and the method, not for a log.`,
+      "Build accuracy checks into the method itself — duplicate measurements, control materials, or a second reviewer for results above a defined risk threshold — and record the outcome.",
+      "/quality",
+    ),
+    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.alcoa_ac,
+  };
+};
+
+/**
+ * ALCOA+ "Consistent": date/time format is standardised by the system,
+ * structurally, for every entry regardless of who recorded it or which
+ * module they used — that half is a real system guarantee. Whether numbering
+ * schemes and recording practices are applied the same way across different
+ * studies and over time is a question about the laboratory's own procedures,
+ * which the system does not police. Always PARTIAL.
+ */
+const probeAlcoaConsistent: Probe = (f) => {
+  if (f.auditEntryCount === 0) {
+    return gap("No audit entries have been recorded.", "Record some laboratory activity, then re-run this assessment.", "/audit");
+  }
+  return {
+    ...partial(
+      `Timestamp format is standardised across the whole system — every one of ${f.auditEntryCount.toLocaleString()} entries carries the same UTC format however and wherever it was recorded, so that half of consistency is structural rather than a matter of individual discipline. Whether sample numbering and recording practices are applied the same way across different studies and over time is a laboratory procedure the system does not enforce.`,
+      "Document your numbering and recording conventions in a controlled SOP and check adherence at internal audit.",
+      "/sops",
+    ),
+    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.alcoa_cn,
+  };
+};
+
+const probeAlcoaEnduring: Probe = (f) =>
+  f.encryptionEnabled
+    ? satisfied(
+        `Records are held in PostgreSQL with full version history, immutable finalization once a notebook entry is signed, and AES-256-GCM field-level encryption at rest — retained indefinitely by default, never auto-deleted. How long your laboratory is actually required to retain a given record is a regulatory and policy question this system does not set for you; configure your database backup schedule and retention to match it.`,
+      )
+    : partial(
+        "Records are durably stored with full version history and immutable finalization, but field-level encryption at rest is not enabled, so endurance against a stolen disk or backup is weaker than the design supports.",
+        "Set ENCRYPTION_KEY to enable AES-256-GCM encryption of sensitive fields. Confirm database backups are configured, tested, and cover a retention period matching your regulatory obligation.",
+        "/settings",
+      );
+
+const probeAlcoaAvailable: Probe = (f) =>
+  satisfied(
+    `Every record is retrievable on demand through the interface and the versioned REST API, exportable as CSV, and can be bundled into this evidence pack — availability does not depend on a particular person being reachable or a particular workstation being alive. ${f.auditEntryCount.toLocaleString()} audit entries are themselves queryable by user, action, resource and date, so "available" extends to the record of who did what, not only to the work product.`,
+  );
 
 const probeSignatures: Probe = (f) => {
   if (f.finalizedNotebookCount === 0 && f.signatureCount === 0) {
@@ -701,8 +893,55 @@ const probeAvailable: Probe = (f) =>
     `Records are retrievable on demand through the interface and the versioned REST API, and exportable as CSV or a complete assessor evidence pack. ${f.auditEntryCount.toLocaleString()} audit entries are queryable by user, action, resource and date.`,
   );
 
-const probeConfidentiality: Probe = (f) =>
-  satisfied(
+/**
+ * Whether anything is actually configured to carry laboratory (and so
+ * potentially patient) data out of this deployment automatically.
+ *
+ * Deliberately a check over real configuration, not an assertion about
+ * intent: "data sovereignty" is a claim this product is sold on, so it is
+ * exactly the kind of claim that must never be printed because nothing
+ * contradicts it yet. Three channels, because those are the only automatic
+ * ones that exist today:
+ *
+ *   - the AI assistant, if set to cloud mode, sends prompts to an external API
+ *   - a webhook fires a record's own data as its payload on every event
+ *   - an external connector's outbound endpoint pushes records to another system
+ *
+ * Deliberately excludes emailing a report or a chain-head anchor to the
+ * laboratory's own declared contact: that is a deliberate, audited, one-off
+ * act a person chose to take — the same category as printing a report and
+ * handing it over — not an unattended channel, so it is a different question.
+ */
+export function noExternalTransmissionCheck(
+  f: Pick<LabFacts, "aiSovereign" | "activeWebhookCount" | "outboundConnectorCount">,
+): { passes: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (!f.aiSovereign) {
+    reasons.push("the AI assistant is configured in cloud mode, which sends prompts to an external API");
+  }
+  if (f.activeWebhookCount > 0) {
+    reasons.push(
+      `${f.activeWebhookCount} active webhook${f.activeWebhookCount === 1 ? "" : "s"} configured — each fires record data as its payload`,
+    );
+  }
+  if (f.outboundConnectorCount > 0) {
+    reasons.push(
+      `${f.outboundConnectorCount} external connector${f.outboundConnectorCount === 1 ? "" : "s"} with an enabled outbound endpoint`,
+    );
+  }
+  return { passes: reasons.length === 0, reasons };
+}
+
+const probeConfidentiality: Probe = (f) => {
+  const transmission = noExternalTransmissionCheck(f);
+  if (!transmission.passes) {
+    return partial(
+      `Data is confined to this self-hosted deployment for every other query, but ${transmission.reasons.join("; ")}. Confidentiality cannot be claimed without exception while something is configured to send data out automatically.`,
+      "Review and, if not required, disable the channel(s) named above. If they are required for operations, document the data flow and the safeguards around it.",
+      "/settings/integrations",
+    );
+  }
+  return satisfied(
     `Data is confined to this self-hosted deployment. Every query is organisation-scoped, file downloads are authorised against record ownership, and the browser content policy forbids connections to third-party origins.${
       f.aiSovereign ? " The AI assistant is configured so that no laboratory data leaves this deployment." : ""
     }` +
@@ -710,6 +949,7 @@ const probeConfidentiality: Probe = (f) =>
         ? ""
         : " NOTE: the AI assistant is configured in cloud mode, which transmits laboratory data to an external API."),
   );
+};
 
 /**
  * ISO 15189 §4.1/§4.2 bundles impartiality with confidentiality into one
@@ -722,16 +962,23 @@ const probeConfidentiality: Probe = (f) =>
  * This probe reports PARTIAL — confidentiality covered, impartiality not —
  * with a `badgeLabel` that says so explicitly rather than implying full cover.
  */
-const probeImpartialityAndConfidentiality: Probe = (f) => ({
-  ...partial(
-    `Confidentiality: data is confined to this self-hosted deployment, every query is organisation-scoped, and file access is authorised against record ownership${
-      f.aiSovereign ? "; the AI assistant is configured so that no patient data leaves this deployment" : ""
-    }. Impartiality: this is an organisational commitment — freedom from undue commercial, financial or other pressure on technical judgement, and the absence of conflicts of interest — that no system setting can evidence.`,
-    "Document the laboratory's impartiality policy: the risks to impartiality identified (ownership, referral relationships, dependence on a single customer) and how each is mitigated. Attest to it once recorded — confidentiality is already covered by the system.",
-    "/compliance",
-  ),
-  badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.iso15189_7,
-});
+const probeImpartialityAndConfidentiality: Probe = (f) => {
+  const transmission = noExternalTransmissionCheck(f);
+  const confidentialityText = transmission.passes
+    ? "Confidentiality: data is confined to this self-hosted deployment, every query is organisation-scoped, file access is authorised against record ownership, and no patient data leaves this deployment — verified against the AI assistant's mode, active webhooks and outbound connector endpoints, not asserted."
+    : `Confidentiality: data is confined to this self-hosted deployment for every other query, but ${transmission.reasons.join("; ")} — so "no patient data leaves this deployment" cannot be claimed without exception right now.`;
+
+  return {
+    ...partial(
+      `${confidentialityText} Impartiality: this is an organisational commitment — freedom from undue commercial, financial or other pressure on technical judgement, and the absence of conflicts of interest — that no system setting can evidence.`,
+      transmission.passes
+        ? "Document the laboratory's impartiality policy: the risks to impartiality identified (ownership, referral relationships, dependence on a single customer) and how each is mitigated. Attest to it once recorded — confidentiality is already covered by the system."
+        : "Review and, if not required, disable the channel(s) named above, then document the impartiality policy separately.",
+      "/compliance",
+    ),
+    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.iso15189_7,
+  };
+};
 
 const probeDatasetMetadata: Probe = (f) => {
   if (f.datasetCount === 0) {
@@ -763,6 +1010,17 @@ const probeProvenance: Probe = (f) =>
 
 /** Requirements that no system can determine on its own. */
 const MANUAL_PROBES: Record<string, { evidence: string; remediation: string }> = {
+  // ALCOA+ "Complete": whether every repeat, retest and out-of-specification
+  // result is included — with nothing selectively left out — is not something
+  // a count of what exists can answer, because a count cannot see what is
+  // missing. This is the laboratory's own claim to make, attested, not a
+  // system probe to run.
+  alcoa_co: {
+    evidence:
+      "Completeness means every result — including repeats, retests and out-of-specification runs — is present in the record, with none selectively omitted. A system can report what exists; it cannot prove that nothing was left out, which is what this requirement actually asks.",
+    remediation:
+      "Document your policy for retaining and reporting repeat, retest and out-of-specification results, and confirm no result is excluded from the permanent record without that exclusion itself being recorded — e.g. as a nonconformity with its own reference.",
+  },
   "11_1": {
     evidence: "System validation is a documented activity performed by the laboratory against its own intended use.",
     remediation:
@@ -916,16 +1174,20 @@ const PROBES: Record<string, Probe> = {
   iso_5: probeEquipment,
   iso_6: probeTraceability,
 
-  // ALCOA+
+  // ALCOA+ — see the dedicated block of probes above; `alcoa_co` ("Complete")
+  // is deliberately absent from this map. Whether every repeat, retest and
+  // out-of-specification result was included is unprovable from what exists
+  // in the system — it can only ever be attested by the laboratory — so it
+  // falls through to MANUAL_PROBES below instead of a probe that would have
+  // to pretend a count answers the question.
   alcoa_a: probeAttributable,
-  alcoa_l: probeRawData,
-  alcoa_c: probeAuditTrail,
-  alcoa_o: probeRawData,
-  alcoa_ac: probeAuditTrail,
-  alcoa_co: probeRawData,
-  alcoa_cn: probeAuditTrail,
-  alcoa_en: probeEnduring,
-  alcoa_av: probeAvailable,
+  alcoa_l: probeAlcoaLegible,
+  alcoa_c: probeAlcoaContemporaneous,
+  alcoa_o: probeAlcoaOriginal,
+  alcoa_ac: probeAlcoaAccurate,
+  alcoa_cn: probeAlcoaConsistent,
+  alcoa_en: probeAlcoaEnduring,
+  alcoa_av: probeAlcoaAvailable,
 
   // ICH Q10
   ichq10_4: probeCapa,
@@ -1186,25 +1448,33 @@ export async function assessReadiness(organizationId: string): Promise<OrgReadin
   const overallScore =
     scored.length > 0 ? Math.round(scored.reduce((s, f) => s + f.score, 0) / scored.length) : 0;
 
-  // Same rule as the evidence pack's headline (see `generateEvidencePack`):
-  // the mean of every adopted framework's evidenced score, clamped to never
-  // read as more reassuring than ISO 15189's own standing when that standard
-  // is adopted. Computed here, once, so the live dashboard and every exported
-  // pack are reading the same number rather than two independent formulas
-  // that happen to agree today and drift apart the next time either changes.
-  const evidencedMean =
-    scored.length > 0
-      ? Math.round(scored.reduce((s, f) => s + f.evidencedScore, 0) / scored.length)
-      : 0;
-  const iso15189 = frameworks.find((fw) => fw.code === "ISO-15189");
-  const evidencedOverallScore =
-    iso15189 !== undefined ? Math.min(evidencedMean, iso15189.evidencedScore) : evidencedMean;
+  // The headline is the weakest link, not an average. An average lets a
+  // laboratory that is strong on one adopted standard and weak on another
+  // present a blended number that overstates the weak one — exactly the
+  // averaging-away this whole scoring rework exists to stop (see
+  // `evidencedScore`'s doc comment). The headline can therefore never read
+  // better than the single worst adopted framework actually standing — not
+  // ISO 15189 specifically, which was a special case of the same idea; every
+  // adopted framework gets the same floor now. A framework with nothing
+  // scorable yet (all MANUAL) carries no information either way and is
+  // excluded from the comparison, same as from the mean above.
+  let lowestFramework: FrameworkReadiness | null = null;
+  for (const fw of scored) {
+    if (lowestFramework === null || fw.evidencedScore < lowestFramework.evidencedScore) {
+      lowestFramework = fw;
+    }
+  }
+  const evidencedOverallScore = lowestFramework?.evidencedScore ?? 0;
 
   return {
     organizationId,
     generatedAt: new Date(),
     overallScore,
     evidencedOverallScore,
+    lowestFramework:
+      lowestFramework !== null
+        ? { code: lowestFramework.code, name: lowestFramework.name, score: lowestFramework.evidencedScore }
+        : null,
     frameworks,
     facts,
     estate: {
