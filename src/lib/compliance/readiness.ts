@@ -42,8 +42,10 @@ import {
   project,
   protocolTemplate,
   sample,
+  sampleResult,
   sampleStage,
   sop,
+  labTest,
   workflow,
   type StageDefinition,
 } from "@/src/lib/db/schema";
@@ -95,8 +97,11 @@ const SYSTEM_CANNOT_FULLY_SATISFY: Record<string, string> = {
   // The system evidences confidentiality; it cannot evidence impartiality —
   // conflicts of interest and undue pressure are facts about people, not data.
   iso15189_7: "Supported by system controls",
-  // ALCOA+ "Attributable" names person AND instrument; only person is evidenced.
-  alcoa_a: "Supported by system controls",
+  // ALCOA+ "Attributable" is deliberately NOT listed here: `probeAttributable`
+  // now sets its own `badgeLabel` per branch (unset exactly when instrument
+  // coverage is complete), and this map's generic "any SATISFIED result for
+  // this key gets qualified" fallback would otherwise override that and
+  // qualify the 100%-coverage case too.
   // ALCOA+ "Original": immutability preserves the first recording; it cannot
   // confirm a value was transcribed correctly from its source.
   alcoa_o: "Supported by system controls",
@@ -293,6 +298,17 @@ export interface LabFacts {
   sampleGateCheckedCount: number;
   /** Of those, how many were rejected. */
   sampleGateRejectedCount: number;
+
+  /**
+   * ALCOA+ "Attributable" (instrument half) — coverage, not a count alone.
+   * `instrumentRequiredResultCount` is the denominator: results against a
+   * test marked `requiresInstrument`. `instrumentAttributedResultCount` is
+   * how many of those actually carry an instrument. Zero/zero (no test
+   * configured to require one) is distinct from some/some — see
+   * `probeAttributable`.
+   */
+  instrumentRequiredResultCount: number;
+  instrumentAttributedResultCount: number;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -318,6 +334,7 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     resultReleaseRows,
     orgWorkflows,
     gateStageRows,
+    instrumentAttributionRows,
   ] = await Promise.all([
     db
       .select({
@@ -490,6 +507,17 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
           sql`${sampleStage.status} IN ('COMPLETED', 'REJECTED')`,
         ),
       ),
+
+    // ALCOA+ "Attributable" (instrument half) — coverage over results against
+    // instrument-required tests, org-wide, all time.
+    db
+      .select({
+        required: sql<number>`COUNT(*)::int`,
+        attributed: sql<number>`COUNT(*) FILTER (WHERE ${sampleResult.instrumentId} IS NOT NULL)::int`,
+      })
+      .from(sampleResult)
+      .innerJoin(labTest, eq(sampleResult.testId, labTest.id))
+      .where(and(eq(sampleResult.organizationId, organizationId), eq(labTest.requiresInstrument, true))),
   ]);
 
   // Chain verification is the expensive one; run it only when there is a trail.
@@ -592,6 +620,9 @@ async function collectFacts(organizationId: string): Promise<LabFacts> {
     sampleGateDefinedCount,
     sampleGateCheckedCount: gateCheckedSampleIds.size,
     sampleGateRejectedCount: gateRejectedSampleIds.size,
+
+    instrumentRequiredResultCount: instrumentAttributionRows[0]?.required ?? 0,
+    instrumentAttributedResultCount: instrumentAttributionRows[0]?.attributed ?? 0,
   };
 }
 
@@ -663,18 +694,43 @@ const probeAttributable: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members are enrolled.", "Invite laboratory staff.", "/settings/members");
   if (f.auditEntryCount === 0) {
     return partial(
-      `Person: ${f.memberCount} member(s) hold individual accounts, but no activity has been recorded yet, so attribution-by-activity is unproven. Instrument: equipment is assigned per research project, not per record — see below.`,
-      "Begin recording activity so person-level attribution has something to point to. Instrument-level attribution still needs a field added to the relevant stage or test.",
+      `Person: ${f.memberCount} member(s) hold individual accounts, but no activity has been recorded yet, so attribution-by-activity is unproven. Instrument: no instrument-required test has produced a result yet — see below.`,
+      "Begin recording activity so person-level attribution has something to point to.",
       "/settings/members",
     );
   }
+
+  const personEvidence = `Person: every record is bound to one of ${f.memberCount} individually authenticated accounts; ${f.auditEntryCount.toLocaleString()} action(s) are attributed to a named user with timestamp and IP address — fully evidenced.`;
+
+  // No test is configured to require an instrument at all — unchanged from
+  // the prior behaviour: instrument attribution is simply not in use here,
+  // which is a different fact from "in use but incomplete".
+  if (f.instrumentRequiredResultCount === 0) {
+    return {
+      ...partial(
+        `${personEvidence} Instrument: no test is configured to require one (Settings → Tests), so no result's instrument half can be evidenced either way.`,
+        "Mark the tests where a measurement is instrument-produced as requiring an instrument, then record the instrument used at result entry.",
+        "/clinical/tests",
+      ),
+      badgeLabel: "Supported by system controls",
+    };
+  }
+
+  const covered = f.instrumentAttributedResultCount;
+  const required = f.instrumentRequiredResultCount;
+  const coveragePct = Math.round((covered / required) * 100);
+
+  if (covered === required) {
+    return satisfied(
+      `${personEvidence} Instrument: all ${required.toLocaleString()} result(s) against an instrument-required test carry the instrument that produced them, each with a snapshot of its calibration and daily-check status taken at the moment of use.`,
+    );
+  }
+
   return {
-    ...partial(
-      `Person: every record is bound to one of ${f.memberCount} individually authenticated accounts; ${f.auditEntryCount.toLocaleString()} action(s) are attributed to a named user with timestamp and IP address — fully evidenced. Instrument: equipment is assigned to a research project as a whole (Inventory → Equipment), not linked to the specific record or result a reading produced, so this half is not evidenced by the system at all.`,
-      "Add a field capturing the instrument used to the stage or test where a measurement is taken, if per-result instrument attribution is required.",
-      "/inventory/equipment",
+    ...satisfied(
+      `${personEvidence} Instrument: ${covered.toLocaleString()} of ${required.toLocaleString()} result(s) (${coveragePct}%) against an instrument-required test carry the instrument that produced them; the remainder were entered without one, so this half is only partly evidenced.`,
     ),
-    badgeLabel: SYSTEM_CANNOT_FULLY_SATISFY.alcoa_a,
+    badgeLabel: "Supported by system controls",
   };
 };
 

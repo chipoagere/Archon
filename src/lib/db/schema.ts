@@ -170,6 +170,14 @@ export const organization = pgTable("organization", {
    */
   contactEmail: text("contact_email"),
   contactAddress: text("contact_address"),
+  /**
+   * When true, entering a result against an instrument that is overdue for
+   * calibration or its daily check is refused rather than merely warned.
+   * Off (warn) by default — most laboratories want to know, not be stopped,
+   * since an instrument's own quarantine status already withdraws it from
+   * service through the equipment/instrument-check modules.
+   */
+  blockOnInstrumentIssue: boolean("block_on_instrument_issue").default(false).notNull(),
 });
 
 export const member = pgTable(
@@ -4284,6 +4292,14 @@ export const labTest = pgTable(
      * appear only when the request ticked them.
      */
     isRoutine: boolean("is_routine").default(true).notNull(),
+    /**
+     * ALCOA+ "Attributable" (instrument half): when true, a result against
+     * this test is expected to carry the instrument that produced it —
+     * `sampleResult.instrumentId` and its snapshot. Off by default, like
+     * `allowReject` on a workflow stage — most tests are not an
+     * instrument-specific measurement (e.g. a culture read by eye).
+     */
+    requiresInstrument: boolean("requires_instrument").default(false).notNull(),
     /** An expression over sibling test codes. Non-null makes the test derived. */
     formula: text("formula"),
     position: integer("position").default(0).notNull(),
@@ -4426,11 +4442,29 @@ export const sampleResult = pgTable(
     enteredBy: text("entered_by").references(() => user.id),
     enteredAt: timestamp("entered_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
+
+    /**
+     * ALCOA+ "Attributable" (instrument half) — see `labTest.requiresInstrument`.
+     * Set at time of use and never edited afterward: the whole point is that
+     * this is what the instrument's status actually was the moment the
+     * measurement was taken, not whatever it is now. `instrumentId` is kept
+     * for the live link; the four snapshot columns are what actually get read
+     * back, since the equipment register's current name/serial/status may
+     * have moved on since.
+     */
+    instrumentId: text("instrument_id").references(() => equipment.id, { onDelete: "set null" }),
+    instrumentName: text("instrument_name"),
+    instrumentSerialNumber: text("instrument_serial_number"),
+    /** True if, at the moment of use, the instrument's calibration was overdue. */
+    instrumentCalibrationOverdue: boolean("instrument_calibration_overdue"),
+    /** True if, at the moment of use, the instrument's daily check was overdue. */
+    instrumentCheckOverdue: boolean("instrument_check_overdue"),
   },
   (table) => [
     index("sampleResult_sampleId_idx").on(table.sampleId),
     index("sampleResult_testId_idx").on(table.testId),
     index("sampleResult_org_flag_idx").on(table.organizationId, table.flag),
+    index("sampleResult_instrumentId_idx").on(table.instrumentId),
     unique("sampleResult_sample_test_unique").on(table.sampleId, table.testCode),
   ],
 );

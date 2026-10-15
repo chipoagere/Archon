@@ -23,6 +23,7 @@ import { db } from "@/src/lib/db";
 import {
   labTest,
   labTestGroup,
+  organization,
   sample as sampleTable,
   sampleResult,
   type LabTest,
@@ -37,6 +38,7 @@ import { getPatientForSample } from "@/src/lib/db/queries/patients";
 import { getSampleResults } from "@/src/lib/db/queries/lab-results";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
+import { snapshotInstrument, type InstrumentSnapshot } from "@/src/lib/lab/instrument-attribution";
 
 function guardClinical(ctx: OrgContext): string | null {
   return isResearchScoped(ctx)
@@ -70,6 +72,8 @@ export type ResultEntryInput = {
   testId: string;
   value: unknown;
   comment?: string | null;
+  /** The instrument that produced this value — see `labTest.requiresInstrument`. */
+  instrumentId?: string | null;
 };
 
 /**
@@ -98,6 +102,7 @@ export async function saveResultsAction(input: {
       testId: e.testId,
       value: e.value,
       comment: e.comment ?? null,
+      instrumentId: e.instrumentId ?? null,
     })),
   });
   if (!parsed.success) {
@@ -156,10 +161,47 @@ export async function saveResultsAction(input: {
     flag: ResultFlag;
     unit: string | null;
     value: unknown;
+    instrumentWarning?: string;
   }[] = [];
+
+  // Fetched once per batch, only if at least one entry actually names an
+  // instrument — most result batches touch no instrument-attributed test.
+  const needsOrgSetting = parsed.data.entries.some((e) => e.instrumentId);
+  const orgRow = needsOrgSetting
+    ? (
+        await db
+          .select({ blockOnInstrumentIssue: organization.blockOnInstrumentIssue })
+          .from(organization)
+          .where(eq(organization.id, ctx.organizationId))
+          .limit(1)
+      )[0]
+    : undefined;
 
   for (const entry of parsed.data.entries) {
     const test = testById.get(entry.testId)!;
+
+    let instrument: InstrumentSnapshot | null = null;
+    let instrumentWarning: string | undefined;
+    if (entry.instrumentId) {
+      instrument = await snapshotInstrument(ctx.organizationId, entry.instrumentId);
+      if (!instrument) {
+        return { error: "The selected instrument was not found in this laboratory's equipment register." };
+      }
+      if (instrument.calibrationOverdue || instrument.checkOverdue) {
+        const issue = [
+          instrument.calibrationOverdue ? "calibration is overdue" : null,
+          instrument.checkOverdue ? "its daily check is overdue" : null,
+        ]
+          .filter(Boolean)
+          .join(" and ");
+        if (orgRow?.blockOnInstrumentIssue) {
+          return {
+            error: `${test.name}: ${instrument.instrumentName}'s ${issue}. Results cannot be entered against it while this laboratory blocks on instrument issues.`,
+          };
+        }
+        instrumentWarning = `${instrument.instrumentName}'s ${issue} at the time this result was recorded.`;
+      }
+    }
 
     const coerced = coerceFieldValue(
       {
@@ -199,6 +241,7 @@ export async function saveResultsAction(input: {
       comment: entry.comment ?? null,
       calculated: false,
       userId: ctx.userId,
+      instrument,
     });
 
     written.push({
@@ -207,6 +250,7 @@ export async function saveResultsAction(input: {
       flag: outcome.flag,
       unit: test.unit,
       value: coerced,
+      instrumentWarning,
     });
   }
 
@@ -286,6 +330,8 @@ type UpsertResultArgs = {
   comment: string | null;
   calculated: boolean;
   userId: string;
+  /** Null for a calculated result, or a measured one with no instrument named. */
+  instrument?: InstrumentSnapshot | null;
 };
 
 /**
@@ -324,6 +370,11 @@ async function upsertResult(args: UpsertResultArgs) {
       enteredBy: args.userId,
       enteredAt: new Date(),
       updatedAt: new Date(),
+      instrumentId: args.instrument?.instrumentId ?? null,
+      instrumentName: args.instrument?.instrumentName ?? null,
+      instrumentSerialNumber: args.instrument?.instrumentSerialNumber ?? null,
+      instrumentCalibrationOverdue: args.instrument?.calibrationOverdue ?? null,
+      instrumentCheckOverdue: args.instrument?.checkOverdue ?? null,
     })
     .onConflictDoUpdate({
       target: [sampleResult.sampleId, sampleResult.testCode],
@@ -346,6 +397,11 @@ async function upsertResult(args: UpsertResultArgs) {
         comment: args.comment,
         enteredBy: args.userId,
         updatedAt: new Date(),
+        instrumentId: args.instrument?.instrumentId ?? null,
+        instrumentName: args.instrument?.instrumentName ?? null,
+        instrumentSerialNumber: args.instrument?.instrumentSerialNumber ?? null,
+        instrumentCalibrationOverdue: args.instrument?.calibrationOverdue ?? null,
+        instrumentCheckOverdue: args.instrument?.checkOverdue ?? null,
       },
     });
 }

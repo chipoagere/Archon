@@ -181,6 +181,8 @@ export const resultEntrySchema = z.object({
   /** Whatever the control produced. Coerced server-side against the test's type. */
   value: z.unknown(),
   comment: z.string().max(1000).nullable().optional(),
+  /** The instrument that produced this value — see `labTest.requiresInstrument`. */
+  instrumentId: z.string().uuid().nullable().optional(),
 });
 
 export const saveResultsSchema = z.object({
