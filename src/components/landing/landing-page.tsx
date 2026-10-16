@@ -80,12 +80,12 @@ function Hero({ pilot }: { pilot: PilotAvailability }) {
           </Eyebrow>
 
           <h1 className="mt-5 text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
-            Records an assessor can verify, on a server you control.
+            Records an assessor can verify, with the chain to prove it.
           </h1>
 
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            Archon is a self-hosted electronic lab notebook and accreditation system for
-            laboratories that cannot put their data in someone else&rsquo;s cloud. Every entry,
+            Archon is a dedicated electronic lab notebook and accreditation system for
+            laboratories that cannot put their data on a shared, public platform. Every entry,
             signature and change is sealed into a per-laboratory SHA-256 hash chain — so integrity
             is something you can demonstrate on demand, not something you ask to be believed.
           </p>
@@ -104,7 +104,7 @@ function Hero({ pilot }: { pilot: PilotAvailability }) {
 
           <p className="mt-5 max-w-xl text-sm leading-relaxed text-muted-foreground">
             Every laboratory starts with {TRIAL_DAYS} days of the full product — unlimited users,
-            on your own infrastructure, no card. After that it is licensed per laboratory, and your
+            on a dedicated instance, no card. After that it is licensed per laboratory, and your
             records stay readable and exportable whether or not you renew.
             {pilot.available
               ? ` ${pilot.remaining} of ${pilot.total} pilot places are also still open.`
@@ -129,7 +129,7 @@ function Premise() {
     {
       icon: IconServer2,
       title: "The data cannot leave the building",
-      body: "Ministry policy, ethics approval and grant conditions routinely prohibit moving laboratory data offshore. That rules out the hosted notebooks before a single feature is compared. Archon runs on your own server, and there is nothing to negotiate about where records live.",
+      body: "Ministry policy, ethics approval and grant conditions routinely prohibit moving laboratory data offshore. That rules out the generic hosted notebooks before a single feature is compared. Archon runs on a dedicated, per-laboratory instance, and there is nothing to negotiate about where records live.",
     },
     {
       icon: IconCertificate,
@@ -139,7 +139,7 @@ function Premise() {
     {
       icon: IconFileText,
       title: "A notebook on its own stops at the notes",
-      body: "Self-hosted notebooks will hold your entries, and some do it well. What they will not do is score you against a standard from your live data, keep a competency matrix current, or produce a dated evidence pack on the morning of an assessment. That is the work Archon is paid for.",
+      body: "Generic notebooks will hold your entries, and some do it well. What they will not do is score you against a standard from your live data, keep a competency matrix current, or produce a dated evidence pack on the morning of an assessment. That is the work Archon is paid for.",
     },
   ];
 
@@ -502,7 +502,7 @@ function Sovereignty() {
     },
     {
       title: "We are normally neither controller nor processor of your data",
-      body: "In a standard self-hosted deployment we hold no copy of your laboratory records. A data processing agreement exists anyway, because an assessor will want one on file.",
+      body: "On a standard dedicated deployment we hold no copy of your laboratory records. A data processing agreement exists anyway, because an assessor will want one on file.",
     },
     {
       title: "The AI assistant is off by default, and says so where it counts",
@@ -514,7 +514,7 @@ function Sovereignty() {
     <section id="sovereignty" className="scroll-mt-20 border-b bg-muted/20">
       <div className="mx-auto w-full max-w-6xl px-6 py-16 lg:py-20">
         <div className="max-w-3xl">
-          <Eyebrow>Self-hosting</Eyebrow>
+          <Eyebrow>Data control</Eyebrow>
           <h2 className="mt-4 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
             Commitments we have written into the product, not just the brochure
           </h2>
@@ -650,14 +650,14 @@ function Close() {
         <div className="grid gap-5 md:grid-cols-2">
           <div className="rounded-xl border bg-card p-8">
             <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-              Run it yourself
+              Try it now
             </p>
             <p className="mt-4 text-xl font-semibold tracking-tight">
               Start the {TRIAL_DAYS}-day evaluation
             </p>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
               The complete product — ELN, samples, the audit chain, signatures, the compliance
-              tooling and the validation pack — on your own infrastructure, with unlimited users.
+              tooling and the validation pack — on a dedicated instance, with unlimited users.
               No card, nothing to cancel, and whatever you record during it stays yours to read and
               export afterwards.
             </p>
