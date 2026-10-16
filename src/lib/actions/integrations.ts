@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryWriteAccess } from "@/src/lib/auth/access";
 import { getMember } from "@/src/lib/db/queries/members";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import {
@@ -18,6 +19,11 @@ type AdminAuth =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof getSession>>>; org: NonNullable<Awaited<ReturnType<typeof getOrganizationBySlug>>>; member: NonNullable<Awaited<ReturnType<typeof getMember>>> };
 
 async function requireAdmin(orgSlug: string): Promise<AdminAuth> {
+  // Connecting, testing and disconnecting an integration all write. Gated here
+  // so an action added to this module inherits the check.
+  const licensed = await tryWriteAccess(orgSlug);
+  if (!licensed.ok) return { ok: false, error: licensed.error };
+
   const session = await getSession();
   if (!session) return { ok: false, error: "Unauthorized" };
   const org = await getOrganizationBySlug(orgSlug);

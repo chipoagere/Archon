@@ -14,6 +14,7 @@ import {
   IconCreditCard,
   IconFileInvoice,
   IconMail,
+  IconSparkles,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { cn } from "@/src/lib/utils";
-import { installLicenceAction, removeLicenceAction } from "@/src/lib/actions/licence";
+import {
+  installLicenceAction,
+  removeLicenceAction,
+  startTrialAction,
+} from "@/src/lib/actions/licence";
 import { redeemPilotCodeAction } from "@/src/lib/actions/pilot";
 import { startCheckoutAction, confirmPendingOrderAction } from "@/src/lib/actions/checkout";
 import { PLANS, addedFeatures, type PlanId } from "@/src/lib/licence/plans";
@@ -86,6 +91,9 @@ interface Props {
   returnedStatus: string | null;
   isOwner: boolean;
   isAdmin: boolean;
+  /** False once this laboratory has ever held a licence - one trial per lab. */
+  trialAvailable: boolean;
+  trialDays: number;
 }
 
 /** Where every quotation request goes. One place to change it. */
@@ -94,6 +102,7 @@ const SALES_EMAIL = COMPANY.email.sales.value ?? "";
 const fmt = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : "—");
 
 const SOURCE_LABELS: Record<string, string> = {
+  trial: "Evaluation period",
   manual: "Invoice / licence key",
   pilot: "Pilot programme",
   stripe: "Card (Stripe)",
@@ -114,6 +123,8 @@ export function BillingView({
   returnedStatus,
   isOwner,
   isAdmin,
+  trialAvailable,
+  trialDays,
 }: Props) {
   const router = useRouter();
   const [token, setToken] = React.useState("");
@@ -123,14 +134,21 @@ export function BillingView({
   const [copied, setCopied] = React.useState(false);
 
   const currentTier = entitlements.tier;
-  const onFreeTier = currentTier === "free";
+  /**
+   * Read-only, rather than "on the free tier": there is no free tier any more.
+   * This is a laboratory that has not started its evaluation, or whose licence
+   * has run out. Those two read very differently to the person looking at the
+   * page, so `trialAvailable` separates them wherever it matters.
+   */
+  const readOnly = entitlements.readOnly;
+  const onTrial = licence?.source === "trial" && !entitlements.expired;
 
   /**
    * Confirm a payment the customer has just returned from.
    *
    * Paynow's result callback can be delayed, or blocked entirely by a firewall
    * in front of a self-hosted deployment — in which case the customer is
-   * looking at a page that says Community immediately after paying. Polling on
+   * looking at a page that says read-only immediately after paying. Polling on
    * return closes that window. Idempotent server-side, so it cannot double-grant.
    */
   React.useEffect(() => {
@@ -170,6 +188,32 @@ export function BillingView({
     }
   };
 
+  /**
+   * Start the evaluation period.
+   *
+   * Only reachable when `trialAvailable`, and refused on the server as well -
+   * `startTrial` decides inside its own transaction, so two administrators
+   * clicking at once cannot produce two trials.
+   */
+  const beginTrial = async () => {
+    setBusy("trial");
+    try {
+      const result = await startTrialAction(orgSlug);
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${result.tierLabel} unlocked for ${result.days} days`, {
+        description: result.expiresAt
+          ? `Your evaluation runs until ${result.expiresAt.slice(0, 10)}.`
+          : undefined,
+      });
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const redeemPilot = async () => {
     setBusy("pilot");
     try {
@@ -179,7 +223,7 @@ export function BillingView({
         return;
       }
       toast.success(`${result.tierLabel} unlocked for ${result.durationDays} days`, {
-        description: `Your pilot runs until ${result.expiresAt.slice(0, 10)}, then returns to Community.`,
+        description: `Your pilot runs until ${result.expiresAt.slice(0, 10)}; after that the laboratory is read-only until a licence is installed.`,
       });
       setPilotInput("");
       router.refresh();
@@ -213,7 +257,9 @@ export function BillingView({
         toast.error(result.error);
         return;
       }
-      toast.success("Licence removed. This laboratory is now on the Community tier.");
+      toast.success("Licence removed. This laboratory is now read-only.", {
+        description: "Its records stay readable and exportable. Install a licence to resume work.",
+      });
       setConfirmRemove(false);
       router.refresh();
     } finally {
@@ -271,19 +317,24 @@ export function BillingView({
           <p className="text-sm font-medium">This licence could not be verified</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{verificationError}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            The laboratory is running on the Community tier meanwhile. Your records are unaffected.
+            The laboratory is read-only meanwhile. Your records are unaffected and stay readable
+            and exportable.
           </p>
         </Notice>
       )}
 
       {entitlements.expired && (
-        <Notice tone="amber" icon>
+        <Notice tone="red" icon>
           <p className="text-sm font-medium">
-            Your licence expired on {fmt(entitlements.expiresAt)}
+            {entitlements.source === "trial"
+              ? `Your evaluation ended on ${fmt(entitlements.expiresAt)}`
+              : `Your licence expired on ${fmt(entitlements.expiresAt)}`}{" "}
+            &mdash; this laboratory is read-only
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Compliance features are paused. Every record, the audit trail and all signatures remain
-            intact and fully accessible &mdash; renew whenever you are ready.
+            Recording new work is paused. Every record, the audit trail and all signatures remain
+            intact, readable, searchable and exportable &mdash; indefinitely, with no deletion and
+            no time limit. A licence resumes exactly where you left off.
           </p>
         </Notice>
       )}
@@ -297,7 +348,7 @@ export function BillingView({
           <p className="mt-0.5 text-sm text-muted-foreground">
             We hold capabilities open for a short grace period so a renewal moving through
             procurement does not interrupt your work. Request a quotation below and we will invoice
-            you. After {fmt(entitlements.graceEndsAt)} the laboratory returns to Community &mdash; your
+            you. After {fmt(entitlements.graceEndsAt)} the laboratory becomes read-only &mdash; your
             records, audit trail and signatures are unaffected either way.
           </p>
         </Notice>
@@ -306,8 +357,11 @@ export function BillingView({
       {entitlements.expiringSoon && !entitlements.expired && !entitlements.inGrace && (
         <Notice tone="amber" icon>
           <p className="text-sm">
-            Your licence expires on <strong>{fmt(entitlements.expiresAt)}</strong>. Renew to avoid
-            interruption to compliance reporting.
+            {onTrial ? "Your evaluation ends on " : "Your licence expires on "}
+            <strong>{fmt(entitlements.expiresAt)}</strong>.{" "}
+            {onTrial
+              ? "After that the laboratory is read-only until a licence is installed. Institutional purchase orders take weeks, so it is worth asking for the invoice now."
+              : "Renew to avoid an interruption to recording and to compliance reporting."}
           </p>
         </Notice>
       )}
@@ -325,7 +379,7 @@ export function BillingView({
               variant="outline"
               className={cn(
                 "text-xs",
-                onFreeTier
+                readOnly
                   ? "border-slate-500/25 bg-slate-500/10 text-slate-500"
                   : "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
               )}
@@ -350,10 +404,36 @@ export function BillingView({
               {licence.note && <Row label="Note" value={licence.note} />}
             </dl>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              This laboratory is running the Community tier. The notebook, samples, protocols, inventory,
-              audit trail and electronic signatures are all fully available and always will be.
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                This laboratory holds no current licence, so it is{" "}
+                <strong className="font-medium text-foreground">read-only</strong>. Everything it
+                has already recorded &mdash; entries, samples, protocols, inventory, the audit
+                trail and every signature &mdash; stays readable, searchable and exportable,
+                indefinitely. Recording new work needs a licence.
+              </p>
+
+              {isAdmin && trialAvailable && (
+                <div className="rounded-lg border bg-muted/30 p-4">
+                  <p className="text-sm font-medium">
+                    This laboratory has not used its evaluation period
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {trialDays} days of {TIER_LABELS.max}, with nothing to pay and nothing to
+                    cancel. One per laboratory.
+                  </p>
+                  <Button
+                    size="sm"
+                    className="mt-3 gap-1.5"
+                    disabled={busy !== null}
+                    onClick={beginTrial}
+                  >
+                    <IconSparkles className="size-3.5" />
+                    {busy === "trial" ? "Starting..." : `Start the ${trialDays}-day evaluation`}
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
 
           {isOwner && licence && !entitlements.expired && (
@@ -372,7 +452,7 @@ export function BillingView({
 
       {/* ── Pilot programme ────────────────────────────────────────────── */}
 
-      {isAdmin && onFreeTier && !pilot.alreadyRedeemed && pilot.available && (
+      {isAdmin && readOnly && !pilot.alreadyRedeemed && pilot.available && (
         <Card className="border-2 border-dashed">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -383,8 +463,9 @@ export function BillingView({
               </Badge>
             </CardTitle>
             <CardDescription>
-              Unlocks every capability for {pilot.durationDays} days, free. It expires on its own and
-              returns this laboratory to Community &mdash; nothing is lost and nothing auto-renews.
+              Unlocks every capability for {pilot.durationDays} days, free &mdash; twice the
+              standard evaluation. It expires on its own and leaves this laboratory read-only;
+              nothing is lost and nothing auto-renews.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -418,7 +499,7 @@ export function BillingView({
         </Card>
       )}
 
-      {pilot.alreadyRedeemed && onFreeTier && (
+      {pilot.alreadyRedeemed && readOnly && (
         <Notice tone="muted">
           This laboratory has already used its pilot. To continue with the paid capabilities, choose
           a plan below or ask us for an invoice.
@@ -618,9 +699,10 @@ export function BillingView({
       )}
 
       <p className="text-xs leading-relaxed text-muted-foreground">
-        An expired or removed licence returns this laboratory to the Community tier. It never removes
-        access to your records: every entry, sample, protocol, dataset, audit entry and signature
-        stays readable and exportable, indefinitely. See our{" "}
+        An expired or removed licence makes this laboratory read-only: new work cannot be recorded
+        until a licence is installed. It never removes access to your records &mdash; every entry,
+        sample, protocol, dataset, audit entry and signature stays readable and exportable,
+        indefinitely, with no deletion and no time limit. See our{" "}
         <Link href="/legal/terms" className="underline underline-offset-4">
           terms
         </Link>
@@ -632,9 +714,11 @@ export function BillingView({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this licence?</AlertDialogTitle>
             <AlertDialogDescription>
-              This laboratory will return to the Community tier and compliance features will be paused. No
-              records, audit entries or signatures are deleted, and you can re-activate the same key
-              at any time before it expires.
+              This laboratory will become read-only: nobody will be able to record new work &mdash;
+              no notebook entries, samples, inventory movements or attendance &mdash; and the
+              compliance tooling will be paused. No records, audit entries or signatures are
+              deleted, everything stays readable and exportable, and you can re-install the same
+              key at any time before it expires.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

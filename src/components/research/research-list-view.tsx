@@ -31,6 +31,7 @@ import {
   archiveResearchAction,
   reopenResearchAction,
 } from "@/src/lib/actions/research";
+import { TIER_LABELS as LICENCE_TIER_LABELS } from "@/src/lib/licence/types";
 
 /**
  * The laboratory's researches.
@@ -62,11 +63,8 @@ interface Capacity {
   tier: "free" | "pro" | "max";
 }
 
-const TIER_LABELS: Record<string, string> = {
-  free: "Community",
-  pro: "Professional",
-  max: "Accredited",
-};
+/** Re-exported rather than restated — see src/lib/licence/types.ts. */
+const TIER_LABELS: Record<string, string> = LICENCE_TIER_LABELS;
 
 function relativeTime(value: Date | string | null): string {
   if (!value) return "";

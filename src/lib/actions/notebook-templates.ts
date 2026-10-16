@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { notebook } from "@/src/lib/db/schema";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { encryptField, decryptField } from "@/src/lib/crypto/field-encryption";
 import {
   getLibraryTemplate,
@@ -40,7 +40,7 @@ export async function createDocumentAction(data: {
   title?: string;
   parentId?: string | null;
 }) {
-  const access = await tryResourceAccess("project", data.projectId, data.orgSlug);
+  const access = await tryResourceWrite("project", data.projectId, data.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 
@@ -62,7 +62,7 @@ export async function createDocumentAction(data: {
     if (!source || !source.isTemplate) return { error: "Template not found" };
 
     // A template from another tenant must not be readable through this path.
-    const sourceAccess = await tryResourceAccess("notebook", source.id, data.orgSlug);
+    const sourceAccess = await tryResourceWrite("notebook", source.id, data.orgSlug);
     if (!sourceAccess.ok) return { error: "Template not found" };
 
     content = decryptField(source.content ?? "") ?? blankEditorState();
@@ -129,7 +129,7 @@ export async function createDocumentAction(data: {
 
 /** Mark an existing entry as a reusable organization template. */
 export async function saveAsTemplateAction(notebookId: string, orgSlug: string) {
-  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  const access = await tryResourceWrite("notebook", notebookId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -155,7 +155,7 @@ export async function saveAsTemplateAction(notebookId: string, orgSlug: string) 
 
 /** Stop offering an organization template in the gallery. */
 export async function unmarkTemplateAction(notebookId: string, orgSlug: string) {
-  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  const access = await tryResourceWrite("notebook", notebookId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -188,7 +188,7 @@ export async function createTemplateAction(data: {
   content?: string;
   orgSlug: string;
 }) {
-  const access = await tryResourceAccess("project", data.projectId, data.orgSlug);
+  const access = await tryResourceWrite("project", data.projectId, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

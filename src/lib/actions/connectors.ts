@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryWriteAccess } from "@/src/lib/auth/access";
 import { getMember } from "@/src/lib/db/queries/members";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import {
@@ -61,6 +62,23 @@ async function requireAdmin(orgSlug: string) {
   return { ok: true as const, session, org };
 }
 
+/**
+ * `requireAdmin`, for a mutation.
+ *
+ * Recording work is licensed, so every write in this module needs a current
+ * licence as well as the admin role. Resolving the context twice costs nothing
+ * — `getOrgContext` is request-cached — and keeping the two checks in separate
+ * wrappers means the read actions below are not accidentally paywalled with
+ * them.
+ */
+async function requireAdminWrite(orgSlug: string) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return auth;
+  const licensed = await tryWriteAccess(orgSlug);
+  if (!licensed.ok) return { ok: false as const, error: licensed.error };
+  return auth;
+}
+
 // Auth headers are built inside `connectorFetch` — the one place a decrypted
 // credential is allowed to touch a request.
 
@@ -96,7 +114,7 @@ export async function createConnectorAction(
     allowPrivateNetwork?: boolean;
   }
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { session, org } = auth;
 
@@ -137,7 +155,7 @@ export async function updateConnectorAction(
     allowPrivateNetwork?: boolean;
   }
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org } = auth;
 
@@ -160,7 +178,7 @@ export async function updateConnectorAction(
 }
 
 export async function deleteConnectorAction(orgSlug: string, connectorId: string) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org } = auth;
 
@@ -187,7 +205,7 @@ export async function getConnectorsAction(orgSlug: string) {
 // ── Test connector (ping the base URL) ───────────────────────────────────────
 
 export async function testConnectorAction(orgSlug: string, connectorId: string) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org, session } = auth;
 
@@ -252,7 +270,7 @@ export async function createEndpointAction(
     queryParams?: Record<string, string>;
   }
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org } = auth;
 
@@ -297,7 +315,7 @@ export async function updateEndpointAction(
     enabled: boolean;
   }>
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
 
   const owner = await endpointOrgId(endpointId);
@@ -313,7 +331,7 @@ export async function updateEndpointAction(
 }
 
 export async function deleteEndpointAction(orgSlug: string, endpointId: string) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
 
   const owner = await endpointOrgId(endpointId);
@@ -336,7 +354,7 @@ export async function executeEndpointAction(
   endpointId: string,
   vars: Record<string, string> = {}
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org, session } = auth;
 
@@ -467,7 +485,7 @@ export async function setWriteEnabledAction(
   connectorId: string,
   enabled: boolean,
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { error: auth.error };
   const { org, session } = auth;
 

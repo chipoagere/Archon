@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { calibrationRecord, equipment, user as userTable } from "@/src/lib/db/schema";
-import { tryOrgAccess, tryResourceAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess, tryResourceAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { logAuditEvent } from "./audit";
 
@@ -46,7 +46,7 @@ export interface RecordCalibrationInput {
 }
 
 export async function recordCalibrationAction(input: RecordCalibrationInput) {
-  const access = await tryResourceAccess("equipment", input.equipmentId, input.orgSlug);
+  const access = await tryResourceWrite("equipment", input.equipmentId, input.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 
@@ -154,7 +154,7 @@ export async function setCalibrationScheduleAction(input: {
   calibrationIntervalMonths?: number | null;
   nextCalibrationDate?: string | null;
 }) {
-  const access = await tryResourceAccess("equipment", input.equipmentId, input.orgSlug);
+  const access = await tryResourceWrite("equipment", input.equipmentId, input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);

@@ -8,7 +8,7 @@ import {
   createMaintenanceRecord,
 } from "@/src/lib/db/queries/equipment";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide } from "@/src/lib/auth/access";
+import { requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { AccessError } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
@@ -27,7 +27,7 @@ export async function createEquipmentAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(data.orgSlug);
+  const access = await tryWriteAccess(data.orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -87,7 +87,7 @@ export async function updateEquipmentAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("equipment", id, data.orgSlug);
+  const access = await tryResourceWrite("equipment", id, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -126,7 +126,7 @@ export async function logMaintenanceAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("equipment", data.equipmentId, data.orgSlug);
+  const access = await tryResourceWrite("equipment", data.equipmentId, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -165,7 +165,7 @@ export async function deleteEquipmentAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("equipment", id, orgSlug);
+  const access = await tryResourceWrite("equipment", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

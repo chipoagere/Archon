@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/src/components/dashboard/app-sidebar";
 import { AppHeader } from "@/src/components/dashboard/app-header";
 import { LabAssistant } from "@/src/components/assistant/lab-assistant";
+import { LicenceBanner } from "@/src/components/billing/licence-banner";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { isAiEnabled } from "@/src/lib/env";
 import { OfflineSyncProvider } from "@/src/components/offline/offline-sync-provider";
@@ -91,6 +92,18 @@ export default async function OrgLayout({
               <SidebarInset>
                 <AppHeader />
                 <main className="flex-1 overflow-y-auto">
+                  {/*
+                    Above the content rather than inside each page: the licence
+                    is a property of the laboratory, not of the page somebody
+                    happens to be on, and a read-only laboratory should learn
+                    that from the first screen it opens rather than from a
+                    failed save.
+                  */}
+                  <LicenceBanner
+                    entitlements={ctx.entitlements}
+                    orgSlug={orgSlug}
+                    isAdmin={ctx.role === "owner" || ctx.role === "admin"}
+                  />
                   <ErrorBoundary>
                     {children}
                   </ErrorBoundary>

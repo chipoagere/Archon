@@ -36,9 +36,11 @@ export default function SecurityPage() {
         concurrent writes cannot produce a forked chain.
       </p>
       <p>
-        <strong>This runs on every tier, including Community, permanently.</strong> We do not sell a
-        weaker guarantee about a laboratory&rsquo;s own data. What the paid tiers add is the ability to{" "}
-        <em>verify and demonstrate</em> the chain to an assessor — not the protection itself.
+        <strong>This runs on every tier, permanently, and after a licence lapses.</strong> We do
+        not sell a weaker guarantee about a laboratory&rsquo;s own data, and an audit trail with
+        gaps in it where a licence expired would be worth less than none. What the paid tiers add
+        is the ability to <em>verify and demonstrate</em> the chain to an assessor — not the
+        protection itself.
       </p>
 
       <h3>Electronic signatures</h3>

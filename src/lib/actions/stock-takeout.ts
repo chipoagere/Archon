@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { stockItem, stockTransaction } from "@/src/lib/db/schema";
-import { tryOrgAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { env } from "@/src/lib/env";
 import {
   generateItemQrToken,
@@ -112,7 +112,7 @@ export async function takeOutStockAction(input: {
   quantity: number;
   notes?: string;
 }): Promise<{ success: true; data: TakeOutResult } | { error: string }> {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 

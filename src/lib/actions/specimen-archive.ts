@@ -10,7 +10,7 @@ import {
   getStorageUnit,
 } from "@/src/lib/db/queries/specimen-archive";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createStorageUnitAction(
@@ -28,7 +28,7 @@ export async function createStorageUnitAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -37,7 +37,7 @@ export async function createStorageUnitAction(
   }
 
   if (data.parentId) {
-    const parentAccess = await tryResourceAccess("storageUnit", data.parentId, orgSlug);
+    const parentAccess = await tryResourceWrite("storageUnit", data.parentId, orgSlug);
     if (!parentAccess.ok) return { error: parentAccess.error };
   }
 
@@ -86,11 +86,11 @@ export async function updateStorageUnitAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("storageUnit", id, orgSlug);
+  const access = await tryResourceWrite("storageUnit", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   if (data.parentId) {
-    const parentAccess = await tryResourceAccess("storageUnit", data.parentId, orgSlug);
+    const parentAccess = await tryResourceWrite("storageUnit", data.parentId, orgSlug);
     if (!parentAccess.ok) return { error: parentAccess.error };
   }
 
@@ -115,7 +115,7 @@ export async function deleteStorageUnitAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("storageUnit", id, orgSlug);
+  const access = await tryResourceWrite("storageUnit", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -144,9 +144,9 @@ export async function storeSpecimenAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const sampleAccess = await tryResourceAccess("sample", sampleId, orgSlug);
+  const sampleAccess = await tryResourceWrite("sample", sampleId, orgSlug);
   if (!sampleAccess.ok) return { error: sampleAccess.error };
-  const unitAccess = await tryResourceAccess("storageUnit", storageUnitId, orgSlug);
+  const unitAccess = await tryResourceWrite("storageUnit", storageUnitId, orgSlug);
   if (!unitAccess.ok) return { error: unitAccess.error };
 
   try {
@@ -178,7 +178,7 @@ export async function removeSpecimenAction(locationId: string, orgSlug: string) 
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("specimenLocation", locationId, orgSlug);
+  const access = await tryResourceWrite("specimenLocation", locationId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

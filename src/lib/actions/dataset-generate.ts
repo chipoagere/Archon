@@ -10,7 +10,7 @@ import {
   workflow as workflowTable,
   sampleFolder as sampleFolderTable,
 } from "@/src/lib/db/schema";
-import { tryOrgAccess, tryResourceAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceAccess, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { putObject, getObject } from "@/src/lib/storage";
 import {
   getDatasetSource,
@@ -142,7 +142,7 @@ export interface GenerateDatasetInput {
 export async function generateDatasetAction(
   input: GenerateDatasetInput,
 ): Promise<{ success: true; data: { id: string; rowCount: number; fileName: string } } | { error: string }> {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 
@@ -155,7 +155,7 @@ export async function generateDatasetAction(
   // A project filter must belong to this organization; the source queries scope
   // by org already, but an unchecked id here would be recorded as provenance.
   if (input.projectId) {
-    const projectAccess = await tryResourceAccess("project", input.projectId, input.orgSlug);
+    const projectAccess = await tryResourceWrite("project", input.projectId, input.orgSlug);
     if (!projectAccess.ok) return { error: "Project not found" };
   }
 

@@ -400,7 +400,7 @@ export async function GET(request: NextRequest) {
         BLOB_READ_WRITE_TOKEN: !!process.env.BLOB_READ_WRITE_TOKEN,
         /**
          * Without this, no licence key can be verified — so a laboratory that
-         * has paid stays on the Community tier and the error they see says their
+         * has paid stays read-only and the error they see says their
          * key is invalid, which points the investigation at the key rather
          * than at the deployment missing a variable. Reported here because
          * that failure is otherwise indistinguishable from a bad key.

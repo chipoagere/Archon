@@ -21,6 +21,7 @@ import {
   IconArrowLeft,
   IconBan,
   IconDeviceFloppy,
+  IconEdit,
   IconFunction,
   IconUser,
 } from "@tabler/icons-react";
@@ -41,6 +42,7 @@ import {
 import { RejectSampleDialog } from "@/src/components/samples/reject-sample-dialog";
 import { ResultFlagBadge } from "./result-flag-badge";
 import { SampleReportPanel } from "@/src/components/samples/sample-report-panel";
+import { CorrectAndEscalateDialog } from "./correct-and-escalate-dialog";
 import type { LabFieldDefinition, SampleResult } from "@/src/lib/db/schema";
 
 export type WorksheetSampleInfo = {
@@ -95,6 +97,7 @@ export function WorksheetView({
   const [dirty, setDirty] = React.useState<Set<string>>(new Set());
   const [saving, setSaving] = React.useState(false);
   const [rejectOpen, setRejectOpen] = React.useState(false);
+  const [escalateOpen, setEscalateOpen] = React.useState(false);
 
   const rejected = sample.status === "REJECTED";
   const locked = rejected;
@@ -296,6 +299,28 @@ export function WorksheetView({
         isVerified={reportVerified}
         currentUserId={currentUserId}
         testPerformerIds={testPerformerIds}
+      />
+
+      {!rejected && !reportVerified && (
+        <div>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEscalateOpen(true)}>
+            <IconEdit className="h-4 w-4" />
+            Correct a result &amp; escalate
+          </Button>
+          <p className="text-xs text-muted-foreground mt-1">
+            Reviewing and found an error? Fix it here with a reason — it will route to a
+            different, second verifier instead of sending it back to whoever entered it.
+          </p>
+        </div>
+      )}
+
+      <CorrectAndEscalateDialog
+        open={escalateOpen}
+        onOpenChange={setEscalateOpen}
+        orgSlug={orgSlug}
+        sampleId={sample.id}
+        worksheet={worksheet}
+        onCorrected={() => router.refresh()}
       />
 
       <RejectSampleDialog

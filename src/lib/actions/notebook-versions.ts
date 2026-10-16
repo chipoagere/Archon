@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { notebook, notebookVersion } from "@/src/lib/db/schema";
-import { tryResourceAccess } from "@/src/lib/auth/access";
+import { tryResourceAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { getNotebookById, updateNotebook } from "@/src/lib/db/queries/notebooks";
 import {
   getNotebookVersion,
@@ -84,7 +84,7 @@ export async function restoreNotebookVersionAction(
   versionId: string,
   orgSlug: string,
 ) {
-  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  const access = await tryResourceWrite("notebook", notebookId, orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 

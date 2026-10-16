@@ -67,23 +67,25 @@ const FAQS: { q: string; a: React.ReactNode }[] = [
     a: (
       <>
         Nothing is deleted and nobody is locked out. Archon gives a 14-day grace period past the
-        stated expiry before paid capabilities step back down to the free tier — enough to absorb a
-        purchase order moving slowly through finance, not a free extension of the term. Your data and
-        the audit trail keep working regardless; what a lapsed licence removes is the ability to{" "}
-        <em>demonstrate</em> integrity to an assessor (readiness scoring, evidence packs, the API),
-        not the integrity itself.
+        stated expiry — enough to absorb a purchase order moving slowly through finance, not a free
+        extension of the term — and after that the laboratory becomes read-only. Every record,
+        signature and audit entry stays readable, searchable and exportable indefinitely, with no
+        time limit; what stops is recording new work, along with the ability to{" "}
+        <em>demonstrate</em> integrity to an assessor (readiness scoring, evidence packs, the API).
+        Installing a licence resumes everything exactly where it was.
       </>
     ),
   },
   {
-    q: "Is there a free tier, and what's missing from it?",
+    q: "Is there a free tier?",
     a: (
       <>
-        Yes — a complete electronic lab notebook with the full audit chain and electronic signatures,
-        permanently, with no research-count limit. What paid tiers add is compliance and accreditation
-        tooling: framework readiness scoring, evidence packs, the API and webhooks, quality management
-        (nonconformity/CAPA, competency, calibration), and — on the top tier — the validation
-        documentation pack and named support.
+        No. Every new laboratory gets 30 days of the top tier automatically — no card, nothing to
+        enter, one per laboratory — and after that recording work requires a licence. What is free
+        permanently is <em>reading</em>: a laboratory with no licence keeps every record,
+        signature and audit entry it has written, readable, searchable and exportable, with no
+        deletion and no time limit. We would rather charge for the product than run a free tier we
+        cannot support, and rather be plain about it than discover it with you later.
       </>
     ),
   },

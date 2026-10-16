@@ -14,7 +14,7 @@ import { createProtocolExecution } from "@/src/lib/db/queries/protocol-execution
 import { createSopCompletion } from "@/src/lib/db/queries/sops";
 import { createSampleSchema, updateSampleStageSchema, bulkCreateSamplesSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryResearchAccess, tryResourceAccess } from "@/src/lib/auth/access";
+import { tryResearchWrite, tryResourceAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
 import type { StageDefinition } from "@/src/lib/db/schema";
@@ -68,7 +68,7 @@ export async function createSampleAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const research = await tryResearchAccess(data.orgSlug, data.projectId);
+  const research = await tryResearchWrite(data.orgSlug, data.projectId);
   if (!research.ok) return { error: research.error };
   if (research.ctx.isArchived) {
     return { error: `"${research.ctx.researchName}" is archived. Reopen it to record new work.` };
@@ -77,7 +77,7 @@ export async function createSampleAction(data: {
     return { error: "You have read-only access to this research." };
   }
 
-  const workflowAccess = await tryResourceAccess("workflow", data.workflowId, data.orgSlug);
+  const workflowAccess = await tryResourceWrite("workflow", data.workflowId, data.orgSlug);
   if (!workflowAccess.ok) return { error: workflowAccess.error };
 
   // Assigning an ID happens before validation so a blank/omitted externalId
@@ -215,7 +215,7 @@ export async function updateSampleStageAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sampleStage", stageId, data.orgSlug);
+  const access = await tryResourceWrite("sampleStage", stageId, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const validated = updateSampleStageSchema.safeParse({
@@ -269,7 +269,7 @@ export async function advanceSampleAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sample", sampleId, orgSlug);
+  const access = await tryResourceWrite("sample", sampleId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -355,7 +355,7 @@ export async function rejectSampleAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sample", sampleId, orgSlug);
+  const access = await tryResourceWrite("sample", sampleId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   const trimmedReason = reason.trim();
@@ -425,7 +425,7 @@ export async function bulkCreateSamplesAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const research = await tryResearchAccess(data.orgSlug, data.projectId);
+  const research = await tryResearchWrite(data.orgSlug, data.projectId);
   if (!research.ok) return { error: research.error };
   if (research.ctx.isArchived) {
     return { error: `"${research.ctx.researchName}" is archived. Reopen it to record new work.` };
@@ -434,7 +434,7 @@ export async function bulkCreateSamplesAction(data: {
     return { error: "You have read-only access to this research." };
   }
 
-  const workflowAccess = await tryResourceAccess("workflow", data.workflowId, data.orgSlug);
+  const workflowAccess = await tryResourceWrite("workflow", data.workflowId, data.orgSlug);
   if (!workflowAccess.ok) return { error: workflowAccess.error };
 
   const validated = bulkCreateSamplesSchema.safeParse({
@@ -575,7 +575,7 @@ export async function deleteSampleAction(sampleId: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sample", sampleId, orgSlug);
+  const access = await tryResourceWrite("sample", sampleId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

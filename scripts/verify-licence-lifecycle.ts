@@ -15,12 +15,14 @@
 import "dotenv/config";
 import { buildLicencePayload, signLicence, verifyLicence } from "../src/lib/licence/sign";
 import {
-  COMMUNITY_ENTITLEMENTS,
+  ARCHIVE_ENTITLEMENTS,
+  FEATURES,
   GRACE_PERIOD_DAYS,
   GRACE_PERIOD_MS,
   TIER_FEATURES,
   TIER_LABELS,
   normaliseTier,
+  withCoreFeatures,
   type Entitlements,
   type Tier,
 } from "../src/lib/licence/types";
@@ -58,7 +60,7 @@ function keyExpiring(tier: Tier, isoDate: string): string {
 function resolve(token: string, at: Date): Entitlements & { signatureValid: boolean } {
   const result = verifyLicence(token);
   if (!result.valid) {
-    return { ...COMMUNITY_ENTITLEMENTS, signatureValid: false };
+    return { ...ARCHIVE_ENTITLEMENTS, signatureValid: false };
   }
 
   const expiresAt = new Date(result.payload.exp * 1000);
@@ -69,16 +71,18 @@ function resolve(token: string, at: Date): Entitlements & { signatureValid: bool
 
   if (past && !inGrace) {
     return {
-      ...COMMUNITY_ENTITLEMENTS,
+      ...ARCHIVE_ENTITLEMENTS,
       expiresAt,
       expired: true,
       signatureValid: true,
     };
   }
 
+  const features = withCoreFeatures(tier, result.payload.features);
+
   return {
     tier,
-    features: result.payload.features,
+    features,
     expiresAt,
     expired: false,
     expiringSoon: inGrace || expiresAt.getTime() - at.getTime() < 30 * 24 * 60 * 60 * 1000,
@@ -86,6 +90,8 @@ function resolve(token: string, at: Date): Entitlements & { signatureValid: bool
     graceEndsAt: inGrace ? graceEndsAt : null,
     organizationName: result.payload.name,
     reference: result.payload.ref ?? null,
+    source: "manual",
+    readOnly: !features.includes(FEATURES.RECORDS),
     signatureValid: true,
   };
 }

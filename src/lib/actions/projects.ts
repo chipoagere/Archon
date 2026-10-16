@@ -5,6 +5,7 @@ import { createProject as createProjectQuery, deleteProject as deleteProjectQuer
 import { createProjectSchema } from "@/src/lib/validations/project";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getMember } from "@/src/lib/db/queries/members";
+import { checkRecordingForOrg } from "@/src/lib/auth/access";
 import { db } from "@/src/lib/db";
 import { project } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -24,6 +25,9 @@ export async function createProjectAction(data: {
 
   const member = await getMember(data.organizationId, session.user.id);
   if (!member) return { error: "Not a member of this organization" };
+
+  const licensed = await checkRecordingForOrg(data.organizationId);
+  if (!licensed.ok) return { error: licensed.error };
 
   const validated = createProjectSchema.safeParse({
     name: data.name,
@@ -74,6 +78,9 @@ export async function toggleProjectStarAction(projectId: string, orgSlug: string
     const member = await getMember(existing.organizationId, session.user.id);
     if (!member) return { error: "Not a member of this organization" };
 
+    const licensed = await checkRecordingForOrg(existing.organizationId);
+    if (!licensed.ok) return { error: licensed.error };
+
     const newStarredState = !existing.isStarred;
     await db.update(project).set({ isStarred: newStarredState, updatedAt: new Date() }).where(eq(project.id, projectId));
 
@@ -95,6 +102,9 @@ export async function updateProjectAction(id: string, data: { name?: string; des
 
   const member = await getMember(existing.organizationId, session.user.id);
   if (!member) return { error: "Not a member of this organization" };
+
+  const licensed = await checkRecordingForOrg(existing.organizationId);
+  if (!licensed.ok) return { error: licensed.error };
 
   try {
     await db.update(project).set({ name: data.name, description: data.description, color: data.color, updatedAt: new Date() }).where(eq(project.id, id));
@@ -120,6 +130,9 @@ export async function deleteProjectAction(projectId: string, orgSlug: string) {
   if (!member || (member.role !== "owner" && member.role !== "admin")) {
     return { error: "Only admins and owners can delete projects" };
   }
+
+  const licensed = await checkRecordingForOrg(existing.organizationId);
+  if (!licensed.ok) return { error: licensed.error };
 
   try {
     await deleteProjectQuery(projectId);

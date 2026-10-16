@@ -9,7 +9,7 @@ import {
   createSopCompletion,
 } from "@/src/lib/db/queries/sops";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import type { SopStep, SopStepCompletion } from "@/src/types";
 import { db } from "@/src/lib/db";
@@ -33,7 +33,7 @@ export async function createSopAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(data.orgSlug);
+  const access = await tryWriteAccess(data.orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -93,7 +93,7 @@ export async function updateSopAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sop", id, data.orgSlug);
+  const access = await tryResourceWrite("sop", id, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -128,7 +128,7 @@ export async function deleteSopAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sop", id, orgSlug);
+  const access = await tryResourceWrite("sop", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -161,7 +161,7 @@ export async function updateSopCompletionAction(
   const session = await getSession();
   if (!session) return { success: false as const, error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sopCompletion", completionId, data.orgSlug);
+  const access = await tryResourceWrite("sopCompletion", completionId, data.orgSlug);
   if (!access.ok) return { success: false as const, error: access.error };
 
   try {
@@ -195,7 +195,7 @@ export async function toggleSopStepAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("sopCompletion", completionId, orgSlug);
+  const access = await tryResourceWrite("sopCompletion", completionId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

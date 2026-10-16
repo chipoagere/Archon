@@ -7,7 +7,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { electronicSignature } from "@/src/lib/db/schema";
 import { auth } from "@/src/lib/auth/auth";
-import { tryOrgAccess, tryResourceAccess, type ResourceKind } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceWrite, tryWriteAccess, type ResourceKind } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import { checkRateLimit } from "@/src/lib/security/rate-limit";
 
@@ -71,7 +71,7 @@ export interface SignRecordInput {
 }
 
 export async function signRecordAction(input: SignRecordInput) {
-  const access = await tryResourceAccess(input.resourceKind, input.resourceId, input.orgSlug);
+  const access = await tryResourceWrite(input.resourceKind, input.resourceId, input.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 
@@ -176,7 +176,7 @@ export async function invalidateSignatureAction(
   signatureId: string,
   reason: string,
 ) {
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 

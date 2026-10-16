@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { competency, competencyRecord, member, user as userTable } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { logAuditEvent } from "./audit";
 
@@ -33,7 +33,7 @@ export interface CreateCompetencyInput {
 }
 
 export async function createCompetencyAction(input: CreateCompetencyInput) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -84,7 +84,7 @@ export async function updateCompetencyAction(input: {
   requiredSopIds?: string[];
   revalidationMonths?: number | null;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -125,7 +125,7 @@ export async function updateCompetencyAction(input: {
 }
 
 export async function deleteCompetencyAction(orgSlug: string, id: string) {
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -173,7 +173,7 @@ export async function setCompetencyRecordAction(input: {
   assessmentNotes?: string;
   evidenceUrl?: string;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);

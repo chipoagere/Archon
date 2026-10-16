@@ -38,6 +38,7 @@
     "licence:issue": "npx tsx scripts/licence-issue.ts",
     "licence:verify": "npx tsx scripts/verify-licence.ts",
     "licence:lifecycle": "npx tsx scripts/verify-licence-lifecycle.ts",
+    "licence:trials": "npx tsx scripts/start-trials.ts",
     "verify:isolation": "npx tsx scripts/verify-tenant-isolation.ts",
     "verify:entitlements": "npx tsx scripts/verify-entitlements.ts",
     "verify:queries": "npx tsx scripts/verify-queries.ts",

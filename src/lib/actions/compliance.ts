@@ -14,7 +14,7 @@ import {
 } from "@/src/lib/db/queries/compliance";
 import { logAuditEvent } from "./audit";
 import type { FrameworkRequirement } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 
 async function requireMember(orgSlug: string) {

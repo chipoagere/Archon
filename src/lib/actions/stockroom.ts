@@ -11,7 +11,7 @@ import {
 import { acknowledgeStockAlert } from "@/src/lib/db/queries/stock-alerts";
 import { raiseLowStockAlert, clearOpenExpiryAlerts } from "@/src/lib/inventory/stock-alerts";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 function computeStatus(quantity: number, minimumQuantity: number): "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" {
@@ -40,7 +40,7 @@ export async function createStockItemAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(data.orgSlug);
+  const access = await tryWriteAccess(data.orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -49,7 +49,7 @@ export async function createStockItemAction(data: {
   }
 
   if (data.supplierId) {
-    const supplierAccess = await tryResourceAccess("supplier", data.supplierId, data.orgSlug);
+    const supplierAccess = await tryResourceWrite("supplier", data.supplierId, data.orgSlug);
     if (!supplierAccess.ok) return { error: supplierAccess.error };
   }
 
@@ -110,7 +110,7 @@ export async function updateStockItemAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("stockItem", id, data.orgSlug);
+  const access = await tryResourceWrite("stockItem", id, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -174,7 +174,7 @@ export async function adjustStockQuantityAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("stockItem", data.stockItemId, data.orgSlug);
+  const access = await tryResourceWrite("stockItem", data.stockItemId, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -246,7 +246,7 @@ export async function acknowledgeStockAlertAction(alertId: string, orgSlug: stri
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -265,7 +265,7 @@ export async function deleteStockItemAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("stockItem", id, orgSlug);
+  const access = await tryResourceWrite("stockItem", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

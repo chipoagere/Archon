@@ -19,7 +19,7 @@ import {
   complianceFramework,
   organizationFramework,
 } from "@/src/lib/db/schema";
-import { tryOrgAccess, requireRole, type OrgContext } from "@/src/lib/auth/access";
+import { requireRole, tryOrgAccess, tryWriteAccess, type OrgContext } from "@/src/lib/auth/access";
 import { BUILT_IN_FRAMEWORKS } from "@/src/lib/compliance/built-in-frameworks";
 import { adoptFramework, dropFramework } from "@/src/lib/db/queries/compliance";
 import { logAuditEvent } from "./audit";
@@ -34,6 +34,23 @@ async function requireAdmin(
   } catch {
     return { ok: false, error: "Changing which standards apply requires the owner or admin role." };
   }
+  return auth;
+}
+
+/**
+ * `requireAdmin`, for a mutation.
+ *
+ * Recording work is licensed, so every write in this module needs a current
+ * licence as well as the admin role. Resolving the context twice costs nothing
+ * — `getOrgContext` is request-cached — and keeping the two checks in separate
+ * wrappers means the read actions below are not accidentally paywalled with
+ * them.
+ */
+async function requireAdminWrite(orgSlug: string) {
+  const auth = await requireAdmin(orgSlug);
+  if (!auth.ok) return auth;
+  const licensed = await tryWriteAccess(orgSlug);
+  if (!licensed.ok) return { ok: false as const, error: licensed.error };
   return auth;
 }
 
@@ -128,7 +145,7 @@ export async function adoptFrameworkAction(
   frameworkCode: string,
   rationale?: string,
 ) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -203,7 +220,7 @@ export async function adoptFrameworkAction(
  * asserting a position on a standard it has explicitly stepped away from.
  */
 export async function dropFrameworkAction(orgSlug: string, frameworkCode: string) {
-  const auth = await requireAdmin(orgSlug);
+  const auth = await requireAdminWrite(orgSlug);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 

@@ -11,7 +11,7 @@ import {
   getInventoryForOrg,
 } from "@/src/lib/db/queries/project-inventory";
 import { getStockItemById, updateStockItem, createStockTransaction } from "@/src/lib/db/queries/stockroom";
-import { tryResourceAccess, resolveResourceOrg } from "@/src/lib/auth/access";
+import { resolveResourceOrg, tryResourceWrite } from "@/src/lib/auth/access";
 import { getMember } from "@/src/lib/db/queries/members";
 import { logAuditEvent } from "./audit";
 
@@ -31,9 +31,9 @@ export async function logStockUsageAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  const projectAccess = await tryResourceWrite("project", projectId, orgSlug);
   if (!projectAccess.ok) return { error: projectAccess.error };
-  const stockAccess = await tryResourceAccess("stockItem", stockItemId, orgSlug);
+  const stockAccess = await tryResourceWrite("stockItem", stockItemId, orgSlug);
   if (!stockAccess.ok) return { error: stockAccess.error };
 
   try {
@@ -94,9 +94,9 @@ export async function assignEquipmentAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  const projectAccess = await tryResourceWrite("project", projectId, orgSlug);
   if (!projectAccess.ok) return { error: projectAccess.error };
-  const equipmentAccess = await tryResourceAccess("equipment", equipmentId, orgSlug);
+  const equipmentAccess = await tryResourceWrite("equipment", equipmentId, orgSlug);
   if (!equipmentAccess.ok) return { error: equipmentAccess.error };
 
   try {
@@ -127,7 +127,7 @@ export async function endEquipmentUsageAction(id: string, orgSlug: string, proje
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const projectAccess = await tryResourceAccess("project", projectId, orgSlug);
+  const projectAccess = await tryResourceWrite("project", projectId, orgSlug);
   if (!projectAccess.ok) return { error: projectAccess.error };
 
   try {

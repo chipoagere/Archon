@@ -1,0 +1,8 @@
+external_id,current_stage,status
+MAL-2026-0871,reporting,COMPLETED
+MAL-2026-0872,reporting,COMPLETED
+MAL-2026-0873,analysis,IN_PROGRESS
+MAL-2026-0874,amplification,IN_PROGRESS
+MAL-2026-0875,extraction,IN_PROGRESS
+MAL-2026-0876,reception,IN_PROGRESS
+MAL-2026-0877,extraction,ON_HOLD

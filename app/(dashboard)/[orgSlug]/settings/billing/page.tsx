@@ -7,6 +7,8 @@ import { db } from "@/src/lib/db";
 import { licence, paymentOrder, pilotRedemption } from "@/src/lib/db/schema";
 import { providerSummaries } from "@/src/lib/payments";
 import { getPilotAvailability } from "@/src/lib/licence/pilot-availability";
+import { isTrialAvailable } from "@/src/lib/licence/trial";
+import { TRIAL_DAYS } from "@/src/lib/licence/types";
 import { BillingView } from "@/src/components/billing/billing-view";
 
 export const metadata: Metadata = { title: "Licence & billing" };
@@ -31,7 +33,7 @@ export default async function BillingPage({
   // edited directly in the database is corrected rather than trusted.
   const revalidated = await revalidateLicence(ctx.organizationId);
 
-  const [[current], [latestOrder], [priorPilot], pilot] = await Promise.all([
+  const [[current], [latestOrder], [priorPilot], pilot, trialAvailable] = await Promise.all([
     db
       .select()
       .from(licence)
@@ -50,6 +52,7 @@ export default async function BillingPage({
       .where(eq(pilotRedemption.organizationId, ctx.organizationId))
       .limit(1),
     getPilotAvailability(),
+    isTrialAvailable(ctx.organizationId),
   ]);
 
   return (
@@ -93,6 +96,8 @@ export default async function BillingPage({
       returnedStatus={returnedStatus ?? null}
       isOwner={ctx.role === "owner"}
       isAdmin
+      trialAvailable={trialAvailable}
+      trialDays={TRIAL_DAYS}
     />
   );
 }

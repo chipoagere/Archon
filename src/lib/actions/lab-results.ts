@@ -18,7 +18,7 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import {
   labTest,
@@ -26,6 +26,7 @@ import {
   organization,
   sample as sampleTable,
   sampleResult,
+  sampleCorrectionRequest,
   type LabTest,
   type ResultFlag,
 } from "@/src/lib/db/schema";
@@ -323,6 +324,38 @@ export async function saveResultsAction(input: {
     });
   }
 
+  // A verifier's "request correction" is closed by the ordinary act of
+  // resaving the result — not a separate "resubmit" button the enterer has
+  // to go find. A request against the whole report (testCode null) or
+  // against one of the tests just written resolves; a request against a
+  // test this batch did not touch is left pending.
+  const writtenCodes = written.map((w) => w.testCode);
+  const pending = await db
+    .select()
+    .from(sampleCorrectionRequest)
+    .where(
+      and(
+        eq(sampleCorrectionRequest.sampleId, input.sampleId),
+        eq(sampleCorrectionRequest.status, "PENDING"),
+        or(isNull(sampleCorrectionRequest.testCode), inArray(sampleCorrectionRequest.testCode, writtenCodes)),
+      ),
+    );
+
+  for (const request of pending) {
+    await db
+      .update(sampleCorrectionRequest)
+      .set({ status: "RESOLVED", resolvedBy: ctx.userId, resolvedAt: new Date() })
+      .where(eq(sampleCorrectionRequest.id, request.id));
+
+    await logAuditEvent({
+      action: "RESOLVE_RESULT_CORRECTION",
+      resourceType: "SAMPLE",
+      resourceId: input.sampleId,
+      organizationId: ctx.organizationId,
+      metadata: { externalId: sample.externalId, testCode: request.testCode, note: request.note },
+    });
+  }
+
   revalidatePath(`/${input.orgSlug}/clinical/samples/${input.sampleId}`, "page");
   revalidatePath(`/${input.orgSlug}/clinical`, "page");
 
@@ -331,7 +364,56 @@ export async function saveResultsAction(input: {
     saved: written.length,
     calculated: recalculated.length,
     criticals: criticals.map((c) => ({ test: c.testName, flag: c.flag })),
+    resolvedCorrections: pending.length,
   };
+}
+
+/**
+ * "Correct and escalate" — the verifier noticed an error while reviewing and
+ * fixes it themselves, rather than sending it back. Writes through the same
+ * `saveResultsAction` every other result edit uses (one upsert path, one
+ * flagging rule), then layers on the audit trail entry and mandatory reason
+ * this path needs that a routine entry does not.
+ *
+ * This does not need to separately enforce "a different person must
+ * verify": once this call lands, `enteredBy` on the corrected row names this
+ * user, which is exactly what `testPerformerIds` in `sample-reports.ts`
+ * checks — so this corrector is excluded from verifying their own fix the
+ * same way any other performer is. See the module comment there.
+ */
+export async function correctAndEscalateResultAction(input: {
+  orgSlug: string;
+  sampleId: string;
+  testId: string;
+  value: unknown;
+  reason: string;
+  instrumentId?: string | null;
+}) {
+  const reason = input.reason.trim();
+  if (!reason) {
+    return { error: "Explain what was wrong and what you changed — this is what the second verifier will read." };
+  }
+
+  const result = await saveResultsAction({
+    orgSlug: input.orgSlug,
+    sampleId: input.sampleId,
+    entries: [{ testId: input.testId, value: input.value, comment: reason, instrumentId: input.instrumentId }],
+  });
+  if (!("success" in result) || !result.success) return result;
+
+  const access = await tryResourceWrite("sample", input.sampleId, input.orgSlug);
+  if (access.ok) {
+    const test = await db.query.labTest.findFirst({ where: eq(labTest.id, input.testId) });
+    await logAuditEvent({
+      action: "CORRECT_AND_ESCALATE_RESULT",
+      resourceType: "SAMPLE",
+      resourceId: input.sampleId,
+      organizationId: access.ctx.organizationId,
+      metadata: { testName: test?.name, reason },
+    });
+  }
+
+  return result;
 }
 
 type UpsertResultArgs = {

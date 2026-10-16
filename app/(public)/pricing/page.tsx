@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { IconCheck, IconTicket, IconX } from "@tabler/icons-react";
+import { IconCheck, IconSparkles, IconTicket, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/src/lib/utils";
 import { PLANS } from "@/src/lib/licence/plans";
-import { FEATURE_DESCRIPTIONS } from "@/src/lib/licence/types";
+import { FEATURE_DESCRIPTIONS, TIER_LABELS, TRIAL_DAYS } from "@/src/lib/licence/types";
 import {
   getPilotAvailability,
   type PilotAvailability,
@@ -18,7 +18,7 @@ import { QuoteContactDialog } from "@/src/components/billing/quote-contact-dialo
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "Archon pricing. Unlimited users at every tier. An expired licence degrades to Community rather than locking a laboratory out of its own records.",
+    "Archon pricing. Every laboratory starts with a 30-day evaluation at the top tier. Unlimited users at every tier, and a lapsed licence leaves your records readable and exportable rather than locking you out.",
 };
 
 /** Pilot availability is a live count — this page must not be cached. */
@@ -38,9 +38,18 @@ export default async function PricingPage() {
           Priced per laboratory. Never per person.
         </h1>
         <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
-          Archon is self-hosted, so what you are buying is not access to your own records — you
-          already have those, permanently, on your own server. What a licence buys is the ability to{" "}
-          <em>prove</em> those records are intact, and to walk an assessor through it.
+          Archon is self-hosted and licensed per laboratory. Every laboratory starts with{" "}
+          <strong className="font-semibold text-foreground">
+            {TRIAL_DAYS} days of {TIER_LABELS.max}
+          </strong>
+          , free, with no card and nothing to cancel — then it is a paid product, because a
+          laboratory&rsquo;s system of record is not a side project and we do not intend to run it
+          like one.
+        </p>
+        <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
+          What a licence buys is the right to <em>record</em> work and to demonstrate it to an
+          assessor. What it does not buy is access to your own records: those are on your server,
+          and they stay readable, searchable and exportable whether or not you are paying us.
         </p>
         {/* The sentence that decides the tier. Stated before the cards, because
             a buyer who cannot tell which tier is theirs picks the cheapest. */}
@@ -61,9 +70,10 @@ export default async function PricingPage() {
           Seat caps drive shared logins, and shared logins destroy attribution — which is the whole
           point of an audit trail. We do not sell seats and we will not start.
         </Principle>
-        <Principle title="An expired licence degrades to Community">
-          It never locks a laboratory out of its own records. Paid capabilities pause; every entry,
-          signature and audit record stays readable and exportable, indefinitely.
+        <Principle title="A lapsed licence is read-only, never locked">
+          It never locks a laboratory out of its own records. Recording new work pauses; every
+          entry, signature and audit record stays readable, searchable and exportable,
+          indefinitely, with no deletion and no time limit.
         </Principle>
         <Principle title="A published price is a real one">
           Where a number below is fixed, it is the price. Where it is a floor, it says so and names
@@ -153,7 +163,14 @@ export default async function PricingPage() {
 
               <div className="mt-6 flex-1" />
 
-              {plan.selfServe ? (
+              {plan.priceKind === "free" ? (
+                /* Not a plan and therefore not a button. An "upgrade" control
+                   here would turn a guarantee into an upsell. */
+                <p className="rounded-lg border border-dashed px-4 py-3 text-center text-xs leading-relaxed text-muted-foreground">
+                  Nothing to buy and nothing to do. This is the state a laboratory is left in, not
+                  a plan it chooses.
+                </p>
+              ) : plan.selfServe ? (
                 <Button asChild variant={plan.featured ? "default" : "outline"} className="w-full">
                   <Link href={session ? "/" : "/signup"}>Get started</Link>
                 </Button>
@@ -170,7 +187,7 @@ export default async function PricingPage() {
                 </QuoteContactDialog>
               )}
 
-              {!plan.selfServe && (
+              {!plan.selfServe && plan.priceKind !== "free" && (
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">
                   {plan.priceKind === "fixed"
                     ? "We invoice at the price above, then send your licence key"
@@ -182,24 +199,58 @@ export default async function PricingPage() {
         })}
       </div>
 
+      {/* How a laboratory starts, stated before the pilot programme because it
+          applies to everyone rather than to five laboratories. */}
+      <section className="mt-8 overflow-hidden rounded-xl border-2 bg-muted/20">
+        <div className="flex flex-col gap-6 p-8 md:flex-row md:items-center md:justify-between">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2">
+              <IconSparkles className="size-5 text-primary" />
+              <h2 className="text-lg font-semibold tracking-tight">
+                Every laboratory starts with {TRIAL_DAYS} days of {TIER_LABELS.max}
+              </h2>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              Create a laboratory and the evaluation licence is already installed — no card, no
+              code to enter, nothing to cancel, and the whole product including the validation
+              pack. {TRIAL_DAYS} days rather than a fortnight because evaluating a system of
+              record means getting a quality manager and a technician into it, and two weeks
+              disappears into one procurement cycle.
+            </p>
+            <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+              When it ends the laboratory becomes read-only: everything recorded during the
+              evaluation stays yours, readable and exportable, and a licence picks up exactly where
+              you left off. One evaluation per laboratory.
+            </p>
+          </div>
+
+          <Button asChild size="lg" className="shrink-0">
+            <Link href={session ? "/" : "/signup"}>
+              {session ? "Open your laboratory" : "Start the evaluation"}
+            </Link>
+          </Button>
+        </div>
+      </section>
+
       {/* Pilot programme — deliberately directly beneath the tiers. */}
       <PilotPanel pilot={pilot} signedIn={!!session} />
 
       {/* What every tier includes, said once rather than four times. */}
       <section className="mt-16 rounded-xl border bg-muted/20 p-8">
         <h2 className="text-xl font-semibold tracking-tight">
-          Included at every tier, permanently — including Community
+          True on every licence, and after it lapses
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          We do not sell a weaker guarantee about a laboratory&rsquo;s own data. Integrity
-          protection is not the upsell; <em>demonstrating</em> it to an assessor is.
+          We do not sell a weaker guarantee about a laboratory&rsquo;s own data, and we do not hold
+          it to make you renew. Every record you write is hashed into the trail and signed on the
+          same terms at every tier; if you stop paying, you stop writing, and you keep reading.
         </p>
         <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            "Tamper-evident SHA-256 audit hash chain",
+            "Tamper-evident SHA-256 audit hash chain on every record",
             "Electronic signatures with re-authentication",
-            "Full ELN, samples, protocols, SOPs, inventory",
             "Unlimited users, and unlimited research active or archived",
+            "Read, search and export your records with no licence, indefinitely",
             "Self-hosted — no data leaves your building",
             "No telemetry, and no phone-home licence check",
           ].map((item) => (
@@ -389,8 +440,9 @@ function PilotPanel({
 
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             {pilot.total} laboratories, {pilot.durationDays} days of everything — the full
-            Accredited tier, free, with no card and nothing to cancel. It is limited on purpose:
-            {" "}{pilot.total} pilots is a cohort we can actually support and learn from.
+            Accredited tier, free. Twice the standard evaluation, for laboratories working towards
+            a dated assessment. It is limited on purpose: {pilot.total} pilots is a cohort we can
+            actually support and learn from.
           </p>
 
           {pilot.available ? (
@@ -405,8 +457,8 @@ function PilotPanel({
               </p>
               <p className="mt-2.5 text-xs text-muted-foreground">
                 You redeem it at Settings &rarr; Billing, one pilot per laboratory. It expires on
-                its own after {pilot.durationDays} days and drops back to Community — nothing is lost
-                and nothing auto-renews.
+                its own after {pilot.durationDays} days and leaves the laboratory read-only &mdash;
+                nothing is lost, nothing is deleted, and nothing auto-renews.
               </p>
             </div>
           ) : (

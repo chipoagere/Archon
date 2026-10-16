@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/src/lib/auth/get-session";
+import { tryWriteAccess } from "@/src/lib/auth/access";
 import { getMember } from "@/src/lib/db/queries/members";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import {
@@ -25,6 +26,11 @@ type AdminAuth =
     };
 
 async function requireAdmin(orgSlug: string): Promise<AdminAuth> {
+  // Every action in this module writes — keys, webhooks, test deliveries — so
+  // the licence check belongs in the shared preamble rather than in six places.
+  const licensed = await tryWriteAccess(orgSlug);
+  if (!licensed.ok) return { ok: false, error: licensed.error };
+
   const session = await getSession();
   if (!session) return { ok: false, error: "Unauthorized" };
   const org = await getOrganizationBySlug(orgSlug);

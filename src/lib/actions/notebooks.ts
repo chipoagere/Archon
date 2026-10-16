@@ -11,7 +11,7 @@ import { createNotebookSchema } from "@/src/lib/validations/notebook";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getOrganizationBySlug } from "@/src/lib/db/queries/organizations";
 import { getMember } from "@/src/lib/db/queries/members";
-import { tryResourceAccess, tryResearchAccess } from "@/src/lib/auth/access";
+import { tryResearchWrite, tryResourceWrite } from "@/src/lib/auth/access";
 import { signRecordAction } from "./signatures";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
@@ -31,7 +31,7 @@ import { recordNotebookVersion } from "@/src/lib/notebooks/versions";
  *      administrator, and that override is recorded as its own audit action.
  */
 async function requireNotebookWriteAccess(notebookId: string, orgSlug: string) {
-  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  const access = await tryResourceWrite("notebook", notebookId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   const nb = await getNotebookById(notebookId);
@@ -59,7 +59,7 @@ export async function createNotebookAction(data: {
     return { error: "Unauthorized" };
   }
 
-  const research = await tryResearchAccess(data.orgSlug, data.projectId);
+  const research = await tryResearchWrite(data.orgSlug, data.projectId);
   if (!research.ok) return { error: research.error };
   if (research.ctx.isArchived) {
     return { error: `"${research.ctx.researchName}" is archived. Reopen it to record new work.` };
@@ -69,7 +69,7 @@ export async function createNotebookAction(data: {
   }
 
   if (data.parentId) {
-    const parentAccess = await tryResourceAccess("notebook", data.parentId, data.orgSlug);
+    const parentAccess = await tryResourceWrite("notebook", data.parentId, data.orgSlug);
     if (!parentAccess.ok) return { error: parentAccess.error };
   }
 
@@ -310,7 +310,7 @@ export async function moveNotebookAction(id: string, parentId: string | null, or
   if ("error" in guard) return { error: guard.error };
 
   if (parentId) {
-    const parentAccess = await tryResourceAccess("notebook", parentId, orgSlug);
+    const parentAccess = await tryResourceWrite("notebook", parentId, orgSlug);
     if (!parentAccess.ok) return { error: parentAccess.error };
   }
 
@@ -366,7 +366,7 @@ export async function addNotebookAttachmentAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("notebook", notebookId, orgSlug);
+  const access = await tryResourceWrite("notebook", notebookId, orgSlug);
   if (!access.ok) return { error: access.error };
 
   await logAuditEvent({

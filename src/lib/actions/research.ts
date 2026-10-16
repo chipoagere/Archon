@@ -14,11 +14,13 @@ import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { member, project, researchMember, user } from "@/src/lib/db/schema";
 import {
-  tryOrgAccess,
-  tryResearchAccess,
-  requireRole,
   isAdmin,
   isResearchScoped,
+  requireRole,
+  tryOrgAccess,
+  tryResearchAccess,
+  tryResearchWrite,
+  tryWriteAccess,
   type OrgContext,
 } from "@/src/lib/auth/access";
 import {
@@ -39,7 +41,10 @@ const RESEARCH_ROLES: readonly ResearchRole[] = ["lead", "contributor", "viewer"
 async function requireLabAdmin(
   orgSlug: string,
 ): Promise<{ ok: true; ctx: OrgContext } | { ok: false; error: string }> {
-  const auth = await tryOrgAccess(orgSlug);
+  // `tryWriteAccess`, not `tryOrgAccess`: its only caller opens a new research,
+  // which is a write. A read action added here later should resolve its own
+  // context rather than widen this one.
+  const auth = await tryWriteAccess(orgSlug);
   if (!auth.ok) return auth;
   try {
     requireRole(auth.ctx, "owner", "admin");
@@ -256,7 +261,7 @@ export async function inviteToResearchAction(
   researchId: string,
   input: { email: string; role: ResearchRole },
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -364,7 +369,7 @@ export async function cancelResearchInvitationAction(
   researchId: string,
   invitationId: string,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -412,7 +417,7 @@ export async function addResearchMemberAction(
   userId: string,
   role: ResearchRole,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -475,7 +480,7 @@ export async function updateResearchMemberRoleAction(
   userId: string,
   role: ResearchRole,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -531,7 +536,7 @@ export async function removeResearchMemberAction(
   researchId: string,
   userId: string,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -596,7 +601,7 @@ export async function archiveResearchAction(
   researchId: string,
   note?: string,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -632,7 +637,7 @@ export async function archiveResearchAction(
 
 /** Reopen an archived research, if the plan has room for it. */
 export async function reopenResearchAction(orgSlug: string, researchId: string) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 

@@ -17,11 +17,11 @@ export default function Post() {
         good software, built by people who understand what a lab needs. If your laboratory just
         needs a notebook — a place to record experiments, attach files, and keep a history — one of
         them is very likely the right choice, and there&rsquo;s no shame in not paying for something
-        you don&rsquo;t need. We built{" "}
-        <Link href="/pricing">Archon&rsquo;s Community tier</Link> on the same premise: a full ELN,
-        a tamper-evident audit chain, and e-signatures, free and unlimited, permanently, with no
-        research cap and no seat limit. If that&rsquo;s all a lab needs, that&rsquo;s what it should
-        use — including, quite literally, the free tier of this product.
+        you don&rsquo;t need. If a notebook is all your laboratory needs, use one of theirs &mdash;
+        we are not going to pretend otherwise, and <Link href="/pricing">Archon is paid</Link>: 30
+        days of everything to evaluate it, then a licence per laboratory. What stays free here, for
+        good, is reading and exporting what you have already recorded, because records you wrote
+        are not a thing we are willing to hold over you.
       </p>
 
       <h2 id="the-question-changes">The question changes the day an assessor is coming</h2>
@@ -57,9 +57,10 @@ export default function Post() {
 
       <h2 id="what-youre-paying-for">What you&rsquo;re actually paying for</h2>
       <p>
-        Not the notebook. The notebook — including the audit chain and electronic signatures — is
-        free and permanent on Community, and stays that way regardless of whether a licence is ever
-        purchased. What&rsquo;s priced is the machinery that turns &ldquo;we have records&rdquo; into
+        Access to your own records. Those are permanent and free to read, search and export,
+        licence or no licence, and the audit chain and signatures protect them on identical terms
+        at every tier. What&rsquo;s priced is recording work, and the machinery that turns
+        &ldquo;we have records&rdquo; into
         &ldquo;here is the evidence, already assembled, ready for an assessor.&rdquo; That&rsquo;s a
         narrow, specific thing to sell, and it shows up in how it&rsquo;s priced:{" "}
         <strong>Professional is $3,000 per laboratory per year, fixed</strong> — small enough, on
@@ -75,10 +76,11 @@ export default function Post() {
       <LegalCallout>
         <p>
           If none of that describes your laboratory right now, the honest recommendation is: don&rsquo;t
-          buy anything. Stay on whatever free, self-hosted tool works for you — eLabFTW, Archon
-          Community, or otherwise — until the day a funder, a regulator, or a data-residency policy
-          hands you a deadline. A pricing page that only makes sense to read on that day is one you
-          can trust the rest of the time.
+          buy anything. Stay on whatever free, self-hosted tool works for you — eLabFTW or another
+          — until the day a funder, a regulator, or a data-residency policy hands you a deadline.
+          Archon is a paid product and we are not going to dress a 30-day evaluation up as a free
+          tier to get you in the door. A pricing page that only makes sense to read on the day you
+          have a deadline is one you can trust the rest of the time.
         </p>
       </LegalCallout>
     </>

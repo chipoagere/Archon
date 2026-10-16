@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getOrgContext, isResearchScoped } from "@/src/lib/auth/access";
+import { checkRecording, getOrgContext, isResearchScoped, type OrgContext } from "@/src/lib/auth/access";
 import {
   getOpenTimeEntry,
   getTimeEntriesForOrg,
@@ -13,6 +13,17 @@ import {
 } from "@/src/lib/db/queries/time-entries";
 import { logAuditEvent } from "./audit";
 import { toCsv } from "@/src/lib/csv";
+
+/**
+ * Clocking in writes to the laboratory's record like anything else, so it needs
+ * a licence. Exporting the register does not — the attendance already recorded
+ * stays readable and exportable on a lapsed licence, same as every other
+ * record in the building.
+ */
+function requireLicence(ctx: OrgContext): string | null {
+  const licensed = checkRecording(ctx);
+  return licensed.ok ? null : licensed.error;
+}
 
 function requireAdmin(ctx: { role: string }): string | null {
   if (ctx.role !== "owner" && ctx.role !== "admin") {
@@ -28,6 +39,9 @@ export async function clockInAction(orgSlug: string, note?: string) {
   if (isResearchScoped(ctx)) {
     return { error: "Attendance is part of the laboratory's own record." };
   }
+
+  const unlicensed = requireLicence(ctx);
+  if (unlicensed) return { error: unlicensed };
 
   const existing = await getOpenTimeEntry(ctx.organizationId, ctx.userId);
   if (existing) return { error: "You are already clocked in." };
@@ -60,6 +74,9 @@ export async function clockInAction(orgSlug: string, note?: string) {
 export async function clockOutAction(orgSlug: string, note?: string) {
   const ctx = await getOrgContext(orgSlug);
   if (!ctx) return { error: "Unauthorized" };
+
+  const unlicensed = requireLicence(ctx);
+  if (unlicensed) return { error: unlicensed };
 
   const open = await getOpenTimeEntry(ctx.organizationId, ctx.userId);
   if (!open) return { error: "You are not clocked in." };
@@ -98,7 +115,7 @@ export async function createTimeEntryForUserAction(
 ) {
   const ctx = await getOrgContext(orgSlug);
   if (!ctx) return { error: "Unauthorized" };
-  const denied = requireAdmin(ctx);
+  const denied = requireAdmin(ctx) ?? requireLicence(ctx);
   if (denied) return { error: denied };
 
   const clockInAt = new Date(data.clockInAt);
@@ -149,7 +166,7 @@ export async function updateTimeEntryAction(
 ) {
   const ctx = await getOrgContext(orgSlug);
   if (!ctx) return { error: "Unauthorized" };
-  const denied = requireAdmin(ctx);
+  const denied = requireAdmin(ctx) ?? requireLicence(ctx);
   if (denied) return { error: denied };
 
   const existing = await getTimeEntryById(id, ctx.organizationId);
@@ -193,7 +210,7 @@ export async function updateTimeEntryAction(
 export async function deleteTimeEntryAction(id: string, orgSlug: string) {
   const ctx = await getOrgContext(orgSlug);
   if (!ctx) return { error: "Unauthorized" };
-  const denied = requireAdmin(ctx);
+  const denied = requireAdmin(ctx) ?? requireLicence(ctx);
   if (denied) return { error: denied };
 
   const deleted = await deleteTimeEntry(id, ctx.organizationId);
@@ -213,6 +230,7 @@ export async function deleteTimeEntryAction(id: string, orgSlug: string) {
 export async function exportTimeEntriesAction(orgSlug: string, filters: TimeEntryFilters = {}) {
   const ctx = await getOrgContext(orgSlug);
   if (!ctx) return { error: "Unauthorized" };
+  // No licence check: this reads out records that already exist.
   const denied = requireAdmin(ctx);
   if (denied) return { error: denied };
 

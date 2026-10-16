@@ -69,6 +69,7 @@ import {
 } from "../src/lib/db/schema";
 import { appendAuditEntry } from "../src/lib/audit/chain";
 import { signLicence, buildLicencePayload } from "../src/lib/licence/sign";
+import { issueLocalGrant } from "../src/lib/licence/grant";
 import { auth } from "../src/lib/auth/auth";
 import { putObject } from "../src/lib/storage";
 
@@ -991,33 +992,43 @@ async function seed() {
   }
   console.log(`  attendance ${timeEntryCount} time entries across the last working week (Quality Manager still clocked in)`);
 
-  // ── Licence, so the paid surfaces are explorable ───────────────────────────
-  if (process.env.LICENCE_SIGNING_KEY) {
-    const payload = buildLicencePayload({
-      organizationId: orgId,
-      organizationName: ORG_NAME,
-      tier: "pro",
-      months: 12,
-      reference: "DEMO-LICENCE",
-      note: "Demonstration licence — not for production use.",
-    });
-    await db.insert(licence).values({
-      id: id(),
-      organizationId: orgId,
-      token: signLicence(payload),
-      tier: payload.tier,
-      features: payload.features,
-      issuedAt: new Date(payload.iat * 1000),
-      expiresAt: new Date(payload.exp * 1000),
-      reference: payload.ref ?? null,
-      note: payload.note ?? null,
-      source: "manual",
-      installedBy: users.director,
-    });
-    console.log("  licence   Professional (12 months)");
-  } else {
-    console.log("  licence   skipped — LICENCE_SIGNING_KEY not set (demo runs on Community)");
-  }
+  // ── Licence — not optional any more ────────────────────────────────────────
+  //
+  // Recording work is a licensed capability, so a demonstration laboratory
+  // without a licence is a read-only demonstration: no notebook entry, no
+  // sample, nothing to show. This used to be skipped when the signing key was
+  // absent, which is the normal case on a developer's machine.
+  //
+  // So: a real signed licence where the key happens to be present, otherwise a
+  // deployment-local grant, which verifies here and nowhere else — exactly the
+  // right scope for a demo on one machine. See src/lib/licence/grant.ts.
+  const demoPayload = buildLicencePayload({
+    organizationId: orgId,
+    organizationName: ORG_NAME,
+    tier: "pro",
+    months: 12,
+    reference: "DEMO-LICENCE",
+    note: "Demonstration licence — not for production use.",
+  });
+  const signed = !!process.env.LICENCE_SIGNING_KEY;
+  await db.insert(licence).values({
+    id: id(),
+    organizationId: orgId,
+    token: signed ? signLicence(demoPayload) : issueLocalGrant(demoPayload),
+    tier: demoPayload.tier,
+    features: demoPayload.features,
+    issuedAt: new Date(demoPayload.iat * 1000),
+    expiresAt: new Date(demoPayload.exp * 1000),
+    reference: demoPayload.ref ?? null,
+    note: demoPayload.note ?? null,
+    source: "manual",
+    installedBy: users.director,
+  });
+  console.log(
+    signed
+      ? "  licence   Professional (12 months, signed)"
+      : "  licence   Professional (12 months, deployment-local grant)",
+  );
 
   // A few reads, so the audit trail has view events like a real deployment.
   await audit("director", "VIEW", "ORGANIZATION", orgId, { name: ORG_NAME });

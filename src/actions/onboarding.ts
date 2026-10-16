@@ -9,6 +9,8 @@ import {
 } from "@/src/lib/db/queries/invitations";
 import { createOrganizationSchema } from "@/src/lib/validations/organization";
 import { getSession } from "@/src/lib/auth/get-session";
+import { startTrial } from "@/src/lib/licence/trial";
+import { TRIAL_DAYS } from "@/src/lib/licence/types";
 import { redirect } from "next/navigation";
 
 // Schema for client-side validation of creating an organization
@@ -55,7 +57,26 @@ export async function createOrganizationAction(data: z.infer<typeof createOrgani
       session.user.id
     );
 
-    return { success: true, org: newOrg };
+    // Nothing in Archon can be recorded without a licence, so a laboratory
+    // created with no licence would be a laboratory that cannot be used. The
+    // trial is issued here rather than lazily on first write: a thirty-day
+    // term has to start on a date the laboratory can see on its billing page
+    // from the first minute, not on whenever somebody happened to click.
+    //
+    // Deliberately not fatal. If it fails, the laboratory still exists and an
+    // owner can start the trial from Settings → Billing.
+    const trial = await startTrial({
+      organizationId: newOrg.id,
+      organizationName: newOrg.name,
+      userId: session.user.id,
+    });
+
+    return {
+      success: true,
+      org: newOrg,
+      trialDays: trial.started ? TRIAL_DAYS : null,
+      trialEndsAt: trial.expiresAt ? trial.expiresAt.toISOString() : null,
+    };
   } catch (error: unknown) {
     console.error("Create org error:", error);
     return { error: error instanceof Error ? error.message : "Failed to create organization" };

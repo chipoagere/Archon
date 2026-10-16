@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { runComplianceMonitor, type MonitorResult } from "@/src/lib/compliance/monitor";
 import { getRecentComplianceScans } from "@/src/lib/db/queries/compliance";
 import { logAuditEvent } from "./audit";
@@ -24,7 +24,7 @@ export async function runComplianceSweepAction(orgSlug: string): Promise<
   | { success: true; result: MonitorResult }
   | { success: false; error: string }
 > {
-  const auth = await tryOrgAccess(orgSlug);
+  const auth = await tryWriteAccess(orgSlug);
   if (!auth.ok) return { success: false, error: auth.error };
 
   const gate = checkEntitlement(auth.ctx, FEATURES.ACCREDITATION);

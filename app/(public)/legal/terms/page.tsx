@@ -58,8 +58,26 @@ export default function TermsPage() {
         key.
       </p>
       <p>
-        <strong>The Community tier is granted permanently and does not expire.</strong> Paid tiers unlock
-        additional capabilities for the period stated in your licence key.
+        <strong>
+          Recording work in Archon requires a current licence — an evaluation, a pilot grant, or a
+          paid key.
+        </strong>{" "}
+        A licence grants its capabilities for the period stated in the key.
+      </p>
+      <p>
+        <strong>
+          Read access to records you have already created is granted permanently and does not
+          expire.
+        </strong>{" "}
+        Where you hold no current licence, your installation continues to run and every record in
+        it stays readable, searchable and exportable, for as long as you keep the installation,
+        with no further payment to us. This is a term of this agreement and not a courtesy.
+      </p>
+      <p>
+        We make an evaluation licence available automatically to each new laboratory, at our
+        discretion as to term and tier and currently thirty days at the highest tier. One
+        evaluation per laboratory; it is for evaluating the software and not for production
+        accreditation submissions.
       </p>
       <p>You may not:</p>
       <ul>
@@ -129,13 +147,16 @@ export default function TermsPage() {
       <LegalCallout>
         <p>
           <strong>
-            An expired licence degrades to the Community tier. It never locks you out of your own
-            records.
+            An expired licence makes your installation read-only. It never locks you out of your
+            own records.
           </strong>{" "}
-          Paid capabilities — audit trail verification, accreditation readiness, evidence packs,
-          quality management, API access, the validation pack — stop being available. Every
-          notebook entry, sample, protocol, dataset, audit entry and electronic signature remains
-          present, readable and exportable, indefinitely.
+          Creating and changing records stops — notebook entries, samples, protocols, inventory
+          movements, attendance — as do the licensed capabilities: audit trail verification,
+          accreditation readiness, evidence packs, quality management, API access, the validation
+          pack. Every notebook entry, sample, protocol, dataset, audit entry and electronic
+          signature you have already created remains present, readable, searchable and exportable,
+          indefinitely. We do not delete your records, impose a read-only time limit, or withhold
+          an export.
         </p>
         <p>
           We consider any other design indefensible in a system of record. A laboratory should never
@@ -143,8 +164,8 @@ export default function TermsPage() {
         </p>
       </LegalCallout>
       <p>
-        Reinstating a licence restores the paid capabilities immediately. Nothing is deleted in the
-        interim.
+        Reinstating a licence restores recording and the paid capabilities immediately, with the
+        records exactly as they were. Nothing is deleted in the interim.
       </p>
 
       <h2 id="pilot">7. Pilot and evaluation licences</h2>
@@ -154,14 +175,15 @@ export default function TermsPage() {
         evaluation of the software — not for production accreditation submissions.
       </p>
       <p>
-        A pilot grant expires on its stated date and then degrades to the Community tier under section 6.
-        We may withdraw an unredeemed pilot code at any time. Nothing in a pilot obliges either of
-        us to enter a paid agreement.
+        A pilot grant, like an evaluation licence, expires on its stated date and the installation
+        then becomes read-only under section 6. We may withdraw an unredeemed pilot code at any
+        time. Nothing in a pilot or an evaluation obliges either of us to enter a paid agreement.
       </p>
 
       <h2 id="support">8. Support</h2>
       <p>
-        Community tier: documentation and public issue reporting. No response time is committed.
+        No current licence, or an evaluation: documentation and public issue reporting. No response
+        time is committed.
       </p>
       <p>
         Professional tier: email support during our business hours, with a target first response of
@@ -250,8 +272,8 @@ export default function TermsPage() {
         <li>
           Our total aggregate liability arising out of or in connection with these terms is limited
           to the fees you paid us in the twelve months preceding the event giving rise to the claim.
-          Where you hold only a Community tier licence, and have therefore paid us nothing, that limit is
-          nil.
+          Where you have paid us nothing — you hold no licence, or only an evaluation or pilot
+          grant — that limit is nil.
         </li>
       </ul>
 
@@ -261,9 +283,10 @@ export default function TermsPage() {
         for material breach that the other has not remedied within 30 days of written notice.
       </p>
       <p>
-        On termination, paid capabilities cease. Your Community tier licence and your access to your own
-        records continue, because they are on your own infrastructure and we have no ability — and
-        no wish — to take them away. Sections 4, 10, 11, 12 and 15 survive termination.
+        On termination, recording and the paid capabilities cease. Your access to your own records
+        continues, read-only and permanently, because they are on your own infrastructure and we
+        have no ability — and no wish — to take them away. Sections 4, 10, 11, 12 and 15 survive
+        termination.
       </p>
 
       <h2 id="changes">14. Changes to these terms</h2>

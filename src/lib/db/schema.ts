@@ -4579,6 +4579,107 @@ export const sampleResultRelations = relations(sampleResult, ({ one }) => ({
   }),
 }));
 
+/**
+ * A verifier's "send it back" on a sample report: one named person noticed a
+ * problem and is asking the person who entered the data to fix it, rather
+ * than fixing it themselves. See `requestResultCorrectionAction`.
+ *
+ * `testCode`/`testName` are null for a note about the report as a whole
+ * rather than one analyte — the snapshot pattern every other result-adjacent
+ * table here uses, so the request still reads correctly if the test
+ * definition is later renamed or removed.
+ */
+export const sampleCorrectionStatusEnum = pgEnum("sample_correction_status", [
+  "PENDING",
+  "RESOLVED",
+  "CANCELLED",
+]);
+
+export const sampleCorrectionRequest = pgTable(
+  "sample_correction_request",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sampleId: text("sample_id")
+      .notNull()
+      .references(() => sample.id, { onDelete: "cascade" }),
+    testCode: text("test_code"),
+    testName: text("test_name"),
+    note: text("note").notNull(),
+    status: sampleCorrectionStatusEnum("status").default("PENDING").notNull(),
+    requestedBy: text("requested_by").notNull().references(() => user.id),
+    requestedAt: timestamp("requested_at").defaultNow().notNull(),
+    resolvedBy: text("resolved_by").references(() => user.id),
+    resolvedAt: timestamp("resolved_at"),
+  },
+  (table) => [
+    index("sampleCorrectionRequest_sampleId_idx").on(table.sampleId),
+    index("sampleCorrectionRequest_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+/**
+ * A released report pulled back after the fact — see `retractSampleReportAction`.
+ *
+ * Never an update to or a deletion of the report, the signature, or the
+ * underlying results: those all stay exactly as they were, permanently
+ * inspectable. This row is the only new fact — "this was retracted, by
+ * whom, when, and why" — layered on top.
+ */
+export const sampleReportRetraction = pgTable(
+  "sample_report_retraction",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sampleId: text("sample_id")
+      .notNull()
+      .references(() => sample.id, { onDelete: "cascade" }),
+    /** The signature this retraction pulled back, for traceability. */
+    retractedSignatureId: text("retracted_signature_id").references(() => electronicSignature.id, {
+      onDelete: "set null",
+    }),
+    reason: text("reason").notNull(),
+    retractedBy: text("retracted_by").notNull().references(() => user.id),
+    retractedAt: timestamp("retracted_at").defaultNow().notNull(),
+    noticeSentAt: timestamp("notice_sent_at"),
+    noticeSentTo: text("notice_sent_to"),
+  },
+  (table) => [
+    index("sampleReportRetraction_sampleId_idx").on(table.sampleId),
+    index("sampleReportRetraction_organizationId_idx").on(table.organizationId),
+  ],
+);
+
+export const sampleCorrectionRequestRelations = relations(sampleCorrectionRequest, ({ one }) => ({
+  sample: one(sample, {
+    fields: [sampleCorrectionRequest.sampleId],
+    references: [sample.id],
+  }),
+  requester: one(user, {
+    fields: [sampleCorrectionRequest.requestedBy],
+    references: [user.id],
+  }),
+  resolver: one(user, {
+    fields: [sampleCorrectionRequest.resolvedBy],
+    references: [user.id],
+  }),
+}));
+
+export const sampleReportRetractionRelations = relations(sampleReportRetraction, ({ one }) => ({
+  sample: one(sample, {
+    fields: [sampleReportRetraction.sampleId],
+    references: [sample.id],
+  }),
+  retractor: one(user, {
+    fields: [sampleReportRetraction.retractedBy],
+    references: [user.id],
+  }),
+}));
+
 export type LabFieldDefinition = typeof labFieldDefinition.$inferSelect;
 export type LabIdTemplate = typeof labIdTemplate.$inferSelect;
 export type LabIdCounter = typeof labIdCounter.$inferSelect;
@@ -4588,11 +4689,14 @@ export type LabTest = typeof labTest.$inferSelect;
 export type Patient = typeof patient.$inferSelect;
 export type PatientVisit = typeof patientVisit.$inferSelect;
 export type SampleResult = typeof sampleResult.$inferSelect;
+export type SampleCorrectionRequest = typeof sampleCorrectionRequest.$inferSelect;
+export type SampleReportRetraction = typeof sampleReportRetraction.$inferSelect;
 export type LabFieldType = (typeof labFieldTypeEnum.enumValues)[number];
 export type LabFieldScope = (typeof labFieldScopeEnum.enumValues)[number];
 export type ResultFlag = (typeof resultFlagEnum.enumValues)[number];
 export type AccessionReset = (typeof accessionResetEnum.enumValues)[number];
 export type PatientSex = (typeof patientSexEnum.enumValues)[number];
+export type SampleCorrectionStatus = (typeof sampleCorrectionStatusEnum.enumValues)[number];
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Internal quality control — ISO 15189 §7.3.7.2.

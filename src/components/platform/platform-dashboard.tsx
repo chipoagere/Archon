@@ -26,6 +26,7 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import type { LabSummary, PlatformTotals, SignupTrend } from "@/src/lib/db/queries/platform";
+import { TIER_LABELS as LICENCE_TIER_LABELS } from "@/src/lib/licence/types";
 
 const signupChartConfig = {
   count: { label: "New signups", color: "var(--chart-2)" },
@@ -40,11 +41,8 @@ const signupChartConfig = {
  * the screen leads with the exceptions rather than with a directory.
  */
 
-const TIER_LABELS: Record<string, string> = {
-  free: "Community",
-  pro: "Professional",
-  max: "Accredited",
-};
+/** Re-exported rather than restated — see src/lib/licence/types.ts. */
+const TIER_LABELS: Record<string, string> = LICENCE_TIER_LABELS;
 
 function relativeTime(value: Date | string | null): string {
   if (!value) return "never";

@@ -8,7 +8,14 @@ import { tryOrgAccess } from "@/src/lib/auth/access";
 import { tryPlatformAdmin } from "@/src/lib/auth/platform";
 import { verifyLicence, licenceMatchesOrg, signLicence, buildLicencePayload } from "@/src/lib/licence/sign";
 import { revalidateLicence } from "@/src/lib/licence/entitlements";
-import { TIER_LABELS, type Tier, type Feature } from "@/src/lib/licence/types";
+import {
+  TIER_LABELS,
+  TRIAL_DAYS,
+  TRIAL_TIER,
+  type Tier,
+  type Feature,
+} from "@/src/lib/licence/types";
+import { isTrialAvailable, startTrial } from "@/src/lib/licence/trial";
 import { checkRateLimit } from "@/src/lib/security/rate-limit";
 import { logAuditEvent } from "./audit";
 
@@ -119,7 +126,13 @@ export async function installLicenceAction(orgSlug: string, token: string) {
   };
 }
 
-/** Remove the installed licence, dropping the organization back to Community. */
+/**
+ * Remove the installed licence, leaving the laboratory with a read-only archive
+ * of its own records.
+ *
+ * Owner-only, and it does not offer a replacement trial — see `trial.ts` for
+ * why a laboratory gets exactly one.
+ */
 export async function removeLicenceAction(orgSlug: string) {
   const access = await tryOrgAccess(orgSlug);
   if (!access.ok) return { error: access.error };
@@ -199,6 +212,70 @@ export async function getBillingStateAction(orgSlug: string) {
     organizationName: ctx.organizationName,
     isOwner: ctx.role === "owner",
     isAdmin: ctx.role === "owner" || ctx.role === "admin",
+    /**
+     * Whether the automatic evaluation period is still available.
+     *
+     * Shown rather than hidden when it is gone, because a laboratory looking
+     * at a read-only deployment needs to know which of two situations it is
+     * in: it has not started its trial, or it has already used it.
+     */
+    trialAvailable: await isTrialAvailable(ctx.organizationId),
+    trialDays: TRIAL_DAYS,
+  };
+}
+
+/**
+ * Start this laboratory's evaluation period.
+ *
+ * A laboratory normally gets one automatically when it is created. This exists
+ * for the two cases where that did not happen: the organization predates
+ * trials, or the grant failed at creation time and was logged rather than
+ * surfaced. Once per laboratory, enforced inside the transaction in
+ * `startTrial` rather than here.
+ */
+export async function startTrialAction(orgSlug: string) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+  const { ctx } = access;
+
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    return { error: "Only an owner or administrator may start the evaluation period." };
+  }
+
+  const result = await startTrial({
+    organizationId: ctx.organizationId,
+    organizationName: ctx.organizationName,
+    userId: ctx.userId,
+  });
+
+  if (!result.started) {
+    return {
+      error:
+        result.reason ??
+        "This laboratory has already had its evaluation period. Write to us about a pilot place or a licence.",
+    };
+  }
+
+  await logAuditEvent({
+    action: "UPDATE_ORGANIZATION",
+    resourceType: "ORGANIZATION",
+    resourceId: ctx.organizationId,
+    organizationId: ctx.organizationId,
+    metadata: {
+      event: "TRIAL_STARTED",
+      tier: TRIAL_TIER,
+      days: TRIAL_DAYS,
+      expiresAt: result.expiresAt?.toISOString() ?? null,
+    },
+  });
+
+  revalidatePath(`/${orgSlug}`, "layout");
+
+  return {
+    success: true as const,
+    tierLabel: TIER_LABELS[TRIAL_TIER],
+    days: TRIAL_DAYS,
+    expiresAt: result.expiresAt?.toISOString() ?? null,
   };
 }
 

@@ -3,7 +3,7 @@
 import { and, eq, ilike, isNull, or } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { sample, specimenLocation, storageUnit } from "@/src/lib/db/schema";
-import { tryOrgAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 
 /**
  * Finding a specimen.
@@ -219,7 +219,7 @@ export async function setBoxLayoutAction(
   rows: number,
   columns: number,
 ) {
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
   const clampedRows = Math.min(Math.max(Math.round(rows), 1), 26);

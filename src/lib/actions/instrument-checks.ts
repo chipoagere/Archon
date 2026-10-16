@@ -5,10 +5,11 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { equipment, instrumentCheck, instrumentCheckResult } from "@/src/lib/db/schema";
 import {
-  tryOrgAccess,
-  tryResourceAccess,
   checkEntitlement,
   isResearchScoped,
+  tryOrgAccess,
+  tryResourceWrite,
+  tryWriteAccess,
   type OrgContext,
 } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
@@ -88,7 +89,7 @@ export interface CreateInstrumentCheckInput {
 }
 
 export async function createInstrumentCheckAction(input: CreateInstrumentCheckInput) {
-  const access = await tryResourceAccess("equipment", input.equipmentId, input.orgSlug);
+  const access = await tryResourceWrite("equipment", input.equipmentId, input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -176,7 +177,7 @@ export interface UpdateInstrumentCheckInput {
 }
 
 export async function updateInstrumentCheckAction(input: UpdateInstrumentCheckInput) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -275,7 +276,7 @@ export interface RecordCheckResultInput {
 }
 
 export async function recordCheckResultAction(input: RecordCheckResultInput) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -448,7 +449,7 @@ export async function returnInstrumentToServiceAction(input: {
   equipmentId: string;
   reason: string;
 }) {
-  const access = await tryResourceAccess("equipment", input.equipmentId, input.orgSlug);
+  const access = await tryResourceWrite("equipment", input.equipmentId, input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);

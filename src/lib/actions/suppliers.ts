@@ -8,7 +8,7 @@ import {
   getSupplierById,
 } from "@/src/lib/db/queries/suppliers";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 export async function createSupplierAction(data: {
@@ -26,7 +26,7 @@ export async function createSupplierAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(data.orgSlug);
+  const access = await tryWriteAccess(data.orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -83,7 +83,7 @@ export async function updateSupplierAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("supplier", id, data.orgSlug);
+  const access = await tryResourceWrite("supplier", id, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -116,7 +116,7 @@ export async function deleteSupplierAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("supplier", id, orgSlug);
+  const access = await tryResourceWrite("supplier", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

@@ -5,7 +5,7 @@ import { db } from "@/src/lib/db";
 import { notebook, electronicSignature } from "@/src/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryResourceAccess } from "@/src/lib/auth/access";
+import { tryResourceAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { decryptField } from "@/src/lib/crypto/field-encryption";
 import { logAuditEvent } from "./audit";
 
@@ -88,7 +88,7 @@ export async function archiveNotebookAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("notebook", id, orgSlug);
+  const access = await tryResourceWrite("notebook", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -121,13 +121,12 @@ export async function deleteArchivedNotebookAction(id: string, orgSlug: string) 
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  // Only admins/owners can permanently delete archived notebooks
-  const { getOrganizationBySlug } = await import("@/src/lib/db/queries/organizations");
-  const { getMember } = await import("@/src/lib/db/queries/members");
-  const org = await getOrganizationBySlug(orgSlug);
-  if (!org) return { error: "Organization not found" };
-  const member = await getMember(org.id, session.user.id);
-  if (!member || (member.role !== "owner" && member.role !== "admin")) {
+  // Tenancy first — this previously loaded the notebook by id alone and
+  // deleted it, so an id from another laboratory was deletable from this one.
+  // `tryResourceWrite` settles ownership and the licence in one call.
+  const access = await tryResourceWrite("notebook", id, orgSlug);
+  if (!access.ok) return { error: access.error };
+  if (access.ctx.role !== "owner" && access.ctx.role !== "admin") {
     return { error: "Only admins can permanently delete archived notebooks" };
   }
 
@@ -155,7 +154,7 @@ export async function restoreNotebookAction(id: string, orgSlug: string) {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("notebook", id, orgSlug);
+  const access = await tryResourceWrite("notebook", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

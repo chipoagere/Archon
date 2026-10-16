@@ -9,7 +9,7 @@ import {
   stockTransaction,
   supplier,
 } from "@/src/lib/db/schema";
-import { tryOrgAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 /**
@@ -122,7 +122,7 @@ export async function receiveStockAction(input: {
     };
   };
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 
@@ -364,7 +364,7 @@ export async function updatePurchaseOrderStatusAction(
   orderId: string,
   status: "SENT" | "ACKNOWLEDGED" | "RECEIVED" | "CANCELLED",
 ) {
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 

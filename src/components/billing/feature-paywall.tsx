@@ -95,9 +95,10 @@ export function FeaturePaywall({ orgSlug, feature, requiredTier, children, isAdm
             </div>
 
             <p className="text-xs text-muted-foreground mt-5 leading-relaxed">
-              Your records, audit trail and electronic signatures are unaffected and remain fully
-              available on every tier &mdash; including free. What a licence adds is the ability to
-              assess and demonstrate compliance.
+              Your records, audit trail and electronic signatures are unaffected: everything this
+              laboratory has already recorded stays readable, searchable and exportable whether or
+              not a licence is current. What a licence buys is the ability to go on recording work,
+              and to assess and demonstrate compliance.
             </p>
           </CardContent>
         </Card>

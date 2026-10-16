@@ -30,7 +30,8 @@
  *   - `fixed`  — this is the price. It does not move. Professional.
  *   - `floor`  — you will not pay less than this, and the reason it can move up
  *                is named on the card. Accredited and Network.
- *   - `free`   — nothing to pay.
+ *   - `free`   — nothing to pay, and nothing sold: the Archive card, which
+ *                describes what a laboratory keeps when it is not paying.
  *
  * A published number that is secretly negotiable is the worst of both, because
  * it teaches the buyer the number is fiction. A published number labelled as a
@@ -39,6 +40,15 @@
  * The per-site band table itself is never published and never reaches the
  * browser — it lives in `network-rate-card.ts`, which this file does not import
  * and no client component may.
+ *
+ * ## Nothing here is free to use
+ *
+ * Every plan on this page costs money, and the one that does not is not a plan
+ * — the Archive card is the read-only custody of records a laboratory keeps
+ * when it has no licence, named on the pricing page so the boundary is visible
+ * before purchase rather than after a lapse. What replaced the old free tier as
+ * the way in is the automatic `TRIAL_DAYS`-day evaluation at the top tier (see
+ * `trial.ts`): a laboratory evaluates the whole product, then buys it or stops.
  *
  * ## Every paid plan is currently `selfServe: false`
  *
@@ -58,7 +68,7 @@
  * rather than a hidden button.
  */
 
-import { TIER_FEATURES, TIER_LABELS, type Feature, type Tier } from "./types";
+import { TIER_FEATURES, TIER_LABELS, TRIAL_DAYS, type Feature, type Tier } from "./types";
 
 /** Plans as sold. Network is a fourth plan but not a fourth signed tier. */
 export type PlanId = Tier | "network";
@@ -110,8 +120,9 @@ export const NETWORK_MINIMUM_USD = 75_000;
  * Donor grants run in three-year cycles. Selling only an annual term asks a
  * grant-funded laboratory to re-justify the line item twice inside one award,
  * and it is also what turns the single lab six months from assessment into a
- * one-year customer: they buy, they pass, they drop to Community. A term priced to
- * match the grant closes that better than any feature gate could.
+ * one-year customer: they buy, they pass, they lapse into the read-only
+ * archive. A term priced to match the grant closes that better than any feature
+ * gate could.
  */
 export const TERM_YEARS = 3;
 export const TERM_MULTIPLIER = 2.7;
@@ -148,9 +159,9 @@ export interface Plan {
   /**
    * Notable things this plan does *not* include.
    *
-   * Only used on Community. A laboratory that discovers the boundary after adopting
-   * the product feels misled even when nothing was hidden, so the two
-   * capabilities most likely to be assumed free are named on the card.
+   * Only used on the Archive card. A laboratory that discovers the boundary
+   * after a licence lapses feels misled even when nothing was hidden, so what
+   * stops — and what does not — is named on the card rather than in the terms.
    */
   excluded?: readonly string[];
   /** The plan whose contents this one includes, for "Everything in X, plus". */
@@ -182,28 +193,29 @@ export const PLANS: readonly Plan[] = [
     name: TIER_LABELS.free,
     tier: "free",
     price: "$0",
-    cadence: "self-hosted, unlimited users",
+    cadence: "what you keep if you stop paying",
     priceKind: "free",
     annualUsdCents: 0,
-    buyer: "The laboratory that has decided to keep its own records.",
-    moment: "The day you rule out a cloud notebook on data-residency grounds.",
+    buyer: "Nobody — this is not a plan, it is a guarantee.",
+    moment:
+      "The day a licence lapses, a trial ends, or a grant is not renewed. Your records do not go anywhere, and nobody has to pay us to read them.",
     highlights: [
-      "Full ELN, samples, protocols, SOPs and inventory",
-      "Tamper-evident audit trail — permanently, not as a trial",
-      "Electronic signatures with re-authentication — permanently",
-      "Unlimited users, unlimited research, unlimited history",
+      "Every entry, sample, protocol, signature and audit record stays readable",
+      "Full search and export, including the hash-chain head",
+      "Unlimited users — reading costs nothing and never will",
+      "No read-only time limit, no deletion, no ransom",
     ],
-    /** Named so the boundary is visible before purchase, not discovered after. */
+    /** The boundary, stated on the card so it is not discovered after a lapse. */
     excluded: [
-      "Compliance frameworks and accreditation readiness",
-      "Real-time environmental monitoring",
+      "Recording new work — the notebook, samples, inventory, attendance",
+      "Compliance frameworks, accreditation readiness and monitoring",
     ],
     inherits: null,
-    selfServe: true,
+    selfServe: false,
     featured: false,
     notes: [
-      "Unlimited users, forever. We do not sell seats.",
-      "Your records stay on your infrastructure. Nothing phones home.",
+      `Every new laboratory starts with ${TRIAL_DAYS} days of ${TIER_LABELS.max}, not with this.`,
+      "Your records stay on your infrastructure either way. Nothing phones home.",
     ],
   },
   {
@@ -218,6 +230,7 @@ export const PLANS: readonly Plan[] = [
     moment:
       "Between assessments — the surveillance visit, the nonconformity that has to be closed on record, the competency that lapses next month.",
     highlights: [
+      "The notebook itself — ELN, samples, protocols, SOPs, inventory, attendance",
       "Compliance frameworks — adopt ISO 15189, ISO/IEC 17025 and ALCOA+ and work their requirements",
       "Continuous accreditation readiness, scored from your live data",
       "Real-time environmental monitoring with excursion alerts",
@@ -231,6 +244,7 @@ export const PLANS: readonly Plan[] = [
     featured: true,
     notes: [
       "A fixed price, not a starting point. Priced per laboratory, not per person.",
+      `Starts with ${TRIAL_DAYS} days of ${TIER_LABELS.max}, free, with no card.`,
       `Three-year term available at ${TERM_MULTIPLIER}× the annual price, to fit a grant cycle.`,
     ],
   },
@@ -257,6 +271,7 @@ export const PLANS: readonly Plan[] = [
     featured: false,
     notes: [
       "Four times Professional, for a different obligation: your records versus your system.",
+      `The ${TRIAL_DAYS}-day evaluation runs at this tier, so the validation pack is what you assess.`,
       `Three-year term available at ${TERM_MULTIPLIER}× the annual price, to fit a grant cycle.`,
     ],
   },

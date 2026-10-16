@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { capaAction, nonconformity, user as userTable } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { logAuditEvent } from "./audit";
 
@@ -89,7 +89,7 @@ export interface CreateNonconformityInput {
 }
 
 export async function createNonconformityAction(input: CreateNonconformityInput) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -170,7 +170,7 @@ export interface UpdateNonconformityInput {
 }
 
 export async function updateNonconformityAction(input: UpdateNonconformityInput) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -252,7 +252,7 @@ export async function verifyEffectivenessAction(
   effective: boolean,
   notes: string,
 ) {
-  const access = await tryOrgAccess(orgSlug);
+  const access = await tryWriteAccess(orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -318,7 +318,7 @@ export async function createCapaActionAction(input: {
   assignedTo?: string;
   dueAt?: string;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);
@@ -385,7 +385,7 @@ export async function updateCapaActionAction(input: {
   dueAt?: string | null;
   completionNotes?: string;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.QUALITY);

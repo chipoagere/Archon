@@ -49,10 +49,18 @@ export function normaliseTier(value: string | null | undefined): Tier | null {
  */
 export const FEATURES = {
   /**
-   * Recording new work — as opposed to reading, exporting or demonstrating
-   * what has already been written. See `canRecordWork` below and the
-   * "Recording" section of `src/lib/auth/access.ts`, which is what this flag
-   * actually gates.
+   * Recording work at all: the notebook, samples, protocols, SOPs, inventory,
+   * attendance, datasets, workflows — every write to the laboratory's record.
+   *
+   * **This is the capability that makes Archon a product rather than a
+   * viewer.** It is one flag and not a dozen because it is one sellable thing:
+   * nobody buys the sample register without the notebook, and a flag per module
+   * would be a dozen flags always sold together and kept in sync by hand.
+   *
+   * Reading and exporting are deliberately *not* behind it. An unlicensed
+   * laboratory keeps every entry, signature and audit record it has already
+   * written, readable and exportable, indefinitely — see
+   * `ARCHIVE_ENTITLEMENTS`. What a licence buys is the right to keep writing.
    */
   RECORDS: "records",
   /** Audit chain verification UI and chain-head export. */
@@ -86,16 +94,23 @@ export type Feature = (typeof FEATURES)[keyof typeof FEATURES];
 /**
  * Tier → capability mapping.
  *
- * Two deliberate decisions here:
+ * Three deliberate decisions here:
  *
- * 1. **Audit-chain hashing and electronic signatures are NOT gated.** They are
- *    absent from this map entirely, so every deployment gets them. Notebook
- *    finalization requires a signature, so paywalling signatures would break
- *    the free tier's central workflow — and more importantly, we do not sell
- *    a weaker guarantee about a laboratory's own data. What is paid for is the
- *    ability to *demonstrate* integrity to an assessor, not to have it.
+ * 1. **There is no free tier of the software.** `free` carries no capabilities
+ *    at all, `RECORDS` included, so an organization with no licence may read
+ *    and export what it has already recorded and may not record anything new.
+ *    It is not a product and is not sold — it is the state a laboratory lapses
+ *    into, and the state a trial ends in. Every laboratory that is *using*
+ *    Archon holds a licence: a trial, a pilot grant, or a paid key.
  *
- * 2. **No seat limits at any tier.** Seat caps push laboratories into shared
+ * 2. **Audit-chain hashing and electronic signatures are still NOT gated.**
+ *    They are absent from this map entirely, so they apply to every record in
+ *    every deployment. We do not sell a weaker guarantee about a laboratory's
+ *    own data, and an audit trail with gaps in it where the licence lapsed
+ *    would be worth less than no audit trail at all. What is gated is writing
+ *    new records, not the integrity of the ones already written.
+ *
+ * 3. **No seat limits at any tier.** Seat caps push laboratories into shared
  *    logins, shared logins destroy attribution, and attribution is the product.
  *    Pricing is per laboratory.
  */
@@ -124,15 +139,50 @@ export const TIER_FEATURES: Record<Tier, readonly Feature[]> = {
 };
 
 /**
+ * Capabilities every paid tier carries, whatever its signed payload says.
+ *
+ * This exists for one reason: **licences already issued do not mention
+ * `RECORDS`.** A `features` array is baked into the signature, so every key and
+ * pilot grant in the field lists the capability set as it stood when it was
+ * signed — and none of them list the capability that was ungated at the time.
+ * Resolving entitlements straight from the payload would therefore turn every
+ * existing paying customer read-only at the moment this shipped.
+ *
+ * Unioning these in for any non-`free` tier fixes that honestly: nobody was
+ * ever sold a Professional licence that excluded recording work. The explicit
+ * `features` array keeps its purpose — bespoke grants that add or withhold a
+ * *sellable* capability — it simply cannot withhold the floor of the product.
+ */
+export const CORE_FEATURES: readonly Feature[] = [FEATURES.RECORDS];
+
+/**
+ * A licence's effective capabilities: what it was signed with, plus the core
+ * capabilities implied by its tier.
+ *
+ * Applied where entitlements are *resolved*, never where the stored row is
+ * compared against its token — `revalidateLicence` must keep comparing raw
+ * payloads, or every visit to the billing page would see drift and rewrite.
+ */
+export function withCoreFeatures(tier: Tier, features: readonly Feature[]): Feature[] {
+  if (tier === "free") return [...new Set(features)];
+  return [...new Set([...CORE_FEATURES, ...features])];
+}
+
+/**
  * Customer-facing tier names.
  *
  * The internal identifiers stay `free`/`pro`/`max` because they are inside
  * signed licence payloads — renaming an identifier would invalidate every key
  * already issued. Only the labels change, and `normaliseTier` above absorbs the
  * older spellings that are still in the field.
+ *
+ * `free` is labelled **Archive** rather than "Community": it is no longer a
+ * tier of the product anyone is invited to stay on, it is the read-only
+ * custody of records that a lapsed or never-licensed laboratory keeps. Naming
+ * it after a community implies an offer, and there is no longer an offer there.
  */
 export const TIER_LABELS: Record<Tier, string> = {
-  free: "Community",
+  free: "Archive",
   pro: "Professional",
   max: "Accredited",
 };
@@ -178,12 +228,35 @@ export const TIER_ACTIVE_RESEARCH_LIMIT: Record<Tier, number | null> = {
   max: null, // unlimited
 };
 
+/**
+ * The trial every new laboratory starts on.
+ *
+ * Since nothing is free, a laboratory cannot evaluate Archon by using it unless
+ * something grants it the ability to write — so creating a laboratory mints a
+ * trial licence on the spot. See `src/lib/licence/trial.ts`.
+ *
+ * **Thirty days, at the top tier.** Thirty rather than fourteen because the
+ * buyers are institutional: a laboratory manager who wants to evaluate against
+ * a real assessment has to get a quality manager and a technician into it, and
+ * two weeks disappears into one procurement cycle. Top tier rather than
+ * Professional because a trial that hides half the product cannot answer the
+ * question the trial exists to answer, and because the validation pack is the
+ * thing an Accredited buyer most needs to see before raising a purchase order.
+ *
+ * It is distinct from the pilot programme: a trial is automatic, uncapped and
+ * granted to everyone, a pilot is a limited cohort with a code and a longer
+ * term. A laboratory can have both, in that order.
+ */
+export const TRIAL_DAYS = 30;
+export const TRIAL_TIER: Tier = "max";
+export const TRIAL_NOTE = `${TRIAL_DAYS}-day evaluation`;
+
 /** Human-readable description of what each capability unlocks, used by the paywall. */
 export const FEATURE_DESCRIPTIONS: Record<Feature, { title: string; blurb: string }> = {
   [FEATURES.RECORDS]: {
-    title: "Recording new work",
+    title: "Recording work",
     blurb:
-      "Write new notebook entries, samples and other records. Everything already recorded stays readable and exportable without a licence.",
+      "The notebook, the sample register, protocol execution, SOPs, the stock room and equipment, attendance and datasets — everything that writes to your laboratory's record. Records already written stay readable and exportable whether or not a licence is current.",
   },
   [FEATURES.INTEGRITY]: {
     title: "Audit trail verification",
@@ -298,10 +371,34 @@ export interface Entitlements {
   graceEndsAt: Date | null;
   organizationName: string | null;
   reference: string | null;
+  /**
+   * How the licence arrived: `"trial"`, `"pilot"`, `"manual"`, `"stripe"`,
+   * `"paynow"`, or `"none"` when there is no licence at all.
+   *
+   * Carried on the entitlements rather than read from the row separately so
+   * that a banner can say "your trial ends on" instead of the uselessly vague
+   * "your licence expires on" — the two need different words and the same date.
+   */
+  source: string;
+  /**
+   * True when this laboratory may read its records and not write them.
+   *
+   * Derived from `RECORDS`, not stored, so there is exactly one definition of
+   * read-only and it is the same one the server guards enforce.
+   */
+  readOnly: boolean;
 }
 
-/** What an unlicensed deployment gets. Never an error state — it is a real product. */
-export const COMMUNITY_ENTITLEMENTS: Entitlements = {
+/**
+ * What a laboratory with no current licence gets: its own records, read-only.
+ *
+ * Never an error state and never a lock-out. Every entry, signature, sample and
+ * audit record stays readable and exportable indefinitely — a system of record
+ * that withheld the record because an invoice was late would be indefensible,
+ * and it is the opposite of the reason a laboratory self-hosts in the first
+ * place. What stops is writing.
+ */
+export const ARCHIVE_ENTITLEMENTS: Entitlements = {
   tier: "free",
   features: TIER_FEATURES.free,
   expiresAt: null,
@@ -311,7 +408,17 @@ export const COMMUNITY_ENTITLEMENTS: Entitlements = {
   graceEndsAt: null,
   organizationName: null,
   reference: null,
+  source: "none",
+  readOnly: true,
 };
+
+/**
+ * Previous name for `ARCHIVE_ENTITLEMENTS`, kept so nothing importing it breaks
+ * mid-refactor. The tier it describes is no longer a community offer.
+ *
+ * @deprecated Use `ARCHIVE_ENTITLEMENTS`.
+ */
+export const COMMUNITY_ENTITLEMENTS: Entitlements = ARCHIVE_ENTITLEMENTS;
 
 /**
  * Everything, to everyone, for nothing.
@@ -335,6 +442,8 @@ export const UNLOCKED_ENTITLEMENTS: Entitlements = {
   graceEndsAt: null,
   organizationName: null,
   reference: null,
+  source: "unlocked",
+  readOnly: false,
 };
 
 export function hasFeature(entitlements: Entitlements, feature: Feature): boolean {
@@ -352,12 +461,11 @@ export function canRecordWork(entitlements: Entitlements): boolean {
  *
  * Centralised because it is said by server actions, API routes and the UI, and
  * a boundary explained three different ways reads as three different faults.
- * `expired` distinguishes a lapsed licence from one that was never installed —
- * `source`-specific phrasing (trial vs. pilot vs. paid) is intentionally not
- * attempted here; it needs a richer entitlements shape than this tier carries.
+ * It names what still works, because that is the part people do not believe.
  */
 export function licenceRequiredMessage(entitlements: Entitlements): string {
-  return entitlements.expired
+  const lapsed = entitlements.expired || entitlements.source !== "none";
+  return lapsed
     ? "This laboratory's licence has lapsed, so its records are read-only. Everything already recorded stays readable and exportable. Install a licence at Settings → Billing to record new work."
-    : "This laboratory has no licence, so its records are read-only. Everything already recorded stays readable and exportable. Install a licence at Settings → Billing to record new work.";
+    : "This laboratory has no licence, so its records are read-only. Everything already recorded stays readable and exportable. Start a trial or install a licence at Settings → Billing to record new work.";
 }

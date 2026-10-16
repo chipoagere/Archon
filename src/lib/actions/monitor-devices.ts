@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { monitorDevice, monitorEnvironment } from "@/src/lib/db/schema";
-import { tryOrgAccess, tryResourceAccess, isAdmin, checkEntitlement } from "@/src/lib/auth/access";
+import { checkEntitlement, isAdmin, tryOrgAccess, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { generateDeviceToken } from "@/src/lib/monitoring/device-auth";
 import { runOfflineWatchdog } from "@/src/lib/monitoring/ingest";
@@ -144,7 +144,7 @@ export async function registerDeviceAction(input: {
   /** Optional: attach to an environment that already exists. */
   environmentId?: string;
 }) {
-  const access = await tryOrgAccess(input.orgSlug);
+  const access = await tryWriteAccess(input.orgSlug);
   if (!access.ok) return { error: access.error };
 
   const gate = checkEntitlement(access.ctx, FEATURES.MONITORING);
@@ -152,7 +152,7 @@ export async function registerDeviceAction(input: {
   const { ctx } = access;
 
   if (input.environmentId) {
-    const envAccess = await tryResourceAccess(
+    const envAccess = await tryResourceWrite(
       "monitorEnvironment",
       input.environmentId,
       input.orgSlug,

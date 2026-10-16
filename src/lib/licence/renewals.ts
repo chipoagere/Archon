@@ -17,10 +17,12 @@
  *    retries. The failure mode is a reminder that arrives late, not a customer
  *    emailed every thirty minutes.
  *
- *  - **The reminder is about losing readiness, never about losing data.** An
- *    expired licence degrades to Community and every record stays readable. Implying
- *    otherwise to hurry a renewal along would be untrue, and would attack the
- *    exact guarantee the product is sold on.
+ *  - **The reminder is about losing the ability to work, never about losing
+ *    data.** An expired licence makes the laboratory read-only and every record
+ *    stays readable and exportable. Implying otherwise to hurry a renewal along
+ *    would be untrue, and would attack the exact guarantee the product is sold
+ *    on — so the reminder says what stops (recording, readiness) and says
+ *    plainly that the records do not.
  */
 
 import { randomUUID } from "crypto";
@@ -185,7 +187,7 @@ async function recordExpiry(row: {
         reference: row.reference,
         // Answers, inside the record, the question a reader will actually have.
         effect:
-          "Paid capabilities degraded to Community. No records, audit entries or signatures affected.",
+          "Laboratory is now read-only. No records, audit entries or signatures affected; they stay readable and exportable.",
       },
     });
   } catch (error) {

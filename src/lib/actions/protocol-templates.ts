@@ -8,7 +8,7 @@ import {
 } from "@/src/lib/db/queries/protocol-templates";
 import { createProtocolTemplateSchema } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
-import { tryOrgAccess, tryResourceAccess, requireLabWide, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 import type { ProtocolStep } from "@/src/lib/db/schema";
 
@@ -24,7 +24,7 @@ export async function createProtocolTemplateAction(data: {
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryOrgAccess(data.orgSlug);
+  const access = await tryWriteAccess(data.orgSlug);
   if (!access.ok) return { error: access.error };
   try {
     requireLabWide(access.ctx);
@@ -89,7 +89,7 @@ export async function updateProtocolTemplateAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("protocolTemplate", id, data.orgSlug);
+  const access = await tryResourceWrite("protocolTemplate", id, data.orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {
@@ -123,7 +123,7 @@ export async function deleteProtocolTemplateAction(
   const session = await getSession();
   if (!session) return { error: "Unauthorized" };
 
-  const access = await tryResourceAccess("protocolTemplate", id, orgSlug);
+  const access = await tryResourceWrite("protocolTemplate", id, orgSlug);
   if (!access.ok) return { error: access.error };
 
   try {

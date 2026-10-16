@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { sample, sampleStage, workflow as workflowTable } from "@/src/lib/db/schema";
 import type { StageDefinition } from "@/src/lib/db/schema";
-import { tryOrgAccess, tryResourceAccess } from "@/src/lib/auth/access";
+import { tryOrgAccess, tryResourceWrite } from "@/src/lib/auth/access";
 import { createWorkflow } from "@/src/lib/db/queries/workflows";
 import {
   parseTabularFile,
@@ -154,7 +154,7 @@ export async function importSamplesAction(
     return { error: "The import plan could not be read" };
   }
 
-  const access = await tryResourceAccess("project", plan.projectId, plan.orgSlug);
+  const access = await tryResourceWrite("project", plan.projectId, plan.orgSlug);
   if (!access.ok) return { error: access.error };
   const { ctx } = access;
 

@@ -18,7 +18,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { connectorCustomCheck, connectorProbeResult, externalConnector } from "@/src/lib/db/schema";
-import { tryOrgAccess, requireRole, type OrgContext } from "@/src/lib/auth/access";
+import { requireRole, tryWriteAccess, type OrgContext } from "@/src/lib/auth/access";
 import { canStoreCredentials, sealAuth, summariseAuth } from "@/src/lib/connectors/credentials";
 import { connectorFetch } from "@/src/lib/connectors/http";
 import { catalogueEntry, CONNECTOR_CATALOGUE } from "@/src/lib/connectors/catalogue";
@@ -32,7 +32,10 @@ import type { ConnectorAuth } from "@/src/lib/db/schema";
 async function requireAdmin(
   orgSlug: string,
 ): Promise<{ ok: true; ctx: OrgContext } | { ok: false; error: string }> {
-  const auth = await tryOrgAccess(orgSlug);
+  // Every caller writes: connecting, probing (which logs), rotating, approving
+  // a suggested check. The static catalogue is the one read in this module and
+  // it does not come through here.
+  const auth = await tryWriteAccess(orgSlug);
   if (!auth.ok) return auth;
   try {
     requireRole(auth.ctx, "owner", "admin");

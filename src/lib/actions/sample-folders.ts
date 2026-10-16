@@ -19,7 +19,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, count, eq, inArray, max } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { sample, sampleFolder } from "@/src/lib/db/schema";
-import { tryResearchAccess, requireContribution, AccessError } from "@/src/lib/auth/access";
+import { AccessError, requireContribution, tryResearchAccess, tryResearchWrite } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
 
 const MAX_NAME = 60;
@@ -68,7 +68,7 @@ export async function createSampleFolderAction(
   researchId: string,
   input: { name: string; description?: string; color?: string },
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -133,7 +133,7 @@ export async function updateSampleFolderAction(
   folderId: string,
   input: { name?: string; description?: string | null; color?: string },
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -213,7 +213,7 @@ export async function deleteSampleFolderAction(
   researchId: string,
   folderId: string,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -270,7 +270,7 @@ export async function moveSamplesToFolderAction(
   sampleIds: string[],
   folderId: string | null,
 ) {
-  const auth = await tryResearchAccess(orgSlug, researchId);
+  const auth = await tryResearchWrite(orgSlug, researchId);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 

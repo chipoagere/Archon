@@ -166,7 +166,7 @@ export async function getLatestOrderStatusAction(orgSlug: string) {
  *
  * Paynow's server-to-server result callback is authoritative, but it can be
  * delayed or blocked by a firewall in front of the deployment — in which case
- * the customer is looking at a billing page that still says Community after they
+ * the customer is looking at a billing page that still says read-only after they
  * have paid. Polling Paynow directly on their return closes that gap.
  *
  * It cannot be used to grant anything falsely: the poll URL was handed to us by

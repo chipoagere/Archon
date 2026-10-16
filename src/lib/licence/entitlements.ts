@@ -15,12 +15,14 @@ import { licence, project } from "@/src/lib/db/schema";
 import { licenceMatchesOrg } from "./sign";
 import { verifyStoredLicence } from "./grant";
 import {
-  COMMUNITY_ENTITLEMENTS,
+  ARCHIVE_ENTITLEMENTS,
+  FEATURES,
   GRACE_PERIOD_MS,
   UNLOCKED_ENTITLEMENTS,
   TIER_ACTIVE_RESEARCH_LIMIT,
   TIER_FEATURES,
   normaliseTier,
+  withCoreFeatures,
   type Entitlements,
   type Feature,
   type Tier,
@@ -50,10 +52,11 @@ export const PAYWALL_ENFORCED: boolean = true;
 /**
  * Current entitlements for an organization.
  *
- * Falls back to Community in every failure case — an unreadable, expired,
- * revoked or absent licence never locks a laboratory out of its own records.
- * Losing access to your data because a subscription lapsed would be indefensible
- * in a system of record.
+ * Falls back to the read-only archive in every failure case — an unreadable,
+ * expired, revoked or absent licence never locks a laboratory out of its own
+ * records. Losing *access* to your data because a subscription lapsed would be
+ * indefensible in a system of record; losing the ability to add to it is the
+ * ordinary consequence of not holding a licence.
  */
 export const getEntitlements = cache(async function getEntitlements(
   organizationId: string,
@@ -70,7 +73,7 @@ export const getEntitlements = cache(async function getEntitlements(
     .orderBy(desc(licence.expiresAt))
     .limit(1);
 
-  if (!row) return COMMUNITY_ENTITLEMENTS;
+  if (!row) return ARCHIVE_ENTITLEMENTS;
 
   return resolveTerm({
     tier: normaliseTier(row.tier) ?? "free",
@@ -93,12 +96,12 @@ export const getEntitlements = cache(async function getEntitlements(
  *
  *   before `expiresAt`            → tier granted, normal
  *   within GRACE_PERIOD_DAYS      → tier still granted, `inGrace` set
- *   beyond that                   → Community, `expired` set
+ *   beyond that                   → read-only archive, `expired` set
  *
- * **Pilot grants get no grace.** Grace exists to absorb the lag between a
- * renewal being agreed and the money arriving; a pilot has no invoice in
- * flight, so extending it would simply make the evaluation 74 days instead of
- * the 60 it was offered as.
+ * **Pilot grants get no grace, and neither do trials.** Grace exists to absorb
+ * the lag between a renewal being agreed and the money arriving; neither a
+ * pilot nor a trial has an invoice in flight, so extending one would simply
+ * make the evaluation 44 or 74 days instead of the 30 or 60 it was offered as.
  */
 function resolveTerm(input: {
   tier: Tier;
@@ -111,10 +114,16 @@ function resolveTerm(input: {
   const now = Date.now();
   const expiry = input.expiresAt.getTime();
 
+  // What the signed payload says, plus the capabilities any paid tier carries
+  // by definition. See `withCoreFeatures` — keys issued before `RECORDS`
+  // existed do not name it, and they were not sold without it.
+  const features = withCoreFeatures(input.tier, input.features);
+  const readOnly = !features.includes(FEATURES.RECORDS);
+
   if (expiry >= now) {
     return {
       tier: input.tier,
-      features: input.features,
+      features,
       expiresAt: input.expiresAt,
       expired: false,
       expiringSoon: expiry - now < THIRTY_DAYS_MS,
@@ -122,19 +131,24 @@ function resolveTerm(input: {
       graceEndsAt: null,
       organizationName: input.organizationName,
       reference: input.reference,
+      source: input.source,
+      readOnly,
     };
   }
 
   const graceEndsAt = new Date(expiry + GRACE_PERIOD_MS);
-  const inGrace = input.source !== "pilot" && graceEndsAt.getTime() > now;
+  const earnsGrace = input.source !== "pilot" && input.source !== "trial";
+  const inGrace = earnsGrace && graceEndsAt.getTime() > now;
 
   if (inGrace) {
     return {
       // Capabilities continue unchanged — that is the entire point. A grace
       // period that quietly withdrew half the features would be worse than
-      // none, because the laboratory would discover it mid-assessment.
+      // none, because the laboratory would discover it mid-assessment. Now that
+      // recording is itself licensed, grace is also what stops a late purchase
+      // order from stopping work in the week of an assessment.
       tier: input.tier,
-      features: input.features,
+      features,
       expiresAt: input.expiresAt,
       expired: false,
       expiringSoon: true,
@@ -142,14 +156,20 @@ function resolveTerm(input: {
       graceEndsAt,
       organizationName: input.organizationName,
       reference: input.reference,
+      source: input.source,
+      readOnly,
     };
   }
 
   return {
-    ...COMMUNITY_ENTITLEMENTS,
+    ...ARCHIVE_ENTITLEMENTS,
     expiresAt: input.expiresAt,
     expired: true,
     reference: input.reference,
+    // Kept, so the laboratory is told its *trial* ended rather than being told
+    // its licence lapsed — and so the billing page knows not to offer a second
+    // trial to an organization that has already had one.
+    source: input.source,
   };
 }
 
@@ -208,7 +228,7 @@ export async function revalidateLicence(organizationId: string): Promise<
     .orderBy(desc(licence.expiresAt))
     .limit(1);
 
-  if (!row) return { ok: true, entitlements: COMMUNITY_ENTITLEMENTS };
+  if (!row) return { ok: true, entitlements: ARCHIVE_ENTITLEMENTS };
 
   // Accepts both a vendor-issued key and a grant this deployment minted for
   // itself on pilot redemption or successful payment.

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/src/lib/db";
 import { complianceAiFinding } from "@/src/lib/db/schema";
-import { tryOrgAccess, checkEntitlement, requireRole } from "@/src/lib/auth/access";
+import { checkEntitlement, requireRole, tryOrgAccess, tryWriteAccess } from "@/src/lib/auth/access";
 import { FEATURES } from "@/src/lib/licence/types";
 import { isAiEnabled, env } from "@/src/lib/env";
 import { runAiComplianceScan } from "@/src/lib/compliance/ai-scan";
@@ -20,7 +20,7 @@ import { logAuditEvent } from "./audit";
  * administrator should be making, not every member incidentally.
  */
 export async function runAiComplianceScanAction(orgSlug: string) {
-  const auth = await tryOrgAccess(orgSlug);
+  const auth = await tryWriteAccess(orgSlug);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 
@@ -108,7 +108,7 @@ export async function runAiComplianceScanAction(orgSlug: string) {
 
 /** Dismiss a finding. Does not delete it — a re-scan can still resurface it if the underlying text still trips the same concern. */
 export async function dismissAiFindingAction(orgSlug: string, findingId: string) {
-  const auth = await tryOrgAccess(orgSlug);
+  const auth = await tryWriteAccess(orgSlug);
   if (!auth.ok) return { success: false as const, error: auth.error };
   const { ctx } = auth;
 

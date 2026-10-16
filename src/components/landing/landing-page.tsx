@@ -26,7 +26,7 @@ import { LandingHeader } from "./site-header";
 import { LandingFooter } from "./site-footer";
 import { COMPANY } from "@/src/lib/legal/company";
 import { PLANS } from "@/src/lib/licence/plans";
-import { GRACE_PERIOD_DAYS } from "@/src/lib/licence/types";
+import { GRACE_PERIOD_DAYS, TRIAL_DAYS } from "@/src/lib/licence/types";
 import type { PilotAvailability } from "@/src/lib/licence/pilot-availability";
 
 /**
@@ -103,10 +103,12 @@ function Hero({ pilot }: { pilot: PilotAvailability }) {
           </div>
 
           <p className="mt-5 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            The full notebook is free and permanent — unlimited users, on your own infrastructure.
+            Every laboratory starts with {TRIAL_DAYS} days of the full product — unlimited users,
+            on your own infrastructure, no card. After that it is licensed per laboratory, and your
+            records stay readable and exportable whether or not you renew.
             {pilot.available
-              ? ` A licence unlocks the accreditation tooling, and ${pilot.remaining} of ${pilot.total} pilot places are still open.`
-              : " A licence unlocks the accreditation tooling."}
+              ? ` ${pilot.remaining} of ${pilot.total} pilot places are also still open.`
+              : ""}
           </p>
         </div>
 
@@ -136,8 +138,8 @@ function Premise() {
     },
     {
       icon: IconFileText,
-      title: "A free notebook stops at the notes",
-      body: "Self-hosted notebooks will hold your entries, and some do it well. What they will not do is score you against a standard from your live data, keep a competency matrix current, or produce a dated evidence pack on the morning of an assessment.",
+      title: "A notebook on its own stops at the notes",
+      body: "Self-hosted notebooks will hold your entries, and some do it well. What they will not do is score you against a standard from your live data, keep a competency matrix current, or produce a dated evidence pack on the morning of an assessment. That is the work Archon is paid for.",
     },
   ];
 
@@ -249,9 +251,10 @@ function Integrity() {
             <div className="mt-6 rounded-lg border-l-2 border-l-primary bg-muted/40 py-4 pl-5 pr-4">
               <p className="text-sm leading-relaxed">
                 Hashing and electronic signatures are <strong className="font-semibold">not</strong>{" "}
-                licensed capabilities. They are present in every deployment, including the free one,
-                permanently. What a licence pays for is the ability to demonstrate integrity to an
-                assessor — not to have it.
+                licensed capabilities. Every record is hashed into the chain and signed on the same
+                terms at every tier, and an audit trail with gaps in it where a licence lapsed would
+                be worth less than none. What a licence pays for is the ability to go on recording,
+                and to demonstrate integrity to an assessor — not to have it.
               </p>
             </div>
           </div>
@@ -361,11 +364,11 @@ function Modules() {
 
         <div className="mt-10">
           <ModuleGroup
-            label="In every deployment, free and permanent"
+            label="The daily record — every licence, and your evaluation"
             modules={INCLUDED_MODULES}
           />
           <ModuleGroup
-            label="Unlocked by a licence"
+            label="The evidence built on top of it — Professional and above"
             modules={LICENSED_MODULES}
             className="mt-12"
           />
@@ -490,11 +493,11 @@ function Sovereignty() {
       body: "There is no mechanism by which Quorin can disable your deployment, and the terms of service commit us to that. Enforcement, where it exists, revokes paid capabilities. It never takes away the software.",
     },
     {
-      title: `An expired licence degrades to Community, after ${GRACE_PERIOD_DAYS} days of grace`,
-      body: "Institutional renewals move at the speed of a finance office. Paid capabilities pause; every entry, signature and audit record stays readable and exportable, indefinitely. A laboratory is never locked out of its own records.",
+      title: `An expired licence goes read-only, after ${GRACE_PERIOD_DAYS} days of grace`,
+      body: "Institutional renewals move at the speed of a finance office. Recording new work pauses; every entry, signature and audit record stays readable, searchable and exportable, indefinitely, with no deletion and no time limit. A laboratory is never locked out of its own records, and never has to pay us to read them.",
     },
     {
-      title: "Unlimited users at every tier, including Community",
+      title: "Unlimited users at every tier, and while reading",
       body: "Seat caps push laboratories into shared logins, shared logins destroy attribution, and attribution is the entire point of an audit trail. There is no seat field in the pricing model, deliberately.",
     },
     {
@@ -566,9 +569,9 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
             Priced per laboratory, per year. Never per person.
           </h2>
           <p className="mt-5 text-base leading-relaxed text-muted-foreground">
-            The notebook is free forever. What a licence buys is the ability to prove your records
-            are intact and to walk an assessor through it. Which tier you are in is not a question
-            of size — it is a question of who is being assessed.
+            {TRIAL_DAYS} days of everything, then a licence. What it buys is the right to record
+            work, to prove your records are intact, and to walk an assessor through it. Which tier
+            you are in is not a question of size — it is a question of who is being assessed.
           </p>
         </div>
 
@@ -608,7 +611,7 @@ function Commercials({ pilot }: { pilot: PilotAvailability }) {
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   {pilot.total} laboratories, {pilot.durationDays} days of the full Accredited
                   tier — no card and nothing to cancel. It expires on its own and drops back to
-                  Community; nothing is lost and nothing auto-renews.
+                  read-only; nothing is lost, nothing is deleted and nothing auto-renews.
                 </p>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   Places are given out directly rather than published. Ask us for one{" "}
@@ -650,12 +653,13 @@ function Close() {
               Run it yourself
             </p>
             <p className="mt-4 text-xl font-semibold tracking-tight">
-              Start with the free notebook
+              Start the {TRIAL_DAYS}-day evaluation
             </p>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              The complete ELN, the audit chain and electronic signatures, on your own
-              infrastructure, with unlimited users. Not a trial — there is no date on which it stops
-              working.
+              The complete product — ELN, samples, the audit chain, signatures, the compliance
+              tooling and the validation pack — on your own infrastructure, with unlimited users.
+              No card, nothing to cancel, and whatever you record during it stays yours to read and
+              export afterwards.
             </p>
             <Button asChild className="mt-6">
               <Link href="/signup">
@@ -694,8 +698,8 @@ function Close() {
           <p className="text-sm leading-relaxed text-muted-foreground">
             {COMPANY.name} is an early-stage company and Archon is a young product. We would rather
             you knew that from the landing page than discovered it after a purchase order — which is
-            what the pilot programme, the permanent free tier and the never-lock-you-out policy are
-            all for.
+            what the {TRIAL_DAYS}-day evaluation, the pilot programme and the never-lock-you-out
+            policy are all for.
           </p>
         </div>
       </div>
