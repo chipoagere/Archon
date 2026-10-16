@@ -10,10 +10,12 @@ import {
   IconPlugConnected,
   IconChevronDown,
   IconChevronUp,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { runComplianceSweepAction } from "@/src/lib/actions/compliance-monitor";
 import type { ComplianceScan } from "@/src/types";
@@ -283,6 +285,20 @@ export function SweepPanel({
               <div className="flex items-center gap-3">
                 <Sparkline scores={scoreHistory} />
                 <div className="text-right">
+                  <div className="flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
+                    Compliance
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button type="button" className="hover:text-foreground">
+                          <IconInfoCircle className="size-3" aria-label="What this score measures" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-64 text-wrap">
+                        Adopted frameworks&rsquo; requirements measured against submitted evidence, averaged
+                        across every framework in this sweep — not the lab&rsquo;s overall readiness score.
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
                   <p className={`text-2xl font-bold leading-none ${scoreColor(latest.overallScore)}`}>
                     {latest.overallScore}%
                   </p>

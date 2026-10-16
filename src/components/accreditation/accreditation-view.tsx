@@ -15,6 +15,7 @@ import {
   IconLock,
   IconDownload,
   IconServer,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +28,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { cn } from "@/src/lib/utils";
 import { generateEvidencePackAction } from "@/src/lib/actions/accreditation";
@@ -219,7 +221,10 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
       <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Overall readiness</CardTitle>
+            <CardTitle className="text-base flex items-center gap-1.5">
+              Overall readiness
+              <MetricInfo text="Overall accreditation readiness — the weakest adopted framework's compliance score, shown alongside the operational facts below it (users, SOPs, calibration, competencies, nonconformities, signatures). Not a blend of those facts into the number itself." />
+            </CardTitle>
             <CardDescription>
               The lowest of {readiness.frameworks.length} framework{readiness.frameworks.length === 1 ? "" : "s"}
               {readiness.lowestFramework ? ` — currently ${readiness.lowestFramework.name}` : ""} — never a mean,
@@ -370,6 +375,10 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
                   </div>
                   <div className="flex items-center gap-4">
                     <div className="text-right">
+                      <div className="flex items-center justify-end gap-1 text-[11px] text-muted-foreground">
+                        Compliance
+                        <MetricInfo text={`This framework's own requirements measured against the evidence this laboratory has actually submitted for them — not the lab's overall readiness.`} />
+                      </div>
                       <div
                         className={cn(
                           "text-2xl font-bold tracking-tight",
@@ -419,6 +428,24 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A plain-language explainer next to a score, so "readiness" and
+ * "compliance" never have to be inferred from context. Purely presentational
+ * — it never touches how either number is calculated.
+ */
+function MetricInfo({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="text-muted-foreground hover:text-foreground align-middle">
+          <IconInfoCircle className="size-3.5" aria-label={text} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 text-wrap">{text}</TooltipContent>
+    </Tooltip>
   );
 }
 

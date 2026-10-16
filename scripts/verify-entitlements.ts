@@ -4,10 +4,14 @@
  *     npm run verify:entitlements
  *
  * Proves the paywall behaves correctly at the boundary that matters
- * commercially: an unlicensed organization gets Community, a licensed one gets
- * what it paid for, an expired licence degrades rather than locks anyone out,
- * and a licence row edited directly in the database is corrected from its
- * signed token rather than trusted.
+ * commercially: an unlicensed organization gets the read-only Archive tier, a
+ * licensed one gets what it paid for, an expired licence degrades rather than
+ * locks anyone out, and a licence row edited directly in the database is
+ * corrected from its signed token rather than trusted.
+ *
+ * "Archive" is the only customer-facing name for this tier — see
+ * `TIER_LABELS.free` and the comment on `COMMUNITY_ENTITLEMENTS` in
+ * src/lib/licence/types.ts for why "Community" was retired.
  */
 
 import "dotenv/config";
@@ -55,9 +59,9 @@ async function main() {
     createdAt: new Date(),
   });
 
-  // 1. No licence → Community.
+  // 1. No licence → Archive (read-only).
   const none = await getEntitlements(ORG);
-  check("unlicensed org is Community", none.tier === "free");
+  check("unlicensed org is on the read-only Archive tier", none.tier === "free");
   check("unlicensed org has no paid features", none.features.length === 0);
 
   // 2. Valid Professional licence.
@@ -110,7 +114,7 @@ async function main() {
     "-- SELF-UPGRADE VIA DATABASE POSSIBLE",
   );
 
-  // 4. Expired licence degrades to Community without locking anyone out.
+  // 4. Expired licence degrades to the read-only Archive tier without locking anyone out.
   const expiredPayload = buildLicencePayload({
     organizationId: ORG,
     organizationName: "Entitlement Test Lab",
@@ -130,7 +134,7 @@ async function main() {
   });
 
   const expired = await freshEntitlements(ORG);
-  check("expired licence drops to Community", expired?.tier === "free");
+  check("expired licence drops to the read-only Archive tier", expired?.tier === "free");
   check("expired licence grants nothing", expired?.features.length === 0);
   check("expired licence is flagged as expired", expired?.expired === true);
 

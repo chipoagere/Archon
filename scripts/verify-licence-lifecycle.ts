@@ -54,8 +54,8 @@ function keyExpiring(tier: Tier, isoDate: string): string {
  * Resolve a token exactly as the application does on a page render.
  *
  * Mirrors `getEntitlements`: verify the signature, compare expiry against the
- * clock, and fall back to Community rather than erroring. Kept in step with the real
- * thing by the assertions at the end of this file.
+ * clock, and fall back to the read-only Archive tier rather than erroring.
+ * Kept in step with the real thing by the assertions at the end of this file.
  */
 function resolve(token: string, at: Date): Entitlements & { signatureValid: boolean } {
   const result = verifyLicence(token);
@@ -105,7 +105,7 @@ function report(title: string, token: string, at: Date) {
      expires        ${e.expiresAt ? e.expiresAt.toISOString().slice(0, 10) : "—"}
      status         ${e.expired ? "EXPIRED" : e.inGrace ? `IN GRACE — ends ${e.graceEndsAt?.toISOString().slice(0, 10)}` : "active"}
      tier in force  ${TIER_LABELS[e.tier]}
-     capabilities   ${e.features.length ? e.features.join(", ") : "(none — Community)"}`);
+     capabilities   ${e.features.length ? e.features.join(", ") : "(none — read-only Archive tier)"}`);
   return e;
 }
 
@@ -154,7 +154,7 @@ async function main() {
     new Date("2027-02-16T12:00:00Z"),
   );
   check("expired once grace runs out", afterGrace.expired);
-  check("degrades to Community — not locked out, not an error", afterGrace.tier === "free");
+  check("degrades to the read-only Archive tier — not locked out, not an error", afterGrace.tier === "free");
   check("grants no paid capability", afterGrace.features.length === 0);
   check("no longer in grace", !afterGrace.inGrace);
   check(
@@ -163,7 +163,7 @@ async function main() {
   );
 
   const yearsAfter = report("Three years after expiry", shortKey, new Date("2030-01-01T12:00:00Z"));
-  check("stays on Community indefinitely, never locks out", yearsAfter.tier === "free" && yearsAfter.expired);
+  check("stays on the read-only Archive tier indefinitely, never locks out", yearsAfter.tier === "free" && yearsAfter.expired);
 
   // ── A five-year key, dated to January 2032 ──────────────────────────────
   const longKey = keyExpiring("max", "2032-01-31");

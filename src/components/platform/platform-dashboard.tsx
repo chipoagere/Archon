@@ -15,6 +15,7 @@ import {
   IconExternalLink,
   IconShieldLock,
   IconArchive,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,11 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import {
+  Tooltip as InfoTooltip,
+  TooltipContent as InfoTooltipContent,
+  TooltipTrigger as InfoTooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { LabSummary, PlatformTotals, SignupTrend } from "@/src/lib/db/queries/platform";
 import { TIER_LABELS as LICENCE_TIER_LABELS } from "@/src/lib/licence/types";
 
@@ -352,6 +358,21 @@ export function PlatformDashboard({
                   </div>
 
                   <div className="text-right shrink-0">
+                    <div className="flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
+                      Compliance
+                      <InfoTooltip>
+                        <InfoTooltipTrigger asChild>
+                          <button type="button" className="hover:text-foreground">
+                            <IconInfoCircle className="size-3" aria-label="What this score measures" />
+                          </button>
+                        </InfoTooltipTrigger>
+                        <InfoTooltipContent className="max-w-64 text-wrap">
+                          This laboratory&rsquo;s adopted frameworks&rsquo; requirements measured against the
+                          evidence it has submitted, from its last compliance sweep — not an
+                          overall-readiness score.
+                        </InfoTooltipContent>
+                      </InfoTooltip>
+                    </div>
                     <p className={`text-lg font-bold leading-none ${scoreTone(lab.complianceScore)}`}>
                       {lab.complianceScore === null ? "—" : `${lab.complianceScore}%`}
                     </p>
