@@ -1,0 +1,3 @@
+ALTER TABLE "organization" ADD COLUMN "management_review_sop_id" text;--> statement-breakpoint
+ALTER TABLE "organization" ADD COLUMN "is_demo" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization" ADD CONSTRAINT "organization_management_review_sop_id_sop_id_fk" FOREIGN KEY ("management_review_sop_id") REFERENCES "public"."sop"("id") ON DELETE set null ON UPDATE no action;

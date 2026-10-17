@@ -193,6 +193,10 @@ export const organization = pgTable("organization", {
   eqaSopId: text("eqa_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
   /** Months between management reviews — ISO 15189 §8.9. Default matches common accreditation practice. */
   managementReviewIntervalMonths: integer("management_review_interval_months").default(12).notNull(),
+  /** The controlled document register's procedure for management review, if linked — ISO 15189 §8.9 (requirement iso15189_14). */
+  managementReviewSopId: text("management_review_sop_id").references((): AnyPgColumn => sop.id, { onDelete: "set null" }),
+  /** Marks a demo/sandbox organization created by a seed script. Never set true on a real customer org. */
+  isDemo: boolean("is_demo").default(false).notNull(),
 });
 
 export const member = pgTable(

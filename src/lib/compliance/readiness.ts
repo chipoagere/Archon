@@ -64,6 +64,7 @@ import { BUILT_IN_FRAMEWORKS } from "./built-in-frameworks";
 import { verifyAuditChain } from "@/src/lib/audit/chain";
 import { applyEstateFindings, loadEstateFindings } from "./estate";
 import { env } from "@/src/lib/env";
+import { deploymentPhrase } from "@/src/lib/config/deployment";
 
 export type RequirementState = "SATISFIED" | "PARTIAL" | "NOT_SATISFIED" | "MANUAL";
 
@@ -363,6 +364,8 @@ export interface LabFacts {
   latestManagementReviewOverdueActionCount: number;
   /** True when there is no previous review (nothing to have left open), or its actions are all closed. */
   previousManagementReviewActionsClosed: boolean;
+  /** Whether a management-review procedure SOP is linked from the controlled document register — see `organization.managementReviewSopId`. */
+  managementReviewSopLinked: boolean;
 }
 
 async function collectFacts(organizationId: string): Promise<LabFacts> {
@@ -692,11 +695,15 @@ async function collectManagementReviewFacts(organizationId: string): Promise<
     | "latestManagementReviewSigned"
     | "latestManagementReviewOverdueActionCount"
     | "previousManagementReviewActionsClosed"
+    | "managementReviewSopLinked"
   >
 > {
   const [orgRow, countRow, latest] = await Promise.all([
     db
-      .select({ intervalMonths: organization.managementReviewIntervalMonths })
+      .select({
+        intervalMonths: organization.managementReviewIntervalMonths,
+        managementReviewSopId: organization.managementReviewSopId,
+      })
       .from(organization)
       .where(eq(organization.id, organizationId))
       .limit(1),
@@ -709,6 +716,8 @@ async function collectManagementReviewFacts(organizationId: string): Promise<
       .limit(2),
   ]);
 
+  const managementReviewSopLinked = !!orgRow[0]?.managementReviewSopId;
+
   if (!latest.length) {
     return {
       managementReviewCount: 0,
@@ -716,6 +725,7 @@ async function collectManagementReviewFacts(organizationId: string): Promise<
       latestManagementReviewSigned: false,
       latestManagementReviewOverdueActionCount: 0,
       previousManagementReviewActionsClosed: true,
+      managementReviewSopLinked,
     };
   }
 
@@ -769,6 +779,7 @@ async function collectManagementReviewFacts(organizationId: string): Promise<
     latestManagementReviewSigned: (signatureRows[0]?.total ?? 0) > 0,
     latestManagementReviewOverdueActionCount: overdueActionRows[0]?.total ?? 0,
     previousManagementReviewActionsClosed: previousActionsClosed,
+    managementReviewSopLinked,
   };
 }
 
@@ -1443,6 +1454,39 @@ const probeManagementReview: Probe = (f) => {
   return satisfied(`${evidence} The previous review's actions are closed or tracked.`);
 };
 
+/**
+ * ISO 15189:2022 §8.9 management review, tracked as its own scored
+ * requirement (iso15189_14) — distinct from `probeManagementReview` above,
+ * which answers the softer ISO 9001/ICH Q10 question about cadence and
+ * signed minutes. This probe follows the exact same SOP-linked ladder as
+ * internal QC and EQA: no review recorded at all is a real gap; a review
+ * recorded but with no management-review procedure SOP linked from the
+ * controlled document register caps at "Supported by system controls";
+ * only a review that exists AND has a linked SOP earns SATISFIED.
+ */
+const probeManagementReviewIso15189: Probe = (f) => {
+  if (f.managementReviewCount === 0) {
+    return gap(
+      "No management review has been recorded.",
+      "Convene a management review covering the standard agenda inputs under Quality → Management Review, and link the management-review procedure SOP from the controlled document register.",
+      "/quality/management-review",
+    );
+  }
+
+  const evidence = `${f.managementReviewCount} management review(s) recorded.`;
+
+  if (!f.managementReviewSopLinked) {
+    return {
+      ...satisfied(
+        `${evidence} No management-review procedure SOP is linked from the controlled document register, so the documented procedure behind these reviews is not itself evidenced.`,
+      ),
+      badgeLabel: "Supported by system controls",
+    };
+  }
+
+  return satisfied(`${evidence} A management-review procedure SOP is linked from the controlled document register.`);
+};
+
 const probeAccessControl: Probe = (f) => {
   if (f.memberCount === 0) return gap("No members enrolled.", "Invite staff and assign roles.", "/settings/members");
   if (f.adminCount === 0) {
@@ -1688,13 +1732,13 @@ const probeConfidentiality: Probe = (f) => {
   const transmission = noExternalTransmissionCheck(f);
   if (!transmission.passes) {
     return partial(
-      `Data is confined to this self-hosted deployment for every other query, but ${transmission.reasons.join("; ")}. Confidentiality cannot be claimed without exception while something is configured to send data out automatically.`,
+      `Data is confined to ${deploymentPhrase()} for every other query, but ${transmission.reasons.join("; ")}. Confidentiality cannot be claimed without exception while something is configured to send data out automatically.`,
       "Review and, if not required, disable the channel(s) named above. If they are required for operations, document the data flow and the safeguards around it.",
       "/settings/integrations",
     );
   }
   return satisfied(
-    `Data is confined to this self-hosted deployment. Every query is organisation-scoped, file downloads are authorised against record ownership, and the browser content policy forbids connections to third-party origins.${
+    `Data is confined to ${deploymentPhrase()}. Every query is organisation-scoped, file downloads are authorised against record ownership, and the browser content policy forbids connections to third-party origins.${
       f.aiSovereign ? " The AI assistant is configured so that no laboratory data leaves this deployment." : ""
     }` +
       (f.aiSovereign
@@ -1717,8 +1761,8 @@ const probeConfidentiality: Probe = (f) => {
 const probeImpartialityAndConfidentiality: Probe = (f) => {
   const transmission = noExternalTransmissionCheck(f);
   const confidentialityText = transmission.passes
-    ? "Confidentiality: data is confined to this self-hosted deployment, every query is organisation-scoped, file access is authorised against record ownership, and no patient data leaves this deployment — verified against the AI assistant's mode, active webhooks and outbound connector endpoints, not asserted."
-    : `Confidentiality: data is confined to this self-hosted deployment for every other query, but ${transmission.reasons.join("; ")} — so "no patient data leaves this deployment" cannot be claimed without exception right now.`;
+    ? `Confidentiality: data is confined to ${deploymentPhrase()}, every query is organisation-scoped, file access is authorised against record ownership, and no patient data leaves this deployment — verified against the AI assistant's mode, active webhooks and outbound connector endpoints, not asserted.`
+    : `Confidentiality: data is confined to ${deploymentPhrase()} for every other query, but ${transmission.reasons.join("; ")} — so "no patient data leaves this deployment" cannot be claimed without exception right now.`;
 
   return {
     ...partial(
@@ -1975,6 +2019,7 @@ const PROBES: Record<string, Probe> = {
   iso15189_11: probeResultReleaseControl,
   iso15189_12: probeInternalQualityControl,
   iso15189_13: probeExternalQualityAssessment,
+  iso15189_14: probeManagementReviewIso15189,
 
   // ISO 13485
   iso13485_1: probeSops,

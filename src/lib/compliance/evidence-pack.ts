@@ -525,8 +525,12 @@ function renderAnchorBox(anchor: ChainAnchorResult | null): string {
   <p class="hash" style="margin-bottom:0; white-space:pre-wrap">1. Save the public key PEM above, exactly as printed, to anchor_public_key.pem
 2. Save the exact bytes signed above to message.txt with NO trailing newline:
    printf '%s' "&lt;paste the exact bytes signed&gt;" &gt; message.txt
-3. Base64-decode the signature above to signature.bin:
+3. Base64-decode the signature above to signature.bin (OpenSSL's own base64
+   decoder needs -A here to treat the whole value as one blob rather than
+   expecting 64-column-wrapped lines; the Unix "base64" tool shown below does
+   not need the equivalent flag):
    echo "&lt;paste the signature (base64)&gt;" | base64 -d &gt; signature.bin
+   (or: openssl base64 -d -A -in signature.b64 -out signature.bin)
 4. Verify:
    openssl pkeyutl -verify -rawin \
      -in message.txt \
@@ -1356,7 +1360,7 @@ ${attestationCallout(
 <p class="sub">${topicCitation(frameworkCodes, "internalQc")} — control material run alongside patient or test samples, evaluated against its own target range — distinct from the instrument checks in section 4, which verify the instrument rather than the analytical run.</p>
 <div class="stat-grid">
   <div class="stat"><b>${f.iqcControlMaterialCount}</b><span>Control material(s) configured</span></div>
-  <div class="stat"><b>${f.iqcDueNowCount > 0 ? Math.round((f.iqcDoneNowCount / f.iqcDueNowCount) * 100) : 0}%</b><span>Adherence (${f.iqcDoneNowCount} of ${f.iqcDueNowCount} due)</span></div>
+  <div class="stat"><b>${f.iqcDueNowCount > 0 ? `${Math.round((f.iqcDoneNowCount / f.iqcDueNowCount) * 100)}%` : "—"}</b><span>Adherence (${f.iqcDoneNowCount} of ${f.iqcDueNowCount} due)</span></div>
   <div class="stat"><b>${f.iqcRejectedRunCount}</b><span>Run(s) rejected by Westgard rule</span></div>
   <div class="stat"><b>${f.iqcRejectedRunsWithoutActionCount}</b><span>Rejection(s) without a recorded action</span></div>
 </div>
@@ -1389,8 +1393,8 @@ ${attestationCallout(
   <div class="stat"><b>${f.latestManagementReviewOverdueActionCount}</b><span>Overdue action(s) from the most recent review</span></div>
 </div>
 ${attestationCallout(
-  ["iso9001_8", "ichq10_6"],
-  "No ISO 9001 or ICH Q10 management-review requirement is tracked under the framework(s) in this pack — the figures above are this organisation's actual management review record regardless.",
+  ["iso9001_8", "ichq10_6", "iso15189_14"],
+  "ISO 15189's own management-review requirement (§8.9) is evidenced in the clause-by-clause section above when that framework is adopted; no additional ISO 9001 or ICH Q10 management-review requirement is tracked under the framework(s) in this pack — the figures above are this organisation's actual management review record regardless.",
 )}`;
 
   // Shares `calloutSeen` (declared above, already populated by

@@ -700,6 +700,14 @@ export const BUILT_IN_FRAMEWORKS: BuiltInFramework[] = [
         description:
           "The laboratory shall participate in an external quality assessment programme comparable to its examination procedures, and shall analyse its performance against the results obtained.",
       },
+      {
+        key: "iso15189_14",
+        section: "Management Review",
+        clause: "§8.9",
+        title: "Management Review",
+        description:
+          "Top management shall review the laboratory's quality management system at planned intervals to ensure its continuing suitability, adequacy and effectiveness, following a documented procedure.",
+      },
     ],
   },
   {

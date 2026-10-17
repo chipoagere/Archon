@@ -78,9 +78,9 @@ every other signed record in Archon uses — and cannot be edited once
 signed; an amendment invalidates the signature and needs a fresh one.
 
 This scores the *existing* `iso9001_8` and `ichq10_6` requirement keys
-(ISO 9001 and ICH Q10's own management-review clauses), not a new
-ISO-15189 requirement — ISO 15189 itself has no tracked clause for §8.9 in
-Archon's 13-requirement built-in framework (see the TODO in
+(ISO 9001 and ICH Q10's own management-review clauses), and — as of
+`iso15189_14` — ISO 15189's own §8.9 management-review clause too, now
+tracked in Archon's 14-requirement built-in framework (see the TODO in
 `built-in-frameworks.ts`/`evidence-pack.ts` about verifying the exact
 §6.4.x/§8.9 clause split against a licensed copy of the standard). Pack
 section 15 shows the real review/action figures regardless of which
