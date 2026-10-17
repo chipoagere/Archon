@@ -8,6 +8,8 @@ import { FEATURES } from "@/src/lib/licence/types";
 import { assessReadiness, topGaps, type OrgReadiness } from "@/src/lib/compliance/readiness";
 import { generateEvidencePack } from "@/src/lib/compliance/evidence-pack";
 import { getChainHead, verifyAuditChain } from "@/src/lib/audit/chain";
+import { getLatestAnchor, buildAnchorBundleFiles } from "@/src/lib/audit/anchor";
+import { auditAnchorKey } from "@/src/lib/db/schema";
 import { getDeploymentReadiness } from "@/src/lib/env";
 import { checkRateLimit } from "@/src/lib/security/rate-limit";
 import { sendEmail, escapeHtml } from "@/src/lib/email/mailer";
@@ -245,6 +247,50 @@ export async function generateEvidencePackAction(input: {
     console.error("generateEvidencePackAction failed:", error);
     return { error: "Could not generate the evidence pack." };
   }
+}
+
+/**
+ * The four plain-text files that let a holder verify the organization's most
+ * recent audit-chain anchor independently with OpenSSL alone — no Archon, no
+ * database access. See `buildAnchorBundleFiles` for the exact content.
+ */
+export async function getAnchorBundleAction(orgSlug: string) {
+  const access = await tryOrgAccess(orgSlug);
+  if (!access.ok) return { error: access.error };
+
+  const gate = checkEntitlement(access.ctx, FEATURES.EVIDENCE_PACKS);
+  if (!gate.ok) return { error: gate.error, upgradeTo: gate.upgradeTo };
+
+  const anchor = await getLatestAnchor(access.ctx.organizationId);
+  if (!anchor) {
+    return { error: "No audit entries have been anchored yet — generate an evidence pack first." };
+  }
+
+  const [key] = await db
+    .select({ publicKey: auditAnchorKey.publicKey })
+    .from(auditAnchorKey)
+    .where(eq(auditAnchorKey.organizationId, access.ctx.organizationId))
+    .limit(1);
+
+  if (!key?.publicKey) {
+    return { error: "This organization's anchor key could not be found." };
+  }
+
+  const files = buildAnchorBundleFiles({
+    message: anchor.message,
+    signature: anchor.signature,
+    publicKeyB64: key.publicKey,
+  });
+
+  await logAuditEvent({
+    action: "DOWNLOAD_ANCHOR_BUNDLE",
+    resourceType: "AUDIT_ANCHOR",
+    resourceId: access.ctx.organizationId,
+    organizationId: access.ctx.organizationId,
+    metadata: { anchoredAt: anchor.anchoredAt.toISOString(), fingerprint: anchor.publicKeyFingerprint },
+  });
+
+  return { success: true as const, files };
 }
 
 /** Previously generated packs, for the register shown on the accreditation page. */

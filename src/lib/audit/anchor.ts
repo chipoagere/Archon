@@ -223,6 +223,69 @@ export async function anchorChainHead(
   return { ...record, publicKeyB64: key.publicKeyB64 };
 }
 
+/**
+ * The four files that let anyone verify an anchor independently with nothing
+ * but a terminal and OpenSSL — no Archon, no database access. Mirrors the
+ * steps printed in the evidence pack's "External anchor" box (see
+ * `renderAnchorBox` in `src/lib/compliance/evidence-pack.ts`) exactly, so the
+ * pack's instructions and this bundle's `VERIFY.txt` never drift apart.
+ *
+ * Byte-exactness matters: `message.txt` is the literal signed bytes with NO
+ * trailing newline. Adding one would change what gets hashed/verified and
+ * the signature would stop matching.
+ */
+export interface AnchorBundleInput {
+  message: string;
+  signature: string;
+  publicKeyB64: string;
+}
+
+export interface AnchorBundleFiles {
+  "message.txt": string;
+  "signature.b64": string;
+  "anchor_public_key.pem": string;
+  "VERIFY.txt": string;
+}
+
+export function buildAnchorBundleFiles(anchor: AnchorBundleInput): AnchorBundleFiles {
+  const pem = publicKeyPem(anchor.publicKeyB64);
+  const verify = `Archon audit chain anchor — independent verification
+=======================================================
+
+This bundle contains everything needed to verify, with OpenSSL alone (no
+Archon, no database access), that the signature below was produced over
+these exact bytes by the laboratory's own anchor key.
+
+Files in this bundle:
+  message.txt            the exact bytes that were signed (no trailing newline)
+  signature.b64           the Ed25519 signature, base64-encoded
+  anchor_public_key.pem   the laboratory's anchor public key, PEM (SubjectPublicKeyInfo)
+
+Steps:
+  1. Decode the signature to raw bytes. -A tells OpenSSL to treat the whole
+     file as one base64 blob rather than expecting 64-column-wrapped lines —
+     without it, OpenSSL silently writes an empty file on some builds:
+       openssl base64 -d -A -in signature.b64 -out signature.bin
+
+  2. Verify:
+       openssl pkeyutl -verify -rawin \\
+         -in message.txt \\
+         -sigfile signature.bin \\
+         -pubin -inkey anchor_public_key.pem
+
+  3. OpenSSL prints "Signature Verified Successfully" when the message,
+     signature and public key all agree. Any edit to message.txt — even a
+     single byte, or an added trailing newline — will make verification fail.
+`;
+
+  return {
+    "message.txt": anchor.message,
+    "signature.b64": anchor.signature,
+    "anchor_public_key.pem": pem,
+    "VERIFY.txt": verify,
+  };
+}
+
 /** The most recent anchor on record, for display without producing a new one. */
 export async function getLatestAnchor(organizationId: string): Promise<AuditAnchor | null> {
   const row = await db.query.auditAnchor.findFirst({

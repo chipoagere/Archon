@@ -31,7 +31,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { cn } from "@/src/lib/utils";
-import { generateEvidencePackAction } from "@/src/lib/actions/accreditation";
+import { generateEvidencePackAction, getAnchorBundleAction } from "@/src/lib/actions/accreditation";
 import type { OrgReadiness, RequirementAssessment, RequirementState } from "@/src/lib/compliance/readiness";
 import type { getDeploymentReadiness } from "@/src/lib/env";
 
@@ -96,6 +96,7 @@ function scoreVerdict(score: number): string {
 export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGenerate }: Props) {
   const [generating, setGenerating] = React.useState<string | null>(null);
   const [emailChainHead, setEmailChainHead] = React.useState(false);
+  const [downloadingAnchor, setDownloadingAnchor] = React.useState(false);
 
   const chainValid = readiness.facts.auditChainValid;
 
@@ -144,6 +145,43 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
     }
   };
 
+  /**
+   * Downloads the four plain-text files (`message.txt`, `signature.b64`,
+   * `anchor_public_key.pem`, `VERIFY.txt`) that let a holder verify the
+   * most recent anchor independently with OpenSSL — see
+   * `buildAnchorBundleFiles` in `src/lib/audit/anchor.ts`. Byte-exact: no
+   * JSZip dependency, just four sequential blob downloads, so `message.txt`
+   * is written with exactly the signed bytes and nothing added.
+   */
+  const handleDownloadAnchorBundle = async () => {
+    setDownloadingAnchor(true);
+    try {
+      const result = await getAnchorBundleAction(orgSlug);
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      for (const [filename, content] of Object.entries(result.files)) {
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+      toast.success("Anchor bundle downloaded", {
+        description: "message.txt, signature.b64, anchor_public_key.pem, VERIFY.txt",
+      });
+    } catch {
+      toast.error("Could not download the anchor bundle.");
+    } finally {
+      setDownloadingAnchor(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6 p-6 max-w-[1400px] mx-auto w-full">
       {/* Header */}
@@ -177,6 +215,20 @@ export function AccreditationView({ orgSlug, readiness, gaps, deployment, canGen
               />
               Also email the signed chain anchor to the laboratory contact
             </label>
+            <Button
+              onClick={handleDownloadAnchorBundle}
+              disabled={downloadingAnchor}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+            >
+              {downloadingAnchor ? (
+                <IconLoader2 className="size-4 animate-spin" />
+              ) : (
+                <IconDownload className="size-4" />
+              )}
+              Download anchor bundle
+            </Button>
           </div>
         )}
       </div>
