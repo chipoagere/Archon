@@ -7,6 +7,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { DocsPage } from "../docs-shell";
+import { GRACE_PERIOD_NOTICE } from "@/src/lib/licence/types";
 
 export const metadata: Metadata = {
   title: "FAQ",
@@ -66,13 +67,12 @@ const FAQS: { q: string; a: React.ReactNode }[] = [
     q: "What happens if our licence expires?",
     a: (
       <>
-        Nothing is deleted and nobody is locked out. Archon gives a 14-day grace period past the
-        stated expiry — enough to absorb a purchase order moving slowly through finance, not a free
-        extension of the term — and after that the laboratory becomes read-only. Every record,
-        signature and audit entry stays readable, searchable and exportable indefinitely, with no
-        time limit; what stops is recording new work, along with the ability to{" "}
-        <em>demonstrate</em> integrity to an assessor (readiness scoring, evidence packs, the API).
-        Installing a licence resumes everything exactly where it was.
+        Nothing is deleted and nobody is locked out. {GRACE_PERIOD_NOTICE} The grace period is
+        enough to absorb a purchase order moving slowly through finance, not a free extension of
+        the term. Every record, signature and audit entry stays readable, searchable and
+        exportable indefinitely, with no time limit; what stops is recording new work, along with
+        the ability to <em>demonstrate</em> integrity to an assessor (readiness scoring, evidence
+        packs, the API). Installing a licence resumes everything exactly where it was.
       </>
     ),
   },

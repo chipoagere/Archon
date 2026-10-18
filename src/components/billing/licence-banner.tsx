@@ -2,7 +2,12 @@ import Link from "next/link";
 import { IconLock, IconClock, IconAlertTriangle } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/src/lib/utils";
-import { TIER_LABELS, TRIAL_DAYS, type Entitlements } from "@/src/lib/licence/types";
+import {
+  GRACE_PERIOD_NOTICE,
+  TIER_LABELS,
+  TRIAL_DAYS,
+  type Entitlements,
+} from "@/src/lib/licence/types";
 
 /**
  * The state of this laboratory's licence, said once, at the top of every page.
@@ -68,7 +73,7 @@ export function LicenceBanner({
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             Everything still works. If the renewal is already with your finance office, you can
-            ignore this; after the grace period the laboratory becomes read-only.
+            ignore this. {GRACE_PERIOD_NOTICE}
           </p>
         </div>
         <Action orgSlug={orgSlug} isAdmin={isAdmin} label="Renew" />

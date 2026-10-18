@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, LegalCallout, LegalEmail } from "@/src/components/legal/legal-shell";
 import { COMPANY, show } from "@/src/lib/legal/company";
+import { GRACE_PERIOD_NOTICE } from "@/src/lib/licence/types";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -144,6 +145,7 @@ export default function TermsPage() {
       </p>
 
       <h2 id="expiry">6. What happens when a licence expires</h2>
+      <p>{GRACE_PERIOD_NOTICE}</p>
       <LegalCallout>
         <p>
           <strong>

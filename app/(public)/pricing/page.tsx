@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/src/lib/utils";
 import { PLANS } from "@/src/lib/licence/plans";
-import { FEATURE_DESCRIPTIONS, TIER_LABELS, TRIAL_DAYS } from "@/src/lib/licence/types";
+import {
+  FEATURE_DESCRIPTIONS,
+  GRACE_PERIOD_NOTICE,
+  TIER_LABELS,
+  TRIAL_DAYS,
+} from "@/src/lib/licence/types";
 import {
   getPilotAvailability,
   type PilotAvailability,
@@ -244,6 +249,9 @@ export default async function PricingPage() {
           We do not sell a weaker guarantee about a laboratory&rsquo;s own data, and we do not hold
           it to make you renew. Every record you write is hashed into the trail and signed on the
           same terms at every tier; if you stop paying, you stop writing, and you keep reading.
+        </p>
+        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          {GRACE_PERIOD_NOTICE}
         </p>
         <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[

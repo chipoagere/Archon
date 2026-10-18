@@ -344,6 +344,27 @@ export const GRACE_PERIOD_DAYS = 14;
 
 export const GRACE_PERIOD_MS = GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
 
+/**
+ * The one sentence that describes what happens after the grace period, said
+ * identically on the public site, in the app, and in the Terms of Service.
+ *
+ * Built from `GRACE_PERIOD_DAYS` and `TIER_LABELS.free` rather than typed out
+ * three times, so a future change to either — the length of the grace period,
+ * or the name of the tier a lapsed laboratory lands on — cannot leave one of
+ * the three places saying something the other two no longer do.
+ *
+ * **The tier named here is `TIER_LABELS.free` ("Archive"), not "Community".**
+ * "Community" was the tier's name before it was deliberately retired — see the
+ * note on `TIER_LABELS` above and the `@deprecated` note on
+ * `COMMUNITY_ENTITLEMENTS` — because it is no longer an offer a laboratory is
+ * invited to stay on, only the read-only custody of records it keeps. Anyone
+ * asked to standardise this sentence using the literal word "Community" is
+ * holding stale wording; this constant is what the rest of the codebase
+ * already settled on, including a commit that purged "Community" from the
+ * verification scripts for exactly this reason.
+ */
+export const GRACE_PERIOD_NOTICE = `After a ${GRACE_PERIOD_DAYS}-day grace period, your laboratory moves to the ${TIER_LABELS.free} tier. Paid modules, including accreditation and compliance, become read-only. Your records stay intact, and you can view and export them at any time.`;
+
 export interface Entitlements {
   tier: Tier;
   features: readonly Feature[];
