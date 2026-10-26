@@ -39,7 +39,7 @@ const Editor = dynamic(
   () => import("@/components/blocks/editor-x/editor").then((mod) => mod.Editor),
   { ssr: false }
 );
-import { MetadataPanel } from "@/components/eln/metadata-panel";
+import { MetadataPanel } from "@/src/components/eln/metadata-panel";
 import { FinalizeNotebookDialog } from "@/src/components/eln/finalize-notebook-dialog";
 import { TreeView, type TreeDataItem } from "@/components/tree-view";
 import { cn } from "@/src/lib/utils";
