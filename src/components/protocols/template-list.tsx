@@ -21,6 +21,16 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -81,14 +91,20 @@ export function TemplateList({
   organizationId: string;
 }) {
   const [templates, setTemplates] = React.useState(initialTemplates);
+  const [pendingDelete, setPendingDelete] = React.useState<TemplateWithCreator | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
 
-  const handleDelete = async (id: string) => {
-    const result = await deleteProtocolTemplateAction(id, orgSlug);
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    const result = await deleteProtocolTemplateAction(pendingDelete.id, orgSlug);
+    setDeleting(false);
     if (result.success) {
-      setTemplates(templates.filter((t) => t.id !== id));
+      setTemplates((prev) => prev.filter((t) => t.id !== pendingDelete.id));
       toast.success("Template deleted");
+      setPendingDelete(null);
     } else {
-      toast.error("Failed to delete template");
+      toast.error(result.error || "Failed to delete template");
     }
   };
 
@@ -164,7 +180,7 @@ export function TemplateList({
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           className="text-destructive"
-                          onClick={() => handleDelete(template.id)}
+                          onClick={() => setPendingDelete(template)}
                         >
                           <IconTrash className="h-4 w-4 mr-2" />
                           Delete
@@ -195,6 +211,31 @@ export function TemplateList({
           })}
         </div>
       )}
+
+      <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &quot;{pendingDelete?.name}&quot;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the template and its steps. It can&apos;t be undone, and it isn&apos;t
+              possible if the template has recorded executions.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleDelete();
+              }}
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

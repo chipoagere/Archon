@@ -10,7 +10,9 @@ import { createProtocolTemplateSchema } from "@/src/lib/validations/protocol";
 import { getSession } from "@/src/lib/auth/get-session";
 import { AccessError, requireLabWide, tryResourceWrite, tryWriteAccess } from "@/src/lib/auth/access";
 import { logAuditEvent } from "./audit";
-import type { ProtocolStep } from "@/src/lib/db/schema";
+import { db } from "@/src/lib/db";
+import { protocolExecution, type ProtocolStep } from "@/src/lib/db/schema";
+import { eq, sql } from "drizzle-orm";
 
 export async function createProtocolTemplateAction(data: {
   name: string;
@@ -125,6 +127,20 @@ export async function deleteProtocolTemplateAction(
 
   const access = await tryResourceWrite("protocolTemplate", id, orgSlug);
   if (!access.ok) return { error: access.error };
+
+  // Executions keep a hard reference to the template they ran (the DB has no
+  // cascade here on purpose — a report that quoted a protocol's steps must
+  // keep meaning something even after the template changes). Check first so
+  // the refusal names the actual reason rather than a bare "failed to delete".
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(protocolExecution)
+    .where(eq(protocolExecution.templateId, id));
+  if (count > 0) {
+    return {
+      error: `This template has ${count} execution${count === 1 ? "" : "s"} recorded against it and can't be deleted — that would orphan real work history. Edit it instead if the steps just need correcting.`,
+    };
+  }
 
   try {
     await deleteTemplateQuery(id);
