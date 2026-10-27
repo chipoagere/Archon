@@ -12,10 +12,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import {
   IconAlertTriangle,
+  IconArrowRight,
   IconBan,
   IconFlask,
+  IconLoader2,
   IconPlus,
   IconSearch,
   IconUser,
@@ -26,6 +29,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/src/lib/utils";
 import type { WorklistRow } from "@/src/lib/db/queries/lab-results";
+import { advanceSampleAction } from "@/src/lib/actions/samples";
 
 export function ClinicalWorklistView({
   orgSlug,
@@ -42,6 +46,18 @@ export function ClinicalWorklistView({
   const [query, setQuery] = React.useState("");
   const [typeFilter, setTypeFilter] = React.useState<string | null>(null);
   const [pendingOnly, setPendingOnly] = React.useState(false);
+  const [advancingId, setAdvancingId] = React.useState<string | null>(null);
+
+  const advance = async (sampleId: string) => {
+    setAdvancingId(sampleId);
+    const result = await advanceSampleAction(sampleId, orgSlug);
+    setAdvancingId(null);
+    if ("error" in result && result.error) toast.error(result.error);
+    else {
+      toast.success("Moved to the next stage.");
+      router.refresh();
+    }
+  };
 
   const filtered = rows.filter((row) => {
     if (typeFilter && row.sampleTypeId !== typeFilter) return false;
@@ -137,10 +153,17 @@ export function ClinicalWorklistView({
           ) : (
             <div className="divide-y">
               {filtered.map((row) => (
-                <button
+                <div
                   key={row.sampleId}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => router.push(`/${orgSlug}/clinical/samples/${row.sampleId}`)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      router.push(`/${orgSlug}/clinical/samples/${row.sampleId}`);
+                    }
+                  }}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 transition-colors cursor-pointer"
                 >
                   <IconFlask className="h-4 w-4 text-muted-foreground shrink-0" />
                   <div className="w-36 shrink-0">
@@ -187,8 +210,27 @@ export function ClinicalWorklistView({
                         {row.resultCount} result{row.resultCount === 1 ? "" : "s"}
                       </span>
                     )}
+                    {row.status !== "REJECTED" && row.status !== "COMPLETED" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 gap-1 px-2 text-[11px]"
+                        disabled={advancingId === row.sampleId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          advance(row.sampleId);
+                        }}
+                      >
+                        {advancingId === row.sampleId ? (
+                          <IconLoader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <IconArrowRight className="h-3 w-3" />
+                        )}
+                        Advance
+                      </Button>
+                    )}
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
