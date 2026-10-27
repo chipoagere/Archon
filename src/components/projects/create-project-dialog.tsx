@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createProjectAction } from "@/src/lib/actions/projects";
+import { createResearchAction } from "@/src/lib/actions/research";
 import { useOrg } from "@/src/components/providers/org-provider";
 import { toast } from "sonner";
 import { IconPlus } from "@tabler/icons-react";
@@ -16,6 +16,14 @@ interface CreateProjectDialogProps {
   onOpenChange?: (open: boolean) => void;
 }
 
+/**
+ * Quick-create from the sidebar switcher. Shares `createResearchAction` with
+ * the full `/projects` list view rather than its own path — the two used to
+ * diverge (this dialog called a legacy `createProjectAction` that skipped the
+ * plan's concurrent-research limit and never added the creator as the
+ * research's `researchMember` lead row, leaving a research with nobody
+ * officially on it).
+ */
 export function CreateProjectDialog({ children, open: controlledOpen, onOpenChange: setControlledOpen }: CreateProjectDialogProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const { organization } = useOrg();
@@ -31,21 +39,20 @@ export function CreateProjectDialog({ children, open: controlledOpen, onOpenChan
     if (!name.trim() || !organization) return;
 
     setIsCreating(true);
-    const result = await createProjectAction({
+    const result = await createResearchAction(organization.slug, {
       name,
-      description,
-      organizationId: organization.id,
-      orgSlug: organization.slug
+      description: description || undefined,
     });
     setIsCreating(false);
 
     if (result.success) {
-      toast.success("Project created successfully");
+      toast.success(`"${name}" opened.`);
       setOpen?.(false);
       setName("");
       setDescription("");
+      window.location.reload();
     } else {
-      toast.error(result.error || "Failed to create project");
+      toast.error(result.error || "Failed to create research");
     }
   };
 
@@ -55,25 +62,25 @@ export function CreateProjectDialog({ children, open: controlledOpen, onOpenChan
         {children || (
           <Button className="gap-2">
             <IconPlus className="h-4 w-4" />
-            New Project
+            New Research
           </Button>
         )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Project</DialogTitle>
+          <DialogTitle>Create Research</DialogTitle>
           <DialogDescription>
-            Add a new project to organize your research.
+            Open a new research to organize samples, protocols and datasets under.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <Label htmlFor="name">Project Name</Label>
+            <Label htmlFor="name">Research Name</Label>
             <Input
               id="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Project Alpha"
+              placeholder="e.g. Phase II Trial"
               autoFocus
             />
           </div>
@@ -83,7 +90,7 @@ export function CreateProjectDialog({ children, open: controlledOpen, onOpenChan
               id="description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Brief description of the project"
+              placeholder="Brief description of the research"
             />
           </div>
         </div>
@@ -92,7 +99,7 @@ export function CreateProjectDialog({ children, open: controlledOpen, onOpenChan
             Cancel
           </Button>
           <Button onClick={handleCreate} disabled={isCreating}>
-            {isCreating ? "Creating..." : "Create Project"}
+            {isCreating ? "Creating..." : "Create Research"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createProject as createProjectQuery, deleteProject as deleteProjectQuery, getProjectById } from "@/src/lib/db/queries/projects";
-import { createProjectSchema } from "@/src/lib/validations/project";
+import { deleteProject as deleteProjectQuery, getProjectById } from "@/src/lib/db/queries/projects";
 import { getSession } from "@/src/lib/auth/get-session";
 import { getMember } from "@/src/lib/db/queries/members";
 import { checkRecordingForOrg } from "@/src/lib/auth/access";
@@ -10,62 +9,6 @@ import { db } from "@/src/lib/db";
 import { project } from "@/src/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { logAuditEvent } from "./audit";
-
-export async function createProjectAction(data: {
-  name: string;
-  description?: string;
-  color?: string;
-  status?: "Active" | "Archived" | "Completed";
-  isStarred?: boolean;
-  organizationId: string;
-  orgSlug: string;
-}) {
-  const session = await getSession();
-  if (!session) return { error: "Unauthorized" };
-
-  const member = await getMember(data.organizationId, session.user.id);
-  if (!member) return { error: "Not a member of this organization" };
-
-  const licensed = await checkRecordingForOrg(data.organizationId);
-  if (!licensed.ok) return { error: licensed.error };
-
-  const validated = createProjectSchema.safeParse({
-    name: data.name,
-    description: data.description,
-    color: data.color,
-    status: data.status,
-    isStarred: data.isStarred,
-    organizationId: data.organizationId,
-  });
-
-  if (!validated.success) {
-    return { error: "Invalid fields", details: validated.error.flatten() };
-  }
-
-  try {
-    const projectId = crypto.randomUUID();
-    await createProjectQuery({
-      id: projectId,
-      name: validated.data.name,
-      description: validated.data.description,
-      color: validated.data.color || "#3b82f6",
-      status: validated.data.status as "Active" | "Archived" | "Completed",
-      isStarred: validated.data.isStarred,
-      organizationId: validated.data.organizationId,
-      createdBy: session.user.id,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    await logAuditEvent({ action: "CREATE", resourceType: "PROJECT", resourceId: projectId, metadata: { name: validated.data.name } });
-
-    revalidatePath(`/${data.orgSlug}`, "layout");
-    return { success: true };
-  } catch (error) {
-    console.error("Failed to create project:", error);
-    return { error: "Failed to create project" };
-  }
-}
 
 export async function toggleProjectStarAction(projectId: string, orgSlug: string) {
   const session = await getSession();

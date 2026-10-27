@@ -66,7 +66,7 @@ const columns: ColumnDef<NotebookWithProject>[] = [
   },
   {
     accessorKey: "project.name",
-    header: "Project",
+    header: "Research",
     cell: ({ row }) => (
       <Badge variant="outline">{row.original.project.name}</Badge>
     ),
@@ -150,12 +150,12 @@ export function DashboardView({
     <div className="p-6 h-full flex flex-col gap-8 overflow-auto">
       <HeaderActions />
       
-      {/* Row 1: Projects */}
+      {/* Row 1: Research */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold tracking-tight">Active Projects</h2>
+            <h2 className="text-xl font-semibold tracking-tight">Active Research</h2>
             <Button variant="link" size="sm" asChild className="text-muted-foreground text-sm">
-                <Link href={`/${orgSlug}/projects`}>View all projects</Link>
+                <Link href={`/${orgSlug}/projects`}>View all research</Link>
             </Button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -165,7 +165,7 @@ export function DashboardView({
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                     <div className="space-y-1">
                     <CardTitle className="text-sm font-medium text-foreground">{project.name}</CardTitle>
-                    <CardDescription className="text-xs line-clamp-1">{project.description || "Research project"}</CardDescription>
+                    <CardDescription className="text-xs line-clamp-1">{project.description || "Research"}</CardDescription>
                     </div>
                     <IconFolder className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -186,7 +186,7 @@ export function DashboardView({
               <Card className="shadow-none border-dashed border-muted/60 flex items-center justify-center p-12 col-span-full">
                   <div className="text-center space-y-2">
                       <IconFolder className="h-8 w-8 text-muted-foreground/40 mx-auto" />
-                      <p className="text-sm text-muted-foreground">No active projects found.</p>
+                      <p className="text-sm text-muted-foreground">No active research found.</p>
                   </div>
               </Card>
           )}

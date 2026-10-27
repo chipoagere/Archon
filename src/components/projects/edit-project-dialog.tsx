@@ -46,10 +46,10 @@ export function EditProjectDialog({ project, orgSlug, trigger, open: controlledO
     setIsSaving(false);
 
     if (result.success) {
-      toast.success("Project updated successfully");
+      toast.success("Research updated successfully");
       setOpen?.(false);
     } else {
-      toast.error("Failed to update project");
+      toast.error("Failed to update research");
     }
   };
 
@@ -64,19 +64,19 @@ export function EditProjectDialog({ project, orgSlug, trigger, open: controlledO
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit Project</DialogTitle>
+          <DialogTitle>Edit Research</DialogTitle>
           <DialogDescription>
-            Update project details.
+            Update research details.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <Label htmlFor="edit-name">Project Name</Label>
+            <Label htmlFor="edit-name">Research Name</Label>
             <Input
               id="edit-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Project Name"
+              placeholder="Research Name"
             />
           </div>
           <div className="grid gap-2">
