@@ -18,21 +18,38 @@ import {
   type Patient,
   type PatientVisit,
 } from "@/src/lib/db/schema";
+import { decryptField } from "@/src/lib/crypto/field-encryption";
+
+/**
+ * `email`/`address` are encrypted at rest (see `src/lib/actions/patients.ts`);
+ * callers everywhere else should only ever see plaintext, so every read path
+ * decrypts here rather than relying on each consumer to remember to.
+ */
+function decryptPatient<T extends Patient>(row: T): T {
+  return { ...row, email: decryptField(row.email), address: decryptField(row.address) };
+}
+
+/** `clinicalNotes` is encrypted at rest; see `decryptPatient` above. */
+function decryptVisit<T extends PatientVisit>(row: T): T {
+  return { ...row, clinicalNotes: decryptField(row.clinicalNotes) };
+}
 
 export async function getPatient(id: string): Promise<Patient | undefined> {
-  return db.query.patient.findFirst({ where: eq(patient.id, id) });
+  const row = await db.query.patient.findFirst({ where: eq(patient.id, id) });
+  return row ? decryptPatient(row) : undefined;
 }
 
 export async function getPatientByHospitalNumber(
   organizationId: string,
   hospitalNumber: string,
 ): Promise<Patient | undefined> {
-  return db.query.patient.findFirst({
+  const row = await db.query.patient.findFirst({
     where: and(
       eq(patient.organizationId, organizationId),
       eq(patient.hospitalNumber, hospitalNumber),
     ),
   });
+  return row ? decryptPatient(row) : undefined;
 }
 
 /**
@@ -52,15 +69,16 @@ export async function searchPatients(
 ): Promise<Patient[]> {
   const q = query.trim();
   if (!q) {
-    return db
+    const rows = await db
       .select()
       .from(patient)
       .where(and(eq(patient.organizationId, organizationId), eq(patient.active, true)))
       .orderBy(desc(patient.updatedAt))
       .limit(limit);
+    return rows.map(decryptPatient);
   }
 
-  return db
+  const rows = await db
     .select()
     .from(patient)
     .where(
@@ -71,6 +89,7 @@ export async function searchPatients(
     )
     .orderBy(asc(patient.fullName))
     .limit(limit);
+  return rows.map(decryptPatient);
 }
 
 export type PatientListRow = Patient & {
@@ -191,7 +210,7 @@ export async function getPatientHistory(
     .orderBy(asc(sampleTable.externalId));
 
   return visits.map(({ visit, creatorName }) => ({
-    ...visit,
+    ...decryptVisit(visit),
     creatorName,
     samples: samples
       .filter((s) => s.visitId === visit.id)
@@ -200,7 +219,8 @@ export async function getPatientHistory(
 }
 
 export async function getVisit(id: string): Promise<PatientVisit | undefined> {
-  return db.query.patientVisit.findFirst({ where: eq(patientVisit.id, id) });
+  const row = await db.query.patientVisit.findFirst({ where: eq(patientVisit.id, id) });
+  return row ? decryptVisit(row) : undefined;
 }
 
 /**
@@ -219,5 +239,5 @@ export async function getPatientForSample(sampleId: string): Promise<
     .where(eq(sampleTable.id, sampleId))
     .limit(1);
 
-  return row ? { ...row.patient, visit: row.visit } : null;
+  return row ? { ...decryptPatient(row.patient), visit: decryptVisit(row.visit) } : null;
 }

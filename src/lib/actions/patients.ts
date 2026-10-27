@@ -40,6 +40,7 @@ import { renderLabId } from "@/src/lib/lab/lab-id";
 import { expandPanels, REQUESTED_TESTS_KEY } from "@/src/lib/lab/worksheet";
 import { getActiveLabIdTemplate, getLabFields } from "@/src/lib/db/queries/lab-config";
 import { getPatient, listPatients, searchPatients } from "@/src/lib/db/queries/patients";
+import { encryptField } from "@/src/lib/crypto/field-encryption";
 import { allocateAccession } from "./lab-id-templates";
 import { logAuditEvent } from "./audit";
 import { fireWebhookEvent } from "@/src/lib/webhooks/dispatch";
@@ -155,8 +156,8 @@ async function upsertPatient(
     sex: data.sex,
     dateOfBirth: data.dateOfBirth || null,
     phone: data.phone?.trim() || null,
-    email: data.email?.trim() || null,
-    address: data.address?.trim() || null,
+    email: encryptField(data.email?.trim() || null),
+    address: encryptField(data.address?.trim() || null),
     fields: coerceFieldValues(patientFields, data.fields),
     active: true,
     createdBy: ctx.userId,
@@ -231,8 +232,8 @@ export async function updatePatientAction(patientId: string, input: PatientFormI
         sex: data.sex,
         dateOfBirth: data.dateOfBirth || null,
         phone: data.phone?.trim() || null,
-        email: data.email?.trim() || null,
-        address: data.address?.trim() || null,
+        email: encryptField(data.email?.trim() || null),
+        address: encryptField(data.address?.trim() || null),
         fields: coerceFieldValues(patientFields, data.fields),
         updatedAt: new Date(),
       })
@@ -562,7 +563,7 @@ export async function registerVisitAction(input: RegisterVisitInputShape) {
     visitDate: data.visit.visitDate ? new Date(data.visit.visitDate) : new Date(),
     referringClinician: data.visit.referringClinician?.trim() || null,
     ward: data.visit.ward?.trim() || null,
-    clinicalNotes: data.visit.clinicalNotes?.trim() || null,
+    clinicalNotes: encryptField(data.visit.clinicalNotes?.trim() || null),
     fields: coerceFieldValues(visitFields, data.visit.fields),
     createdBy: ctx.userId,
   });
@@ -801,7 +802,7 @@ export async function updateVisitAction(
     .set({
       referringClinician: parsed.data.referringClinician?.trim() || null,
       ward: parsed.data.ward?.trim() || null,
-      clinicalNotes: parsed.data.clinicalNotes?.trim() || null,
+      clinicalNotes: encryptField(parsed.data.clinicalNotes?.trim() || null),
       fields: coerceFieldValues(visitFields, parsed.data.fields),
       updatedAt: new Date(),
     })
