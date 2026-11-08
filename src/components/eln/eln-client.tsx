@@ -654,7 +654,7 @@ export function ELNClient({ initialProjects, initialNotebooks, orgSlug, initialP
             <div className="flex flex-col pt-3 px-6 pb-3 space-y-3 bg-background z-10 border-b">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <div className="flex items-center gap-1.5 overflow-hidden font-medium">
-                  <Link href={`/${orgSlug}/projects/${selectedProjectId}`} className="hover:text-foreground transition-colors shrink-0">
+                  <Link href={`/${orgSlug}/research/${selectedProjectId}`} className="hover:text-foreground transition-colors shrink-0">
                     {projects.find(p => p.id === selectedProjectId)?.name || "Project"}
                   </Link>
                   <IconChevronRight className="w-3 h-3 shrink-0" />

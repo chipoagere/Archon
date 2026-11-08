@@ -26,7 +26,7 @@ export default async function DashboardPage({
    */
   if (isResearchScoped(ctx)) {
     const mine = (await getVisibleResearchIds(ctx)) ?? [];
-    redirect(mine.length === 1 ? `/${orgSlug}/projects/${mine[0]}` : `/${orgSlug}/projects`);
+    redirect(mine.length === 1 ? `/${orgSlug}/research/${mine[0]}` : `/${orgSlug}/research`);
   }
 
   await logAuditEvent({

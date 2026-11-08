@@ -12,6 +12,7 @@ import {
 import { getWorkflow, getOrganizationWorkflows } from "@/src/lib/db/queries/workflows";
 import { createProtocolExecution } from "@/src/lib/db/queries/protocol-executions";
 import { createSopCompletion } from "@/src/lib/db/queries/sops";
+import { getSampleResults } from "@/src/lib/db/queries/lab-results";
 import { createSampleSchema, updateSampleStageSchema, bulkCreateSamplesSchema } from "@/src/lib/validations/sample";
 import { getSession } from "@/src/lib/auth/get-session";
 import { tryResearchWrite, tryResourceAccess, tryResourceWrite } from "@/src/lib/auth/access";
@@ -303,6 +304,24 @@ export async function advanceSampleAction(
 
     // Check if there's a next stage
     const isLastStage = currentIndex >= stages.length - 1;
+
+    // A clinical (dynamic-LIMS) specimen has requested tests attached at
+    // registration — see `expandPanels` in `patients.ts`. Letting the last
+    // stage complete with nothing in `sampleResult` would release a report
+    // with no results in it, silently skipping "enter results" and
+    // "technical verification". Research samples (`sampleTypeId` null) are
+    // untouched — they drive completion through `protocolExecution`, not
+    // this table.
+    if (isLastStage && sampleData.sampleTypeId) {
+      const results = await getSampleResults(sampleId);
+      if (results.length === 0) {
+        return {
+          error:
+            "This specimen has no results entered yet. Enter results before completing the final stage.",
+        };
+      }
+    }
+
     if (isLastStage) {
       await updateSampleQuery(sampleId, { status: "COMPLETED" });
     } else {

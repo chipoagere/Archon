@@ -171,7 +171,7 @@ export async function createResearchAction(
     if (sent.success) invitedLead = leadEmail;
   }
 
-  revalidatePath(`/${orgSlug}/projects`);
+  revalidatePath(`/${orgSlug}/research`);
   return { success: true as const, researchId, invitedLead };
 }
 
@@ -359,7 +359,7 @@ export async function inviteToResearchAction(
     },
   });
 
-  revalidatePath(`/${orgSlug}/projects/${researchId}/members`);
+  revalidatePath(`/${orgSlug}/research/${researchId}/members`);
   return { success: true as const, inviteUrl };
 }
 
@@ -400,7 +400,7 @@ export async function cancelResearchInvitationAction(
     },
   });
 
-  revalidatePath(`/${orgSlug}/projects/${researchId}/members`);
+  revalidatePath(`/${orgSlug}/research/${researchId}/members`);
   return { success: true as const };
 }
 
@@ -470,7 +470,7 @@ export async function addResearchMemberAction(
     },
   });
 
-  revalidatePath(`/${orgSlug}/projects/${researchId}`);
+  revalidatePath(`/${orgSlug}/research/${researchId}`);
   return { success: true as const, member: added };
 }
 
@@ -527,7 +527,7 @@ export async function updateResearchMemberRoleAction(
     metadata: { change: "research role changed", research: ctx.researchName, userId, role },
   });
 
-  revalidatePath(`/${orgSlug}/projects/${researchId}`);
+  revalidatePath(`/${orgSlug}/research/${researchId}`);
   return { success: true as const };
 }
 
@@ -580,7 +580,7 @@ export async function removeResearchMemberAction(
     metadata: { change: "research member removed", research: ctx.researchName, userId },
   });
 
-  revalidatePath(`/${orgSlug}/projects/${researchId}`);
+  revalidatePath(`/${orgSlug}/research/${researchId}`);
   return { success: true as const };
 }
 
@@ -631,7 +631,7 @@ export async function archiveResearchAction(
     metadata: { change: "research archived", research: ctx.researchName, note: note ?? null },
   });
 
-  revalidatePath(`/${orgSlug}/projects`);
+  revalidatePath(`/${orgSlug}/research`);
   return { success: true as const };
 }
 
@@ -680,7 +680,7 @@ export async function reopenResearchAction(orgSlug: string, researchId: string) 
     metadata: { change: "research reopened", research: ctx.researchName },
   });
 
-  revalidatePath(`/${orgSlug}/projects`);
+  revalidatePath(`/${orgSlug}/research`);
   return { success: true as const };
 }
 

@@ -82,10 +82,10 @@ export function NavMain() {
         <SidebarGroupLabel>Your research</SidebarGroupLabel>
         <SidebarMenu>
           <NavItem
-            href={`/${slug}/projects`}
+            href={`/${slug}/research`}
             icon={IconLayoutDashboard}
             label="Research"
-            isActive={!!pathname?.includes("/projects")}
+            isActive={!!pathname?.includes("/research")}
           />
           <NavItem
             href={`/${slug}/eln`}

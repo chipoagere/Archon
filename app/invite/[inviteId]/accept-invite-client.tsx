@@ -59,7 +59,7 @@ export function AcceptInviteClient({
       toast.success(researchName ? `You're on ${researchName}.` : `Welcome to ${orgName}!`);
       // Straight into the work rather than to a dashboard they may not be able
       // to see. For a research invitation that landing page is the study itself.
-      router.push(researchId ? `/${orgSlug}/projects/${researchId}` : `/${orgSlug}`);
+      router.push(researchId ? `/${orgSlug}/research/${researchId}` : `/${orgSlug}`);
     }
   }
 

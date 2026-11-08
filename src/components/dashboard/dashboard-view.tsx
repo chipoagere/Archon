@@ -155,12 +155,12 @@ export function DashboardView({
         <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold tracking-tight">Active Research</h2>
             <Button variant="link" size="sm" asChild className="text-muted-foreground text-sm">
-                <Link href={`/${orgSlug}/projects`}>View all research</Link>
+                <Link href={`/${orgSlug}/research`}>View all research</Link>
             </Button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projects.slice(0, 3).map((project) => (
-            <Link key={project.id} href={`/${orgSlug}/projects/${project.id}`}>
+            <Link key={project.id} href={`/${orgSlug}/research/${project.id}`}>
                 <Card className="shadow-none border-muted/60 flex flex-col h-full hover:bg-muted/30 transition-colors cursor-pointer">
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                     <div className="space-y-1">

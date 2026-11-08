@@ -87,7 +87,7 @@ export async function guardRole(
  */
 export async function guardLabWide(orgSlug: string): Promise<OrgContext> {
   const ctx = await guardOrg(orgSlug);
-  if (isResearchScoped(ctx)) redirect(`/${orgSlug}/projects`);
+  if (isResearchScoped(ctx)) redirect(`/${orgSlug}/research`);
   return ctx;
 }
 

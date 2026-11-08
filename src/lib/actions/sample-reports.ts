@@ -202,6 +202,12 @@ function testPerformerIds(
   return ids;
 }
 
+function sectionHasResult(
+  nodes: ClinicalReportData["worksheet"]["sections"][number]["tests"],
+): boolean {
+  return nodes.some((node) => node.result != null || sectionHasResult(node.children));
+}
+
 /** Whether the report currently has a valid (non-invalidated, non-stale) verification signature. */
 export async function getSampleReportStatusAction(sampleId: string, orgSlug: string) {
   const ctx = await loadReportContext(sampleId, orgSlug);
@@ -291,6 +297,21 @@ export async function verifySampleReportAction(input: VerifySampleReportInput) {
 
   if (ctx.sample.status === "REJECTED") {
     return { error: "A rejected sample has no report to verify." };
+  }
+
+  // Mirrors the guard in `advanceSampleAction`: a clinical report with zero
+  // results entered has nothing to verify. Research samples have no
+  // `clinical` context at all (see `loadReportContext`), so this never
+  // blocks a protocol-based report.
+  if (ctx.clinical) {
+    const hasAnyResult = ctx.clinical.worksheet.sections.some((section) =>
+      sectionHasResult(section.tests),
+    );
+    if (!hasAnyResult) {
+      return {
+        error: "No results have been entered for this specimen. Enter results before verifying the report.",
+      };
+    }
   }
 
   // At no point may the same person both produce/correct a result and verify

@@ -172,7 +172,7 @@ function ProjectActions({ project }: { project: ProjectWithCreator }) {
         asChild
         title="View Project Hub"
       >
-        <Link href={`/${organization?.slug}/projects/${project.id}`}>
+        <Link href={`/${organization?.slug}/research/${project.id}`}>
           <IconFileText className="h-3.5 w-3.5 text-muted-foreground" />
         </Link>
       </Button>
@@ -184,7 +184,7 @@ function ProjectActions({ project }: { project: ProjectWithCreator }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
           <DropdownMenuItem asChild>
-            <Link href={`/${organization?.slug}/projects/${project.id}`}>
+            <Link href={`/${organization?.slug}/research/${project.id}`}>
               <IconExternalLink className="h-3.5 w-3.5 mr-2" />
               Open Hub
             </Link>

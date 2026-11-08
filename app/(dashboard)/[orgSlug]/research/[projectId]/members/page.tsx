@@ -25,7 +25,7 @@ export default async function ResearchMembersPage({
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-4 animate-fade-up">
       <Link
-        href={`/${orgSlug}/projects/${projectId}`}
+        href={`/${orgSlug}/research/${projectId}`}
         className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
       >
         <IconArrowLeft className="h-3 w-3" />

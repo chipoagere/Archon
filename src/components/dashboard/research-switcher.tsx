@@ -53,7 +53,7 @@ export function ResearchSwitcher({ researches }: { researches: Project[] }) {
   // the path rather than tracking state keeps the switcher correct when the user
   // arrives by link, by back button, or by a redirect after an action.
   const activeResearch = React.useMemo(
-    () => researches.find((r) => pathname?.includes(`/projects/${r.id}`)) ?? null,
+    () => researches.find((r) => pathname?.includes(`/research/${r.id}`)) ?? null,
     [researches, pathname],
   );
 
@@ -110,7 +110,7 @@ export function ResearchSwitcher({ researches }: { researches: Project[] }) {
               researches.map((research) => (
                 <DropdownMenuItem
                   key={research.id}
-                  onClick={() => router.push(`/${slug}/projects/${research.id}`)}
+                  onClick={() => router.push(`/${slug}/research/${research.id}`)}
                   className="gap-2 p-2"
                 >
                   <div className="flex size-6 items-center justify-center rounded-sm border">
@@ -130,7 +130,7 @@ export function ResearchSwitcher({ researches }: { researches: Project[] }) {
             {researches.length > 0 && (
               <DropdownMenuItem
                 className="gap-2 p-2"
-                onClick={() => router.push(`/${slug}/projects`)}
+                onClick={() => router.push(`/${slug}/research`)}
               >
                 <div className="flex size-6 items-center justify-center rounded-md border bg-background">
                   <LayoutList className="size-4" />

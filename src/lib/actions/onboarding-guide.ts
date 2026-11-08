@@ -116,7 +116,7 @@ export async function getOnboardingGuideAction(orgSlug: string): Promise<
       title: "Create a project",
       description:
         "Projects group everything a study produces — entries, samples and the people working on it.",
-      href: `/${orgSlug}/projects`,
+      href: `/${orgSlug}/research`,
       cta: "New project",
       done: c.projects > 0,
     },

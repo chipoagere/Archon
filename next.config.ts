@@ -77,6 +77,24 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+
+  // "/projects" was renamed to "/research" to match the one term the UI now
+  // uses everywhere. Old bookmarks and emailed links still point at the
+  // former path.
+  async redirects() {
+    return [
+      {
+        source: "/:orgSlug/projects/:path*",
+        destination: "/:orgSlug/research/:path*",
+        permanent: true,
+      },
+      {
+        source: "/:orgSlug/projects",
+        destination: "/:orgSlug/research",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 // Proxied through our own origin (see PlausibleProvider in app/layout.tsx) so

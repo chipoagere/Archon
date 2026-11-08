@@ -76,7 +76,7 @@ export async function logStockUsageAction(
       metadata: { projectId, quantityUsed, notes },
     });
 
-    revalidatePath(`/${orgSlug}/projects/${projectId}`);
+    revalidatePath(`/${orgSlug}/research/${projectId}`);
     revalidatePath(`/${orgSlug}/inventory/stockroom`);
     return { success: true, data: usage };
   } catch (err) {
@@ -115,7 +115,7 @@ export async function assignEquipmentAction(
       metadata: { projectId, notes },
     });
 
-    revalidatePath(`/${orgSlug}/projects/${projectId}`);
+    revalidatePath(`/${orgSlug}/research/${projectId}`);
     return { success: true, data: usage };
   } catch (err) {
     console.error(err);
@@ -140,7 +140,7 @@ export async function endEquipmentUsageAction(id: string, orgSlug: string, proje
       metadata: { projectId },
     });
 
-    revalidatePath(`/${orgSlug}/projects/${projectId}`);
+    revalidatePath(`/${orgSlug}/research/${projectId}`);
     return { success: true, data: updated };
   } catch (err) {
     console.error(err);

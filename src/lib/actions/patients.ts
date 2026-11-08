@@ -480,6 +480,16 @@ export async function registerVisitAction(input: RegisterVisitInputShape) {
     return { error: "Either find an existing patient or enter a new one." };
   }
 
+  // Registration is happening right now — that moment is the receipt time.
+  // A collection time after it would mean the specimen was taken in the
+  // future relative to when it was logged in, which is never valid.
+  const receivedAt = new Date();
+  for (const s of data.samples) {
+    if (s.collectedAt && new Date(s.collectedAt) > receivedAt) {
+      return { error: "Collection time cannot be later than the registration (receipt) time." };
+    }
+  }
+
   const template = await getActiveLabIdTemplate(ctx.organizationId);
   if (!template) {
     return {

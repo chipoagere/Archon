@@ -133,7 +133,7 @@ function ResearchCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <Link
-                href={`/${orgSlug}/projects/${research.id}`}
+                href={`/${orgSlug}/research/${research.id}`}
                 className="text-sm font-semibold hover:underline truncate"
               >
                 {research.name}
